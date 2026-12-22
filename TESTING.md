@@ -2,18 +2,31 @@
 
 ## Start here
 
-| Task | Owner and verification |
-| --- | --- |
-| Working branch and source feedback | [Checkpoints](#remote-work-checkpoints) and [agent execution](#agent-execution-rule) |
-| Candidate preparation and CI | [Generated state](#generated-candidate-preparation) and [installed qualification](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract) |
-| Failures and fixture setup | [Repair batches](#failure-inventory-and-repair-batches) and [isolated fixtures](#runtime-and-isolated-fixtures) |
-| Declaration, policy and attribution | [Whole-tree source contracts](#whole-tree-source-contracts) |
-| Browser, WinApp, schema or other focused suites | [Task routing](CODEMAP.md) and the existing central audit registry |
-| Release evidence | [Release lifecycle](docs/RELEASE_LIFECYCLE.md#qualification-boundary) |
+Use [AGENTS.md](AGENTS.md#mandatory-agent-verification-contract) for scope and
+qualification. Resolve the affected test in `scripts/audit_registry.php` or
+`scripts/audit_php_registry.php`, then use a specific section below. The
+registry owns the executable inventory. Read only the applicable contracts;
+manual/device observations remain separate from hosted exact-candidate results.
 
-Find available suites in `scripts/audit_registry.php` and PHP lanes in
-`scripts/audit_php_registry.php`. Read the applicable contract rather than
-the complete historical test record.
+| Change or question | Start at | Current owner or evidence rule |
+| --- | --- | --- |
+| Branch, checkpoint or local profile | [Remote work](#remote-work-checkpoints), [execution](#agent-execution-rule) | Central audit. Run applicable focused checks; protected hosting owns full qualification. |
+| Prepared candidate or protected publication | [Generated state](#generated-candidate-preparation), [hosted coverage](#hosted-coverage-ownership) | [Installed CI](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract), [leases and seal](docs/CI_COVERAGE_REUSE_CONTRACT.md#seal-execution-before-publication). |
+| Failure, missing prerequisite or stale evidence | [Repair batches](#failure-inventory-and-repair-batches), [fixture prerequisites](#runtime-and-isolated-fixtures) | Existing isolated owners, exact source and actual result. |
+| PHP/MVC, source contracts or generated dependency changes | [Whole-tree checks](#whole-tree-source-contracts), [runtime-plan proof](#runtime-plan-qualification-and-review) | Canonical inventories, immutable base, current route and resource checks. |
+| Schema, migrations or database behavior | [Schema regression](#schema-inspection-reliability-regression-coverage), [database lanes](#database-support-evidence) | [Schema policy](docs/AGENT_SCHEMA_POLICY.md), isolated real DB/HTTP owners. |
+| Viewer foundations and deployed viewer flows | [Foundations](#viewer-phase-0-security-foundation-coverage), [HTTP flow](#phase-10-invite-only-viewer-account-boundary) | [Security foundations](docs/VIEWER_SECURITY_FOUNDATIONS.md#locate-an-active-boundary); keep model, HTTPS/browser and live race evidence separate. |
+| Auth, policy or public media | [Capability owners](#canonical-feature-capability-policy), [public download](#public-download-hardening-stage-1), [linking](#public-app-linking-discovery) | [Contract-specific routes](CODEMAP.md), deployed acceptance where required. |
+| Browser, markup, overlay or usability | [Required Chromium](#required-chromium-ci), [browser fixtures](#owned-browser-fixture-reliability) | [Admin design](docs/ADMIN_DESIGN.md), [native component owners](docs/UI_COMPONENT_CATALOG.md), registered real renderer. |
+| Lightbox rendering or zoom | [Model and browser](#public-lightbox-zoom-verification), [HDR transitions](#web-lightbox-hdr-transition-qualification) | Registered production renderer and separate physical-display evidence. |
+| CLI, process, fixture or lock behavior | [Profiles](#profile-reference), [fixture ownership](#fixture-source-and-adapter-contract), [worker checks](#bounded-worker-fixture-contract) | Reuse the registered launcher and verify lease, child result and cleanup. |
+| WinApp | [Qt coverage](#winapp-verification-priorities), [native diagnostics](#winapp-diagnostics), [gallery fixtures](#winapp-gallery-controls) | [Qt runtime contract](docs/WINAPP_GUI_BACKENDS.md); portable, native and installed results remain separate. |
+| Updater, packaging, release or generated docs | [Update verification](#resumable-application-update-verification), [release handoff](#21-release-preparation-and-handoff) | [Asset and update policy](docs/AUTOUPDATE.md), [release qualification boundary](docs/RELEASE_LIFECYCLE.md#qualification-boundary). |
+| Markdown, manuals or examples | [Source declarations](#documentation-and-declaration-types-across-php-javascript-and-python) | [Docs rules](docs/AGENTS.md), existing links/anchors, checked examples, release markers and production manifest ownership. |
+
+[CODEMAP.md](CODEMAP.md) routes other domains to source owners and exact
+verification sections. Historical results retain their original scope and
+never admit current protected execution.
 
 ## WinApp verification priorities
 
@@ -1995,87 +2008,34 @@ fullscreen fixtures report their measured geometry without weakening assertions.
 
 ## Database support evidence
 
-The project-tested database/PHP representatives are MySQL 8.4/PHP 8.5,
-MariaDB 10.11/PHP 8.5, and MariaDB 11.4/PHP 8.5. Their matrix jobs require the
-disposable real-database workflow; a missing fixture is a failure in CI. The
-separate PHP 8.1 job is source-only and does not qualify a database combination.
-Other server series, including newer vendor-maintained or innovation releases,
-remain unqualified until directly represented by required CI. See
-[Database support](docs/DATABASE_SUPPORT.md) for status definitions, concrete
-SQL assumptions, and upgrade guidance.
+Use the [database support matrix](docs/DATABASE_SUPPORT.md#status-and-qualification-matrix)
+for qualified combinations, SQL requirements and retirement guidance.
+MySQL 8.4 and MariaDB 10.11/11.4 qualify with PHP 8.5 through mandatory
+disposable DB workflows; missing fixtures fail CI. PHP 8.1 source-only checks
+do not qualify a database combination. Unrepresented server series stay
+unqualified until required CI exercises them.
 
 ### Version 0.108 gallery creation and editor acceptance
 
-Use a disposable, migrated installation with two administrator accounts and a
-gallery containing a nested branch. The central **release** profile owns
-automated regression; the following is the release-specific human
-browser/upgrade matrix and must be recorded as actual evidence rather than
-inferred from source tests.
+Use an isolated migrated nested gallery and two Admins. Record actual
+browser/upgrade results separately from central release-profile regression.
 
-1. Open the public gallery page as an administrator and use `+` on a root and on
-   a child gallery. Confirm the right-side create panel contains only the name
-   field, retains the intended parent, and offers bounded title completion.
-   Accept a suggestion by keyboard and by pointer; dismiss one with Escape.
-   Create a gallery and confirm the full editor replaces the create content in
-   the same panel, the public page URL does not change, and the new gallery
-   starts Unpublished.
-2. On a narrow viewport and on a desktop viewport, switch through Identity, API,
-   Access, Display and Media by physically clicking the visible tabs, including
-   with a wrapped panel title and after scrolling. Confirm each tab reveals its
-   own content, the panel remains open, and **Save gallery** stays reachable at
-   the bottom while editing settings. Save, reopen the panel and confirm
-   persisted values; the displayed public gallery/card refreshes without a page
-   reload.
-3. In Identity, verify that date/date range remains among ordinary fields, the
-   description formatting `?` opens and closes with pointer and keyboard, the
-   source language shows its flag, **Other languages** remains expandable, and
-   AI gallery text is under Advanced. Save tags and a chosen language, reopen,
-   and verify both. Check that a saved SimBrief identifier and language show a
-   quiet pre-filled note in a later gallery editor.
-4. With migration `202609250001_gallery_creation_preferences.php` applied, save
-   a numeric SimBrief identifier and then a text pilot name as defaults; verify
-   the obsolete alternate slot is cleared, each value is isolated to its
-   administrator, and an unselected Remember option does not overwrite an
-   existing default. Before applying the migration, confirm ordinary title-only
-   creation remains available and an explicit request to remember defaults
-   receives migration guidance without creating or editing the gallery. Treat an
-   unknown schema-inspection result as unavailable for writes.
-5. If SimBrief is enabled, import an OFP before creating a gallery. Check the
-   editable description preview, private draft reference, 30-minute expiry and
-   current-session ownership. Changing the identifier clears the reference;
-   editing the description while a request is in flight preserves the user's
-   text and refuses the stale import. After creation, verify the OFP and
-   available route map attach to the new gallery. Simulate optional attachment
-   failure and confirm the created gallery remains and shows a warning. Confirm
-   an unavailable optional route-map schema does not claim a successful route
-   write.
-6. On the API tab, copy the upload endpoint and newly generated one-time API
-   key, inspect clipboard feedback, and confirm the active-key list is omitted
-   when empty and appears after generation. Revoke a key from the open panel and
-   confirm the tab remains usable after its fragment refresh. In Access, verify
-   compact visibility/password/share controls, the small NSFW checkbox and
-   on-demand explanations. In Display, verify grid controls appear first,
-   Picture Game is inside Advanced, and EXIF/GPS, card format, count badge,
-   lightbox and responsive thumbnail bounds are available in that
-   closed-by-default section. Save representative selections and reopen to check
-   persistence.
-7. Open the direct Admin create page with JavaScript disabled and confirm the
-   normal POST path remains usable. Its More options disclosure contains folder,
-   parent, visibility, date and less common toggles; the separate
-   create-and-upload form still accepts files. On validation failure, confirm
-   submitted non-secret values and parent context remain available for
-   correction. Repeat a completed form submission with the same operation key
-   and verify the replay ledger returns the first result rather than creating
-   another gallery.
+| Journey | Required evidence |
+| --- | --- |
+| Public root/child `+` | Only title in right panel, intended parent, bounded completion via keyboard/pointer and Escape dismissal. Created gallery starts Unpublished and its full editor replaces the form in the same panel at the unchanged public URL. |
+| Desktop/narrow editor | Physically click Identity/API/Access/Display/Media after wrapping the title and scrolling. Keep correct content, open panel and bottom Save accessible. Reopen to verify persistence; refresh the public gallery/card without reload. |
+| Identity | Ordinary date/range, description `?` via pointer/keyboard, source flag, expandable Other languages and AI under Advanced. Verify saved tags/language on reopen and later quiet prefill of saved SimBrief identity/language. |
+| Creation defaults | Before `202609250001_gallery_creation_preferences.php`, permit title-only creation and refuse explicit Remember with migration guidance and no gallery mutation. Unknown schema blocks writes. After migration, save numeric ID then pilot name, clear the alternate slot, isolate per Admin and preserve defaults if Remember is unchecked. |
+| SimBrief enabled | Import before creation; editable description, private same-session draft, 30-minute expiry. Changed ID clears draft; in-flight description edit survives stale import. Attach OFP and available route after create. Optional failure warns without deleting gallery; unavailable route schema never reports route write success. |
+| API/Access/Display | Copy upload endpoint and one-time key with feedback. Omit empty active-key list, show it after generation, leave API usable after revoke fragment refresh. Check compact visibility/password/share, small NSFW checkbox and contextual help. Grid first, Picture Game under Advanced, plus EXIF/GPS, format, count badge, Lightbox and responsive bounds in closed Advanced. Save/reopen to verify. |
+| No JavaScript | Direct Admin native POST, More options (folder, parent, visibility, date, other toggles) and separate create/upload remain usable. Validation retains nonsecret values and parent. An identical completed operation key returns the first result and never creates another gallery. |
 
-The relevant automated owners are `tests/gallery_creation_preferences_test.php`,
-`tests/gallery_editor_creation_defaults_save_test.php`,
-`tests/public_gallery_create_entrypoint_test.php`,
-`tests/simbrief_create_draft_test.php`,
-`tests/gallery_display_editor_layout_test.php`, the gallery edit concurrency
-contract, and the registered panel lifecycle/browser fixtures. Their presence is
-not a substitute for the migrated database and actual browser review above.
-
+Find the registered procedures in `gallery_creation_preferences_test.php`,
+`gallery_editor_creation_defaults_save_test.php`,
+`public_gallery_create_entrypoint_test.php`, `simbrief_create_draft_test.php`,
+`gallery_display_editor_layout_test.php` and the gallery-concurrency and panel
+lifecycle/browser fixtures. Source success does not prove the real upgrade or
+rendered workflow.
 
 ## Gallery photo-card formats and Display editor
 
@@ -3992,22 +3952,17 @@ missing/symlinked versions, truncated/hash-mismatched blobs/trees and a main-ref
 race remain explicit negative cases. The check is repeated when sealing and
 publishing and does not change release's trust in protected develop.
 
-The central audit uses a reporting adapter around the same standard Python
-`unittest` discovery (`winapp/tests`, `test_*.py`); it owns the process and the
-existing 90-second deadline. The adapter records actual named test callbacks,
-durations, skip reasons, subtest events and fixture errors/skips in structured
-JSON. The central
-consumer validates complete, unique identities, outcome/count consistency and
-the real process exit/timeout before accepting coverage. Missing, malformed or
-incomplete evidence cannot become PASS from a successful process or aggregate
-trailer alone. Expected failures remain explicit non-PASS outcomes; unexpected
-success and failing subtests remain failures. The compact console retains the
-suite totals, while audit JSON retains individual outcomes and the original
-structured report. No Python test list is copied into YAML and no new audit
-entry point is introduced. Top-level test counts, nested subtest counts and
-class/module fixture counts remain separate; a parent with a skipped subtest
-does not become individual PASS coverage. Repeated subtest labels retain their
-observed event order instead of losing events through identity deduplication.
+Run the central owner through standard `unittest` discovery
+(`winapp/tests`, `test_*.py`) with its existing 90-second deadline. Keep
+original structured child JSON and named outcomes, durations, skip reasons,
+subtest events and fixture errors/skips. Require complete unique test IDs,
+consistent counts and real success exit without timeout. Missing, malformed
+or incomplete reports do not become PASS through a process exit or trailer.
+Expected failure remains non-PASS; unexpected success and failed subtests
+fail. Separate suite, nested subtest and class/module fixture counts. A skipped
+subtest does not qualify its parent, and repeated subtest labels retain event
+order. Keep compact suite totals in console and detail in audit JSON. Never
+copy lists to YAML or add an audit entrypoint.
 
 `winapp/tests/test_server_discovery.py` defines isolated discovery tests for
 HTTPS roots, mounted installations and upload aliases; it checks no credentials
@@ -4174,23 +4129,14 @@ during open and during a partial body read. Each case records a timeout, no
 second request and no promoted installer. The budget remains finite at the
 maximum accepted installer size.
 
-Native Tk Photos fixtures refuse a viewer thread before entry and observe
-one automatic attempt on the same live read. The thumbnail test exercises
-both the serial and framed HTTP batch owners, with the original pending
-rows and zero user clicks. No TeX manual impact for recovering worker
-admission through the existing Photos retry.
-
-Tk Photos support fixtures count host callbacks for repeated diagnostic summaries.
-An identical consecutive summary in the same session and generation uses one
-history entry and one callback. A distinct summary or observed recovery allows
-a new entry. A replaced session cannot publish into the current history.
-
-Windows run 46814846787 exposed an optional Tk catalogue write racing the
-saved-link fixture's temporary profile teardown. The fixture closes the
-workspace and waits for its read workers and catalogue publisher before
-removing the profile. It also waits for the optional Activity writer after
-the window closes so a live history lock cannot race temporary-directory
-removal. No TeX manual impact for test cleanup.
+The [retired native Tk probes](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L4177-L4194) preserve their thread-admission,
+legacy poll and temporary-profile race evidence. Exercise current owners with
+a pre-entry refusal, one automatic retry on the same live read, serial/framed
+batch media, unchanged pending rows and no click. Suppress identical
+consecutive diagnostic summaries to one event/callback per session/generation;
+permit a new row after distinct summary/recovery and reject stale session
+publications. Before profile teardown wait for workspace read workers,
+catalogue publication and optional Activity writer after window close.
 
 Qt Photos opens an authorized detail while the preceding thumbnail request's
 physical-release witness is held. An obsolete detail cannot replace the new
@@ -5783,47 +5729,19 @@ php tests/viewer_schema_foundations_test.php
 php tests/viewer_identity_boundary_test.php
 ```
 
-`viewer_security_foundations_test.php` verifies disabled-by-default/fail-closed
-configuration, service-level refusal before database access while disabled,
-independent viewer session namespace behavior, preservation of administrator
-session keys, cryptographically random opaque tokens, authority
-hashing/verification, deterministic email normalization, native password
-hash/verify/rehash behavior, no silent bcrypt-length truncation, one-time-token
-expiry/consumption policy, fixed abuse-policy names, identifier/subnet
-normalization, configured hard subject caps, trusted-proxy CIDR behavior,
-default rejection of spoofed forwarding headers, and security-event context
-redaction.
+Use the [foundation boundaries](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-0050607-tests) and verify:
 
-`viewer_schema_foundations_test.php` validates that the migrations are additive
-and ordered, creates every intended viewer table including the Phase 0.6
-durable-account counter, leaves historical identity/media tables untouched,
-stores token authority hashed, defines expiry/invalidation/single-use lifecycle
-fields, uses canonical `images.id` references, protects favourite/collection
-uniqueness with database constraints, provides deterministic collection
-ordering, keeps collection/share rows free of gallery/media permission fields,
-stores no passkey private key, uses bounded rate-limit storage, defaults the
-feature and registration off, defaults trusted proxies off, exposes no viewer
-controller/dispatcher route, and verifies scheduled viewer cleanup is no longer
-gated by feature enablement.
+| Focused owner | Required assertions |
+| --- | --- |
+| Security | Disabled by default, fail closed before DB access, separate viewer namespace with Admin keys intact, opaque random authority and hashed verification, deterministic email normalization, native password hash/verify/rehash without silent bcrypt truncation, expiry/single-use token policy, fixed abuse policy names, identifier/subnet normalization, hard subject caps, trusted-proxy CIDR, spoofed forwarding refused by default, and redacted events. |
+| Schema | Additive ordered migrations, every viewer table including the 0.6 durable-account counter, historical identity/media untouched, hashed authority and expiry/invalidation/single-use state, canonical `images.id`, DB-enforced favourite/collection uniqueness and deterministic collection ordering, no collection/share permission fields or passkey private key, bounded rate-limit storage, feature/registration/proxies off by default, no viewer controller/dispatcher route, and scheduled cleanup even while disabled. |
+| Identity | `current_user()` uses Admin `users` and `$_SESSION['user_id']`; `current_viewer()` uses viewer sessions/tables only. The `visitor_can_access_gallery()` bypass depends on `current_user()` alone. Public media, Admin authentication and persistent login remain viewer-unaware. Preserve existing CSRF and separate historical gallery share-token validation from viewer collection sharing. |
 
-`viewer_identity_boundary_test.php` guards the most important
-repository-specific security invariant: `current_user()` continues to use only
-the administrator `users` table and `$_SESSION['user_id']`, while
-`current_viewer()` uses only viewer session/tables. It also proves the
-historical `visitor_can_access_gallery()` administrator bypass still depends
-only on `current_user()`, public media does not consult viewer auth, existing
-administrator auth/persistent-login code remains viewer-unaware, the existing
-CSRF contract is unchanged, and historical gallery share-token validation
-remains separate from future collection sharing.
-
-These focused tests supplement, rather than replace, the mandatory hosted `full`
-audit, `tests/migration_consistency_test.php`, authentication schema-policy
-tests, gallery-access schema-policy tests, and the Node model tests. Fresh
-installation and upgrade safety are represented by the shared migration
-directory/runner contract plus migration preflight/replay tests. When a
-disposable MySQL/MariaDB instance is available, release qualification should
-additionally execute a fresh install and an upgrade from a pre-Phase-0 database
-because MySQL DDL cannot be rolled back as one transaction.
+Keep mandatory hosted `full`, `tests/migration_consistency_test.php`, auth and
+gallery-access schema policy, and Node model coverage. The shared migration
+directory/runner and preflight/replay cover fresh and upgrade paths. With a
+disposable MySQL/MariaDB instance, release qualification should also run fresh
+install and pre-Phase-0 upgrade because MySQL DDL is not transactionally atomic.
 
 ### Viewer Phase 0.5 registration/mail-abuse foundation coverage
 
@@ -5834,34 +5752,29 @@ php tests/viewer_registration_foundations_test.php
 php tests/viewer_mail_abuse_foundations_test.php
 ```
 
-`viewer_registration_foundations_test.php` verifies disabled/fail-closed
-staging, generic public-result foundations, optional invitation email binding,
-claimed/revoked/expired invitation rejection, transactional invitation-state
-revalidation after preflight, revocation availability while admission is
-disabled, scanner-safe non-consuming verification predicates, replay rejection,
-three-state schema availability, binary-unique pending-email deduplication,
-unique invitation use, hashed invitation/verification authority, indexed expiry
-cleanup, the locked registration-capacity counter, absence of password storage
-in staging, and Phase 4.1 reuse of the same registration service rather than a
-parallel signup subsystem.
+Use the [registration](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-05-pending-registration-boundary)
+and [mail-abuse](docs/VIEWER_SECURITY_FOUNDATIONS.md#viewer-email-abuse-authorization-boundary)
+boundaries and verify:
 
-`viewer_mail_abuse_foundations_test.php` verifies independent
-verification/reset/invitation mail budget plans, per-address cooldown/hour/day
-limits, per-client and installation-wide limits, narrow-to-global reservation
-ordering that protects the global circuit breaker from suppressed-request
-exhaustion, generic future external outcomes, fail-closed invalid
-recipient/client handling, corrected `max_attempts` semantics, and the
-deliberate absence of PHP `mail()`, SMTP sockets, provider APIs, queues, or
-other delivery code. Existing administrator password-reset mail is not
-refactored by Phase 0.5.
+- Registration fails closed while disabled and produces generic public results.
+  Verify optional invitation email binding, claimed/revoked/expired rejection,
+  transactional revalidation after preflight, revocation while admission is
+  disabled, scanner-safe non-consuming predicates, and replay rejection.
+  Require three schema states, binary-unique pending email, unique invitation
+  use, hashed authority, indexed expiry cleanup, locked capacity, no staged
+  password, and Phase 4.1 reuse of the same service.
+- Mail budgets independently cover verification, reset and invitation,
+  per-address cooldown/hour/day, per-client and installation-wide limits.
+  Reserve narrow-to-global to protect the global breaker from suppressed
+  requests. Verify generic external outcomes, fail-closed invalid
+  recipient/client and `max_attempts` semantics. Assert no PHP `mail()`, SMTP,
+  provider API, queue or other transport. Leave existing Admin password-reset
+  mail outside this phase.
 
-These tests intentionally do not claim live transactional concurrency coverage
-because the standard sandbox/repository test environment may not provide a PDO
-MySQL/MariaDB driver. The SQL paths use row locks, unique constraints, and
-transaction-scoped capacity admission. Release qualification on a disposable
-MySQL/MariaDB database should additionally race duplicate pending requests, one
-invitation claim, and one verification confirmation to confirm exactly one
-durable state transition.
+Model assertions cover row locks, uniqueness and transaction-scoped admission.
+With disposable MySQL/MariaDB, release qualification should separately race
+duplicate pending requests, one invitation claim and one confirmation for exactly
+one durable transition. Record absence of live evidence if the driver is missing.
 
 ### Viewer Phase 0.6 authentication/request-security foundation coverage
 
@@ -5872,39 +5785,29 @@ mail-transport-free. Run:
 php tests/viewer_authentication_phase06_test.php
 ```
 
-`request_https_proxy_test.php` covers shared Core/Viewer transport for direct
-HTTP/TLS, disabled TLS indicators, trusted IPv4/IPv6 proxies, separate header
-opt-in, invalid peers/configuration and conflicting/multiple protocol values. It
-verifies configured/inferred public URL schemes and actual Admin session cookie
-parameters using disposable session storage. It runs in the central quick/full
-PHP suites without a database or changes to installation configuration. Live
-proxy qualification must also verify that the proxy overwrites enabled incoming
-protocol headers and its direct peer matches the configured trust scope.
-
-`viewer_authentication_phase06_test.php` exercises the aggregate three-state
-viewer-auth schema capability (available/missing/unknown), 15-code-point native
-password policy, Unicode/spaces/no-composition behavior, native
-hash/verify/rehash, viewer/admin CSRF separation, short-lived activation and
-reset pre-auth namespaces, activation-state HMAC binding/expiry, forged versus
-trusted forwarded HTTPS, invalid proxy config, IPv4/IPv6 trusted-proxy behavior,
-strict configured security-link origin and Host-header poisoning resistance.
-
-The same test statically protects database transaction/locking contracts that
-cannot be executed without PDO MySQL: singleton `viewer_account_state`
-serialization, invitation re-lock during activation, staging retirement, login
-throttle ordering before account/password work, deterministic session/remember
-caps, remember selector/verifier rotation, security-version-aware reset
-locking/revocation, collection-share revocation on account state changes,
-viewer/pre-auth no-store classification, cleanup while disabled, and the Phase
-0.6 service boundary remaining free of direct cookie emission and mail
-transport. Phase 1.0 HTTP adapters may now consume those established services.
-
-A release environment with MySQL/MariaDB and `pdo_mysql` should additionally run
-live races for durable account-cap admission, two concurrent activations,
-session-cap admission, remember restore rotation, reset-token final use, and
-security-version invalidation. If that database capability is absent, release
-notes/test reports must state those integration races were **not run** rather
-than presenting static/model checks as live concurrency coverage.
+- Shared Core/Viewer transport runs in quick/full via
+  `request_https_proxy_test.php` without DB/config changes. Verify direct HTTP/TLS,
+  disabled indicators, trusted IPv4/IPv6, separate header opt-in, invalid
+  peers/config and conflicting/multiple protocol values. Verify configured and
+  inferred public URL schemes and real Admin cookie settings with disposable
+  session storage. Live proxy evidence must show overwrite of enabled incoming
+  protocol headers and a direct peer within configured trust.
+- In the [auth boundary](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-06-authentication-and-request-security-boundary),
+  verify available/missing/unknown schema, 15-code-point native passwords,
+  Unicode/spaces/no composition rules, native hash/verify/rehash, Viewer/Admin
+  CSRF isolation, short-lived activation/reset pre-auth namespaces, activation
+  HMAC binding and expiry, forged versus trusted forwarded HTTPS, invalid
+  configuration, IPv4/IPv6 trust and strict origin against Host poisoning.
+- Static transaction assertions cover singleton `viewer_account_state`,
+  activation invitation re-lock, staging retirement, throttle-before-credentials,
+  session/remember caps, selector/verifier rotation, security-version-aware
+  reset lock and revocation, share revocation after account state changes,
+  Viewer/pre-auth no-store, cleanup while disabled, and no service-side cookie
+  or mail emission. Phase 1.0 HTTP adapters may use these services.
+- Release environments with MySQL/MariaDB and `pdo_mysql` should also race
+  durable cap admission, concurrent activations, session cap, remember rotation,
+  reset final use and security-version invalidation. If unavailable, record
+  **not run** in release/test evidence. Static/model tests do not prove live races.
 
 ### Viewer Phase 0.7 lifecycle/content-authorization coverage
 
@@ -6548,13 +6451,12 @@ cancelled, failed or stale required evidence cannot pass. Requalify changed
 required inputs, retain post-publication updater/application smoke checks and
 reserve local commands for explicitly requested offline/recovery diagnosis.
 
-Historical release promotion fixtures cover exact prepared source and required
-checks: refuse dispatch-only PR eligibility, foreign/red/missing checks,
-auto-merge and non-owner merger. Preserve push-triggered release qualification,
-exact Actions binding, owner bot-PR approval and actual merge parents/tree in
-historical evidence readers. Fixtures retain canonical check URL and exact
-external kind/run/attempt/SHA identity; manual-dispatch PASS alone is not PR
-acceptance. Use the installed lifecycle for the actual current eligibility. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L6665-L6711)
+Historical promotion fixtures retain exact prepared source, required
+push-triggered checks and Actions binding, an owner-approved bot PR and actual
+merge parents/tree. Reject dispatch-only eligibility, foreign/red/missing
+checks, auto-merge and non-owner merger. Preserve canonical check URL and exact
+external kind/run/attempt/SHA identity. Use the installed lifecycle above for
+current eligibility. [Original handoff](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L6551-L6558)
 
 ### Version 0.94.2 thumbnail-policy regression
 
@@ -6672,6 +6574,10 @@ the soundtrack panel disappear with the arrows. Tap the photo to restore usable
 controls, tap again to hide them, and confirm photos and music keep playing.
 
 ### Public Lightbox Zoom Verification
+
+Use the registered Node model and hosted FULL production browser owners below.
+For HDR, use the [transition qualification](#web-lightbox-hdr-transition-qualification)
+and separate physical-display evidence.
 
 The existing Node model owner also covers conservative content-fit vectors:
 letterbox/pillarbox/asymmetric/four-sided mattes, deterministic compression-like
@@ -8333,46 +8239,21 @@ Run the focused master feature regression:
 php tests/viewer_feature_wrapper_test.php
 ```
 
-The wrapper test verifies that the canonical `viewer_accounts` Admin feature
-defaults to disabled while established feature switches retain their historical
-defaults. It checks the exact 38-key registry and the `thumbnail_batch` domain
-adapter, saved setting key, ON defaults and empty route ownership. It proves that
-historical `config.php` or `viewer_accounts_admin_mode=invite_only` state cannot
-bypass the master switch,
-every current `viewer_*` dispatcher route and the historical Admin
-viewer-management route belong to the wrapper, the Admin Viewer accounts
-navigation item is feature-owned, public disabled viewer routes use a generic
-not-found result, production load order establishes feature flags before viewer
-services, and every feature reference used by the current Admin menu/route map
-resolves to a registered switch.
+Verify canonical `viewer_accounts` default OFF with historical defaults
+for other switches. Keep the 38-key registry and `thumbnail_batch` adapter
+setting/ON defaults and empty route ownership; resolve every current Admin
+menu/route switch. Feature flags load before viewer services. Neither old
+`config.php` nor `viewer_accounts_admin_mode=invite_only` bypasses the wrapper;
+all current `viewer_*` and legacy Admin management routes belong to it.
 
-Manual regression:
-
-1. On an installation with no persisted `feature_flag.viewer_accounts.enabled`,
-   open **Admin > Features** and confirm **Viewer accounts and collections** is
-   present under the account/personalization group and is OFF while the
-   established feature cards retain their previous defaults.
-2. With the master switch OFF, confirm public viewer Login/Account controls,
-   favourite/collection UI, and the Admin **Viewer accounts** menu entry are
-   absent. Direct viewer URLs must fail closed and must not advertise that the
-   viewer subsystem exists. Existing viewer rows and content remain stored.
-3. Turn the master switch ON. Confirm the Admin **Viewer accounts** menu entry
-   appears. The subordinate Viewer Accounts registration mode remains
-   independently configurable as **Disabled**, **Invite only**, or **Open
-   registration** once the master switch is ON.
-4. Keep the master ON but turn the subordinate viewer frontend mode OFF. Confirm
-   Admin account creation/deletion and Phase 2.5 security controls remain
-   available, while public viewer login remains unavailable.
-5. Re-enable the subordinate mode and confirm an existing active viewer can
-   authenticate normally. Turn the master OFF again and confirm the same
-   credentials and any existing viewer session no longer establish
-   `current_viewer()` authority, while Admin authentication and public gallery
-   browsing remain unchanged.
-6. Review **Admin > Features** after the registry audit and confirm the existing
-   optional switches remain present. Core gallery/admin workflows such as
-   ordinary galleries, Smart Galleries, tags, standard uploads, authentication,
-   updates, integrity, and logs remain core behavior rather than being
-   accidentally wrapped as optional features.
+On HTTPS, verify the Features card is OFF when no value is persisted. OFF
+hides public login/account/favourites/collections and the Admin menu, fences
+current sessions and returns generic not-found while preserving rows. ON
+exposes the Admin menu and independent Disabled/Invite only/Open modes.
+Frontend OFF leaves Admin create/delete/security actions available and blocks
+public login. Re-enable and authenticate an active viewer, then switch OFF
+again without disrupting Admin or public galleries. Verify existing optional
+switches and unchanged core Smart Galleries/tags/uploads/auth/updates/integrity/logs.
 
 ## Phase 1.0 Invite-only Viewer Account Boundary
 
@@ -8382,70 +8263,35 @@ Run the focused trust-boundary regression:
 php tests/viewer_http_phase10_test.php
 ```
 
-It verifies the Phase 1.0 viewer/Admin account route surface, absence of open
-signup/collections routes, isolation of later favourite mutation logic from the
-Phase 1.0 account controller, Admin-only invitation mutations with Admin CSRF,
-scanner-safe invitation/verification/reset GET handling, viewer/pre-auth CSRF,
-mail-abuse authorization before verification transport, login delegation and
-pre-hash rate limiting, viewer/Admin session separation, POST-only viewer
-logout, dedicated remember-cookie rotation without recent reauthentication,
-no-store plus no-referrer classification, secret-bearing viewer routes bypassing
-the generic SEO query logger, suppression of viewer bearer URLs from the
-Admin-login return parameter, feature-switch gating, and unchanged
-gallery-authorization boundaries.
+Use the [invite-only HTTP contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-10-reachable-http-boundary).
+Assert Phase 1.0 account controller scope, no open-signup/collection routes
+in that phase and no embedded later favourite mutations. Admin invitation
+writes require Admin CSRF; viewer/pre-auth CSRF remains separate. Rate-limit
+before password work and authorize verification mail before transport.
+Viewer bearer URLs bypass SEO query logging and Admin-login return arguments.
+Keep original Phase 0–0.7 route-free service assertions and all four catalog
+keys aligned via `translation_catalog_consistency_test.php`.
 
-The historical Phase 0 through 0.7 tests remain active. Their route-free
-assertions now protect the original service-layer separation rather than
-incorrectly requiring the whole application to remain viewer-HTTP-free after
-Phase 1.0. `translation_catalog_consistency_test.php` also requires all new
-literal viewer UI keys to remain aligned across English, Czech, German, and
-Swedish.
+Manual HTTPS:
 
-Manual Phase 1.0 regression on an HTTPS test installation should cover this
-sequence:
+1. Verify master OFF hides viewer UI/Admin menu and direct routes are generic
+   not-found, with normal Admin/public operations. Enable master + Invite only.
+   Create a show-once invitation without creating an account, even with fallback
+   `config.php` disabled.
+2. Repeat/scanner GET never consumes invitation, verification or reset. Wrong
+   bound email is generic; valid mail uses configured authorized transport.
+   Verification GET creates no account. Explicit POST Continue then password
+   (minimum 15 characters) activates once; replay cannot create another.
+3. Verify dual Admin/viewer sessions, no private/password gallery unlock from
+   viewer login, POST-only viewer logout without affecting Admin, and dedicated
+   remember rotation restoring only viewer identity without recent proof.
+4. Compare known/unknown reset public responses. Final reset POST invalidates
+   old viewer sessions/remember only. Login, invite, verify, reset and account
+   remain private/no-store, token paths no-referrer. Anonymous cache/access is
+   unchanged. Disable master again and check UI/route refusal.
 
-1. Keep the master **Viewer accounts and collections** feature disabled in
-   **Admin > Features**. Verify public galleries and Admin login behave
-   normally, no public viewer Login entry is shown, and no Viewer accounts entry
-   appears in the Admin Account menu. A direct public viewer route should return
-   the ordinary not-found surface.
-2. Enable the master feature in **Admin > Features**. Open **Admin > Account >
-   Viewer accounts**, select **Invite only** with the subordinate Admin
-   registration-mode selector, create an invitation, copy the show-once link,
-   and verify no account row is created yet. Confirm this works even when the
-   fallback `config.php` viewer block remains disabled.
-3. Open the invitation link with GET and verify repeated/scanner-style GET
-   requests do not consume it. Submit an incorrect bound email and confirm the
-   public result remains generic. Submit the correct email and confirm a
-   verification message is sent only through configured mail transport.
-4. Open the verification URL repeatedly with GET and confirm no durable account
-   exists. POST Continue, then choose a password of at least 15 characters and
-   activate once. Replaying the original verification URL must not create a
-   second account.
-5. Log in as the viewer and, in the same browser session if desired, separately
-   log in as Admin. Confirm `current_user()`/Admin access remains independent
-   from the viewer account and viewer login does not unlock any password/private
-   gallery.
-6. Log out from the viewer account and confirm the Admin session remains alive.
-   A GET to the logout route must not perform logout.
-7. Log in with Remember me, allow the ordinary viewer PHP session to disappear,
-   and confirm the dedicated viewer remember credential restores only viewer
-   identity, rotates, and does not satisfy recent reauthentication.
-8. Request forgotten-password mail for one known and one unknown email and
-   confirm the browser-visible responses are equivalent. Repeated reset-link
-   GETs must be non-consuming; final POST reset must invalidate old viewer
-   sessions/remember authority without affecting Admin identity.
-9. Inspect response headers for login, invitation, verification, reset, and
-   account pages. They must be private/no-store. Public anonymous galleries must
-   retain their existing cache/access behavior.
-10. Re-disable viewer accounts and verify the viewer UI disappears/fails closed
-    while ordinary galleries and Admin authentication continue normally.
-
-Optional real MySQL/MariaDB concurrency coverage remains
-`tests/viewer_phase07_mysql_concurrency_test.php`. It is executed only when
-`pdo_mysql` plus `GALLERY_TEST_MYSQL_DSN`, `GALLERY_TEST_MYSQL_USER`, and
-`GALLERY_TEST_MYSQL_PASSWORD` are actually available. A skip must be reported as
-a skip, never as a pass.
+Optional `viewer_phase07_mysql_concurrency_test.php` requires `pdo_mysql` and
+the [Phase 0.7 harness](#viewer-phase-07-lifecyclecontent-authorization-coverage) DSN/user/password settings. Report actual SKIP.
 
 ## Phase 1.1 Viewer Favourites
 
@@ -8455,58 +8301,29 @@ Run the focused favourites boundary regression:
 php tests/viewer_favourites_phase11_test.php
 ```
 
-It verifies the existing Phase 0 `viewer_favourites` table is reused, the
-mutation route is POST-only and viewer-CSRF-protected, no Admin
-principal/session state is used, every write delegates to
-`viewer_source_image_can_reference()`, owner/security-version checks and quota
-admission occur under the viewer-account row lock, and the controller contains
-no favourite SQL. It also requires the private list to re-check
-`viewer_source_image_can_render_reference()` before metadata rendering, optional
-favourite-state decoration to fail closed on viewer-storage errors, normal/Smart
-Gallery authorization code to remain viewer-independent, lightbox state to
-remain server-provided, no secret-bearing gallery return URL to be relayed
-through the mutation form, and keeps collection/share/profile/upload
-responsibilities out of the Phase 1.1 favourites service/controller itself.
+Use [favourites authority](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-11-reachable-favourites-boundary).
+Keep existing table, SQL-free controller, Viewer-CSRF POST, account-row lock
+for ownership/security version/quota and no Admin principal or schema additions.
+Delegate writes to `viewer_source_image_can_reference()` and private reads to
+`viewer_source_image_can_render_reference()` before metadata. Optional viewer
+storage errors fail closed for decoration, not for normal/Smart Gallery
+authorization. Lightbox state is server-owned; no secret return URL in forms.
 
-Manual Phase 1.1 regression on an HTTPS test installation should cover:
+Manual HTTPS: with master OFF, preserve anonymous/protected/Smart Galleries,
+Admin and share links without favourite controls. Active viewer add/remove
+survives reload and synchronizes card/lightbox across lazy page/window,
+including canonical Smart Gallery source. Private list omits inaccessible
+metadata; remove with and without JS. Direct numeric POST cannot add nonpublic,
+password/private, expired-share or NSFW-denied images, even in a dual-principal
+browser without independent source authority. Quota blocks only the next add;
+repeat add/remove is idempotent and duplicate rows impossible. Keep controls
+clear of reorder/Picture Manager, never write `user_id`, and keep signed-in
+responses private/no-store with no anonymous email/state. No collections/share,
+profile, upload, comments, open signup or optional auth in this owner
+(CAPTCHA, OIDC, TOTP, passkeys, magic links).
 
-1. With viewer accounts disabled, verify anonymous/public galleries, protected
-   galleries, Smart Galleries, Admin login, and existing share links behave
-   exactly as before and no favourite control appears.
-2. Sign in as an active viewer and open a public physical gallery. Add/remove a
-   favourite from a card, reload, and confirm the state persists. Repeat in
-   lightbox and confirm card/lightbox state stays synchronized.
-3. Repeat on an authorized Smart Gallery item. Confirm the control refers to the
-   canonical source image and remains synchronized when lazy lightbox navigation
-   crosses the initial page/window.
-4. Open the private Favourites page from Account. Confirm only currently
-   authorized source photos render, inaccessible saved references disclose no
-   image/gallery metadata, and removing a visible favourite works with and
-   without JavaScript.
-5. Verify a viewer cannot add a non-public, unauthorized password/private,
-   expired-share, or NSFW-restricted source image by POSTing its numeric image
-   id directly. Existing Admin access in the same browser must not make that
-   write succeed unless the non-Admin source authorization independently
-   succeeds.
-6. Verify the configured `max_viewer_favourites_per_account` limit blocks the
-   next add without deleting/changing existing favourites. Repeated add/remove
-   requests remain idempotent and no duplicate row can exist.
-7. Hold both Admin and viewer principals in one browser. Confirm favourite
-   controls do not overlap Admin reorder/Picture Manager controls, viewer
-   mutations never write `user_id`, and Admin authorization remains unchanged.
-8. Inspect viewer gallery/account/favourites responses while signed in and
-   confirm personalized responses remain private/no-store. Anonymous public
-   gallery output must contain no viewer email or favourite state and must
-   remain operational if optional viewer favourite storage is unavailable.
-9. Inspect Phase 1.1 favourites code to confirm it does not implement collection
-   CRUD/share, public viewer profiles, uploads, comments, open signup, CAPTCHA,
-   OIDC, TOTP, passkeys, or magic-link authentication.
-
-The optional real MySQL/MariaDB concurrency harness remains
-`tests/viewer_phase07_mysql_concurrency_test.php`. It does not yet contain a
-dedicated favourite-quota race scenario; if `pdo_mysql` or the configured test
-DSN is unavailable, report that exact skip rather than claiming live concurrency
-coverage.
+The optional Phase 0.7 MySQL/MariaDB harness has no favourite-quota race.
+Unavailable `pdo_mysql` or DSN is an exact SKIP, not concurrency proof.
 
 ## Phase 1.2 Viewer Account Lifecycle HTTP Wiring
 
@@ -8516,72 +8333,37 @@ Run the focused lifecycle boundary regression:
 php tests/viewer_account_lifecycle_phase12_test.php
 ```
 
-It loads the real Phase 1.2 controller, directly exercises the bounded
-recent-reauthentication destination parser, audits every imported project
-function against a real source definition, and verifies the exact lifecycle
-route surface. Static contract checks then protect viewer CSRF, GET/POST
-boundaries, no-store classification, password-backed recent reauthentication,
-remember-me exclusion, password-policy/service delegation,
-staged/budget-authorized email mail, scanner-safe verification GET, tokenless
-single-use final email POST, explicit destructive confirmation, service-owned
-deletion, Admin/viewer principal separation, fail-closed feature/schema
-behavior, translation alignment, absence of a new migration, and keeps later
-private-collection/open-signup/public-profile/upload/optional-auth
-responsibilities out of the Phase 1.2 lifecycle controller.
+The real lifecycle controller, bounded recent-proof destination parser and
+resolved PHP imports must match the [live route boundary](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-12-reachable-account-lifecycle-boundary).
+Keep exact GET/POST/Viewer-CSRF/no-store behavior, policy/service ownership,
+fail-closed feature/schema, aligned catalogs and no migration or collection,
+profile, upload, comment, open-signup or optional-auth responsibilities
+(CAPTCHA/OIDC/TOTP/passkey/magic link).
 
-Manual Phase 1.2 regression on an HTTPS test installation should cover:
+Manual HTTPS:
 
-1. Sign in as a viewer with Remember me, expire/remove only the ordinary viewer
-   PHP authentication state so remember restoration occurs, then open Change
-   password. Confirm the sensitive action requires the current viewer password
-   and a wrong password fails generically without establishing Admin identity.
-2. With a normal recently password-authenticated viewer, change the password.
-   Confirm the old password no longer authenticates, the new password does,
-   viewer sessions/remember credentials follow the Phase 0.7 invalidation
-   contract, favourites remain owned by the same account, and a simultaneous
-   Admin login survives.
-3. Start Change email and submit malformed, unchanged, already-used, and valid
-   new addresses. Confirm public errors remain generic where appropriate and the
-   current account email never changes at request time. Confirm mail is
-   attempted only after the existing email-change mail budget authorizes/stages
-   the request.
-4. Open the valid email-change verification URL repeatedly with GET. Confirm GET
-   never changes the durable account email. Complete any required recent
-   reauthentication and use the tokenless CSRF-protected confirmation POST
-   exactly once. Replay/stale/superseded/expired confirmation must fail. Confirm
-   login moves from the old verified email to the new one according to service
-   semantics and favourites remain attached to the same viewer id.
-5. Hold Admin and viewer principals simultaneously. Repeat password and email
-   changes and confirm `$_SESSION['user_id']`, Admin persistent login,
-   protected-gallery authorization, gallery share grants, and Smart Gallery
-   behavior are unchanged.
-6. Open Delete account with GET and confirm no deletion occurs. After recent
-   viewer reauthentication, submit without the explicit destructive confirmation
-   and verify rejection. Then confirm deletion and verify viewer
-   login/sessions/remember/reset/email-change authority and favourites are gone
-   according to the existing lifecycle/cascade design, while the simultaneous
-   Admin principal remains signed in and galleries/images/share links are
-   untouched.
-7. Inspect Account, reauthentication, password, email,
-   verification/confirmation, and deletion responses. They must remain
-   private/no-store; token/security pages must retain no-referrer/noindex
-   behavior. Forms must contain only bounded lifecycle destinations, never
-   arbitrary return URLs.
-8. Disable viewer accounts and confirm every lifecycle route fails closed and
-   account controls disappear with the viewer account UI. Break/withhold
-   optional viewer lifecycle schema in a test environment and confirm unrelated
-   anonymous public gallery browsing remains operational.
-9. Confirm the Phase 1.2 lifecycle controller remains limited to lifecycle
-   actions and does not implement collection CRUD/sharing, public profiles,
-   comments, uploads, open signup, CAPTCHA, OIDC, TOTP, passkeys, or magic-link
-   authentication.
+- Remember restoration is not recent proof. Change password requires the existing
+  password; wrong input fails generically without Admin authority. Valid new
+  password invalidates old password, viewer sessions/remember and leaves
+  favourites, viewer identity and concurrent Admin intact.
+- Request email change with malformed, unchanged, occupied and valid addresses.
+  Generic responses where appropriate. No account change at request; stage and
+  authorize mail budget first. Repeated verification GET never changes email.
+  Recent proof plus tokenless CSRF POST confirms once. Reject stale/superseded/
+  expired/replayed authority. Sign-in shifts to the new verified email; favourites
+  keep the same owner.
+- Delete GET is nonmutating. Require recent proof and explicit destructive
+  confirmation. Remove viewer sessions/remember/reset/email-change/favourites
+  per lifecycle cascade, never Admin or gallery/image/share authority.
+- Verify `user_id`, Admin persistent login, protected-gallery/share grants and
+  Smart Galleries unaffected across dual-principal changes. Account and all
+  sensitive routes remain private/no-store; token pages no-referrer/noindex.
+  Allow only bounded lifecycle returns. Disabled master or unknown/missing
+  lifecycle schema fails closed without breaking anonymous galleries.
 
-The existing Phase 0.7 service/concurrency tests remain the source of truth for
-atomic security-version, session/remember invalidation, email replay/race, and
-account-deletion storage semantics. Run
-`tests/viewer_phase07_mysql_concurrency_test.php` when `pdo_mysql` and the
-configured MySQL/MariaDB DSN are actually available; otherwise report the exact
-`SKIP` reason.
+Phase 0.7 owns atomic storage and optional real-DB race tests. Run
+`viewer_phase07_mysql_concurrency_test.php` only with actual driver/disposable
+DSN; otherwise record exact SKIP.
 
 ## Phase 2.0 Private Viewer Collections
 
@@ -8591,73 +8373,40 @@ Run the focused collection boundary regression:
 php tests/viewer_collections_phase20_test.php
 ```
 
-It verifies reuse of the existing Phase 0 collection schema, strict
-current-viewer ownership predicates, viewer CSRF and POST-only mutations,
-bounded integer IDs, centralized plain-text title validation/escaping,
-account/collection row locking around quotas, the dedicated collection-creation
-rate limit, duplicate-safe image insertion, transactional reorder validation,
-and reference-only delete/remove behavior. It also requires collection detail to
-batch re-evaluate every stored image through the no-admin-bypass source
-authorization path, checks dual Admin+viewer coexistence, confirms anonymous
-public gallery HTML performs no collection lookup, audits imported PHP functions
-against real definitions, and proves the Phase 2 collection service remains
-independent from the dedicated Phase 3 sharing authority while public
-profiles/uploads/optional auth remain absent.
+Use [private collection ownership](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-20-reachable-private-collection-boundary).
+Check existing schema, real imports, bounded integer IDs, owner predicates,
+Viewer-CSRF POST, validated escaped plain text, account/collection locks,
+independent creation limiter, duplicate-safe add, atomic reorder and
+reference-only removal. Re-evaluate detail metadata in a batch without Admin
+bypass. Anonymous HTML performs no collection lookup. Sharing stays in its own
+later owner; no public profiles/uploads/optional auth enter this service.
 
-Manual Phase 2.0 regression on an HTTPS test installation should cover:
+Manual HTTPS with invite-only Viewer A/B:
 
-1. Enable invite-only viewer accounts, sign in as Viewer A, create collections
-   with ordinary Unicode titles and XSS-looking plain text, then verify titles
-   render inertly. Empty, control-character, malformed-UTF-8, and
-   over-120-character titles must be rejected.
-2. Create Viewer B. Guess Viewer A collection ids from B and test GET detail
-   plus rename/delete/add/remove/reorder POSTs. Every operation must fail
-   generically without disclosing title, count, owner, timestamps, or item ids.
-3. Add an authorized public image, repeat the add, and confirm one row/reference
-   only. Confirm favourites are unchanged. Try a nonexistent/inaccessible image
-   id and confirm no reference is inserted and no source metadata is returned.
-4. Add a photo while its source gallery is public, then make that gallery
-   private/password protected or expire/revoke the browser's existing source
-   grant. Reload the collection and confirm the item disappears without
-   title/path/thumbnail/EXIF leakage. Restore the normal source authorization
-   and confirm the still-stored reference becomes visible again.
-5. Repeat with a password-unlocked or valid gallery-share-granted source.
-   Confirm only the canonical image id is stored and expiration/revocation of
-   that independent source authority immediately affects collection rendering.
-6. Hold Admin and viewer principals in one browser. Open an Admin-visible
-   protected image that the viewer context cannot independently access. Confirm
-   collection Add is absent/rejected and an already-stored item remains hidden.
-   Viewer collection mutations and logout must not modify Admin
-   session/authentication.
-7. Fill a collection to `max_viewer_items_per_collection` and an account to
-   `max_viewer_collections_per_account`; the next insert/create must fail
-   without changing existing rows. Confirm the collection-creation rate bucket
-   is enforced independently.
-8. Reorder visible items repeatedly. Submit duplicate ids, an id from another
-   collection, malformed ids, and an array above the item quota; each invalid
-   request must leave the previous order unchanged. With temporarily
-   inaccessible items present, confirm their hidden references keep stable
-   ordinal slots while visible items reorder around them.
-9. Remove an item and delete a collection. Confirm only collection references
-   disappear; source images, galleries, Smart Galleries, favourites, gallery
-   share links, and Admin authentication remain unchanged. Account
-   password/email changes keep collection ownership, while viewer account
-   deletion follows the existing FK lifecycle.
-10. Inspect private collection list/detail/mutation responses for
-    `private, no-store`. Disable viewer accounts and confirm collection
-    UI/routes fail closed while ordinary anonymous galleries still render.
-    Simulate unavailable collection schema and confirm unrelated anonymous
-    browsing remains independent.
-11. Inspect the complete route/UI surface and confirm there is no collection
-    share/copy-link action, anonymous collection URL, public viewer profile,
-    upload, comment, TOTP, OIDC, or passkey feature.
+1. Unicode/XSS-looking titles render inertly; empty, malformed UTF-8, controls
+   or >120 characters fail. B cannot GET A's detail or rename/delete/add/
+   remove/reorder by ID; generic denial exposes no title/count/owner/timestamp/
+   item IDs.
+2. Repeating an authorized add keeps one canonical image reference, favourites
+   unchanged. Nonexistent or unauthorized images neither insert nor disclose
+   metadata. Make public source private/password protected, or expire/revoke
+   independently unlocked/share access; stored references disappear without
+   title/path/thumbnail/EXIF and return only when source access returns. Admin
+   bypass in a simultaneous login cannot authorize Add or reveal stored items.
+3. Hit item/account quotas without changing previous rows and verify separate
+   create rate bucket. Reject duplicate/foreign/malformed/over-quota reorder
+   inputs atomically; hidden references keep ordinal slots when visible items
+   reorder. Remove/delete only references, retaining images, galleries, Smart
+   Galleries, favourites, shares and Admin. Password/email keeps ownership;
+   viewer deletion uses FK lifecycle.
+4. List/detail/writes stay private/no-store. Master/schema denial never affects
+   anonymous galleries. Viewer mutations/logout leave Admin session alone.
+   No share/copy-link, anonymous collection, profiles/uploads/comments/TOTP/
+   OIDC/passkeys in Phase 2 owner.
 
-Optional real MySQL/MariaDB execution should exercise duplicate-add races,
-collection/item quota races, reorder consistency, and FK cascade behavior when
-`pdo_mysql`, `GALLERY_TEST_MYSQL_DSN`, `GALLERY_TEST_MYSQL_USER`, and
-`GALLERY_TEST_MYSQL_PASSWORD` are available. If they are unavailable, report the
-exact missing driver/configuration reason; do not report skipped live-DB
-coverage as passed.
+Optional real-DB races cover duplicate add, both quotas, reorder and FK cascade.
+Require actual `pdo_mysql` and the [Phase 0.7 harness](#viewer-phase-07-lifecyclecontent-authorization-coverage) DSN/user/password; report
+exact missing prerequisite as SKIP.
 
 ## Pre-Phase 3 Administrator Viewer Account Provisioning
 
@@ -8667,63 +8416,31 @@ Run the focused account-management regression:
 php tests/viewer_admin_account_management_test.php
 ```
 
-It directly loads the new Admin provisioning service and the real viewer account
-controller, verifies the migration and service-loader order, and protects the
-direct-create/list/delete boundary. The test requires account-cap locking,
-normal viewer password hashing, `must_change_password=1` on direct creation, no
-Admin-principal reuse, no plaintext password persistence/emailing, show-once
-Admin disclosure, viewer CSRF on the forced first-login POST, no-store behavior,
-and viewer-only deletion scope. It also verifies `current_viewer()`, normal
-session establishment, viewer content mutation, and remember-token issue/restore
-all reject the temporary-password state; successful replacement must clear the
-flag, increment the security version, revoke old viewer authority, reject
-temporary-password reuse, and only then establish normal viewer authentication.
+Use [Admin provisioning](docs/VIEWER_SECURITY_FOUNDATIONS.md#pre-phase-3-administrator-provisioned-viewer-accounts).
+Load actual provisioning service/controller; check migration/load order,
+account-cap lock, normal hashing, `must_change_password=1`, show-once
+disclosure without plaintext persistence/email, no-store, viewer-CSRF first
+login and viewer-only deletion. Temporary state permits no `current_viewer()`,
+normal session, content write or remember issue/restore. Replacement clears
+flag, rotates security version/old authority, rejects reuse, then authenticates.
 
-Manual regression on an HTTPS test installation should cover:
+Manual HTTPS: with master ON/frontend OFF, generate and separately supply a
+policy-valid temporary password. Both create, show once after redirect, and
+allow no normal login. Refresh/leaving removes plaintext. Reject duplicate/
+malformed email, weak password, missing schema and hard-cap exhaustion without
+second account. Optional mail has trusted login URL/first-login instruction
+only; deliver credential through a separate trusted channel.
 
-1. Enable the master viewer feature in **Admin > Features**, then open **Admin >
-   Account > Viewer accounts** while the subordinate viewer frontend mode is
-   disabled. Create a viewer with the temporary-password field blank. Confirm
-   the account is created despite the disabled frontend mode, the generated
-   password is displayed once after redirect, and no viewer login is possible
-   until the subordinate viewer-account mode is enabled.
-2. Repeat with an explicit policy-compliant temporary password. Confirm
-   duplicate email, malformed email, weak password, unavailable schema, and
-   installation-cap exhaustion fail without creating a second account.
-3. Leave **Send notification** enabled and confirm mail contains the trusted
-   login URL and first-login instruction but not the generated/supplied
-   temporary password. Deliver the temporary password through a separate trusted
-   channel. Refresh/navigate away from the Admin page and confirm the plaintext
-   show-once value is gone.
-4. Enable viewer accounts and sign in with the temporary password. Confirm login
-   redirects to `/viewer/first-login`, `current_viewer()` is still absent, no
-   viewer remember credential is issued/restored, and
-   favourites/collections/account pages cannot be used as a normal signed-in
-   viewer before replacement. A simultaneous Admin principal must remain logged
-   in.
-5. Submit a weak replacement, mismatched confirmation, and the same temporary
-   password; each must fail while retaining only bounded first-login authority.
-   Submit a new compliant password and confirm the flag clears, the security
-   version advances, old viewer session/remember/reset/email-change authority is
-   revoked, normal viewer login is established, and the temporary password can
-   no longer authenticate.
-6. On a direct-created account, use the normal forgotten-password flow instead
-   of completing `/viewer/first-login`. Confirm the scanner-safe reset succeeds
-   through its existing verification path, clears `must_change_password`, and
-   the reset password signs in normally.
-7. Delete a direct-created and an invitation-created viewer account from Admin.
-   Confirm an explicit confirmation is required and only the target
-   `viewer_accounts` identity plus viewer-owned dependent state is removed.
-   Photographs, galleries, Smart Galleries, gallery share links, favourites
-   belonging to other viewers, and Admin authentication/session state must
-   remain unchanged.
-8. Hold Admin and viewer principals simultaneously, then create/delete a
-   different viewer. Confirm Admin `user_id`, current viewer ownership,
-   protected-gallery authorization, and existing gallery share grants are
-   unaffected.
-9. Inspect the direct-provisioning surface and confirm it does not itself add
-   public signup, a public user directory/profile, collection-share authority,
-   uploads/comments, TOTP, OIDC, or passkeys.
+Enable frontend and use `/viewer/first-login`: no viewer content/account/
+remember before valid replacement; weak, mismatched and unchanged replacement
+retain bounded first-login authority. Valid new password clears flag, revokes
+old viewer sessions/remember/reset/email-change, rejects temporary password
+and establishes normal login. Forgotten-password through scanner-safe reset
+also clears flag. Delete direct-created and invited viewers with explicit
+confirmation; remove only target/dependents. Concurrent Admin `user_id`,
+other viewer ownership/favourites, galleries/images/Smart Galleries/share
+grants and protected gallery access survive. Provisioning adds no public
+signup/directory/profile, collection shares, uploads/comments, TOTP/OIDC/passkeys.
 
 ## Phase 2.5 Administrator Viewer Account Security Controls
 
@@ -8733,62 +8450,32 @@ Run the focused security-control regression:
 php tests/viewer_admin_security_controls_test.php
 ```
 
-The test directly executes the existing `viewer_account_suspend()`,
-`viewer_account_restore()`, and `viewer_session_revoke_all()` helpers against a
-deterministic PDO fixture, so the core suspension/restoration/logout-all
-assertions are not source-only. It proves security-version rotation,
-session/remember/reset revocation, dormant collection-share revocation on
-account-state transition, restoration non-resurrection, `must_change_password`
-preservation, first-login limited-state invalidation, Admin `user_id` survival,
-matching viewer-namespace cleanup, other-viewer isolation,
-favourites/collections preservation, feature-disable operation, and fail-closed
-schema behavior. Static HTTP checks additionally require Admin auth, Admin CSRF,
-POST-only action placement, strict positive account IDs without overflow,
-SQL-free controller wiring, localized state-specific buttons, Admin audit
-events, and no Phase 3 route/UI expansion.
+Use [Admin account security](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-25-administrator-viewer-account-security-controls).
+Keep Admin auth/CSRF POST, bounded positive IDs, SQL-free controller,
+localized state-specific actions and audit events. Exercise actual
+`viewer_account_suspend()`, `viewer_account_restore()` and
+`viewer_session_revoke_all()` using deterministic PDO. Check security-version
+rotation, matching namespace cleanup, session/remember/reset revocation and
+share revocation on state changes, no resurrection and limited first-login
+authority invalidation while preserving its flag. Verify viewer isolation and unchanged Admin `user_id`/content. No migration or
+expanded routes.
 
-Manual regression should cover:
+Manual: suspend active viewer, then restore. Next request and old remember
+lose authority; restoration leaves old capabilities invalid and normal new
+login reopens retained favourites/collections. Repeat with
+`must_change_password=1`; forced replacement remains required. Sign out
+everywhere leaves Active/password/flag/content unchanged and all devices
+must reauthenticate. Concurrent Admin survives. Master ON/frontend OFF still
+admits Suspend/Restore/Sign out everywhere/Delete, but no public viewer login.
+Master OFF hides Admin menu and guards route. Missing/unknown schema reports
+normal refusal without interrupting Admin/anonymous galleries. No Disable/
+impersonation, Share/Copy, anonymous collection, public profiles/upload/
+TOTP/OIDC/passkeys in Phase 2.5 owner.
 
-1. With viewer accounts enabled, open **Admin > Account > Viewer accounts** and
-   suspend an active viewer. Confirm the row becomes Suspended, the viewer loses
-   authority on the next request, an old Remember me cookie cannot restore the
-   session, and any simultaneous Admin login remains active.
-2. Restore that viewer. Confirm the row returns to Active but every
-   pre-suspension viewer session/remember/reset/share capability remains
-   invalid. Sign in normally again and confirm favourites and private
-   collections are still present.
-3. Repeat suspend/restore for an administrator-created `must_change_password=1`
-   account. Confirm the temporary password still enters only the existing forced
-   first-login replacement flow after restoration and cannot obtain normal
-   viewer authority before replacement.
-4. On an active viewer, choose **Sign out everywhere**. Confirm all viewer
-   devices require a fresh login, the account remains Active,
-   favourites/collections/password/first-login flag are unchanged, and any
-   simultaneous Admin login remains active.
-5. Keep the master viewer feature enabled but disable the subordinate viewer
-   frontend from the same Admin viewer page. Confirm Suspend, Restore, Sign out
-   everywhere, and Delete remain available to the administrator while public
-   viewer login remains disabled. Then disable the master feature in **Admin >
-   Features** and confirm the Viewer accounts Admin entry itself disappears and
-   its route is centrally guarded.
-6. Simulate missing/unknown viewer lifecycle security schema. Confirm the
-   security mutation fails with a normal operational message while Admin
-   authentication and unrelated anonymous gallery browsing continue.
-7. Inspect the Admin page and routes to confirm there is still no Disable
-   action, viewer impersonation, collection Share/Copy link control, anonymous
-   collection route, public viewer profile, upload, TOTP, OIDC, or passkey
-   feature.
-
-No Phase 2.5 migration is expected. Optional live MySQL/MariaDB qualification
-should add races for suspend versus restore, suspend versus sign-out-all,
-suspend versus delete, and restore versus delete when the configured external
-harness is available; an unavailable driver/DSN must be reported as skipped
-rather than passed.
-
-The optional MySQL/MariaDB harness remains conditional on `pdo_mysql` plus the
-configured `GALLERY_TEST_MYSQL_*` environment. A missing driver or DSN is a
-`SKIP`, not a pass. The normal focused/static and complete PHP suites do not
-require an external database.
+Use real external MySQL/MariaDB only when configured and disposable. Cover
+suspend/restore, suspend/sign-out, suspend/delete and restore/delete races.
+Missing `pdo_mysql` or `GALLERY_TEST_MYSQL_*` is SKIP; focused/static and
+ordinary PHP do not depend on external DSN.
 
 ## Phase 3.0 Unlisted Read-only Collection Sharing
 
@@ -8798,42 +8485,28 @@ Run the focused regression test with:
 php tests/viewer_collection_sharing_phase30_test.php
 ```
 
-The test verifies reuse of the dormant share table without plaintext storage,
-the existing 32-byte opaque-token/SHA-256 primitives, strict 43-character token
-syntax before lookup, fixed 30-day expiry, transactional one-active-share
-replacement, owner/current-viewer and Viewer-CSRF POST boundaries,
-un-rate-limited revoke, scanner-safe GET exchange, 303 token removal, isolated
-and capped `viewer_collection_share_grants`, per-request durable grant
-revalidation, live `viewer_source_images_resolve_authorized()` filtering,
-explicit no-Admin-bypass behavior, no collection-share hooks in direct
-media/gallery authorization, lifecycle semantics for
-suspend/restore/sign-out-all/delete, master-feature default-OFF ownership,
-independent share-schema failure, XSS/disclosure constraints, maintained
-language parity, and runtime resolution of new PHP imports. It also executes
-pure token/session-grant helper behavior without requiring an external PDO
-driver.
+Use [unlisted sharing authority](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-30-unlisted-read-only-collection-sharing).
+Reuse dormant storage with hashed 32-byte opaque tokens and strict 43-character
+syntax before lookup, fixed 30-day expiry, transactional one-active replacement,
+owner Viewer-CSRF POST and non-rate-limited revoke. Scanner-safe GET exchanges by 303
+to token-free URL and capped isolated `viewer_collection_share_grants`. Each
+read revalidates durable grant and current source via
+`viewer_source_images_resolve_authorized()`, without Admin bypass or hooks in
+direct gallery/media access. Keep lifecycle changes, schema/master gating, XSS/
+disclosure, language parity and real imports. Pure token/grant helpers need no PDO.
 
-Manual HTTPS qualification should additionally create Share A, open it in two
-independent browsers/sessions, verify both exchange to token-free URLs, replace
-with Share B and confirm both existing Share A clean sessions fail on their next
-request, then revoke Share B and confirm its existing clean session fails
-likewise. Repeat with a public image that is subsequently made private and with
-a gallery that becomes password protected. The recipient must lose the item
-until independently satisfying the existing source-gallery authorization. In a
-browser that also holds an Admin principal, the shared page must still omit
-content visible only through Admin bypass, while normal Admin gallery/media
-routes retain their historical behavior. Verify renaming, adding, removing, and
-reordering update the shared live view without regenerating the share.
+Manual HTTPS: open Share A in two independent sessions, replace with B and
+require both A clean sessions to fail next read. Revoke B and require its clean
+session to fail. Make a public source private/password-protected and verify
+only independent current source access restores it, never concurrent Admin
+bypass. Normal Admin media authorization stays intact. Rename/add/remove/reorder
+updates live share without regeneration. Master OFF yields ordinary raw/clean
+404 and hides owner controls; unknown/missing share schema fails safely without
+breaking private collections/public galleries.
 
-With the global Viewer Accounts master feature OFF, both raw and clean Phase 3
-routes must look like ordinary not-found requests and owner share controls are
-unreachable. With the share table missing/unknown in a controlled schema-failure
-test, sharing must fail closed while private collections and ordinary public
-galleries continue to operate. Optional real MySQL/MariaDB race qualification
-should cover replace/replace, replace/revoke, replace/suspend,
-replace/delete-collection, replace/delete-account, and exchange/revoke. If
-`pdo_mysql` or the `GALLERY_TEST_MYSQL_*` harness is unavailable, report that
-qualification as skipped rather than passed.
+Optional DB races: replace/replace, replace/revoke, replace/suspend,
+replace/delete-collection, replace/delete-account, exchange/revoke. Missing
+`pdo_mysql` or `GALLERY_TEST_MYSQL_*` is SKIP.
 
 ## Phase 4.0 Open Registration Policy and Lifecycle Foundations
 
@@ -8843,21 +8516,15 @@ Run the focused policy regression with:
 php tests/viewer_open_registration_policy_phase40_test.php
 ```
 
-The Phase 4.0 test proves the backend registration policy recognizes only
-`disabled`, `invite_only`, and `open`, with invalid values failing closed to
-`disabled` and the global Viewer Accounts master switch still dominating every
-subordinate mode. It directly exercises invitation-backed versus open-origin
-classification from the existing nullable `viewer_invitation_id`, current-mode
-authorization for both origins, `open -> invite_only` and `open -> disabled`
-cancellation of only open-origin pending/email-verified rows, invitation
-preservation, stale-authority cleanup before re-enabling `open`, and fail-safe
-transition behavior when cleanup cannot complete. Static lifecycle contracts
-additionally require current-mode authorization in verification validation,
-explicit confirmation, and final activation before durable account creation;
-serialized policy re-check during staging admission; no new schema origin
-column; and no Viewer/Admin principal mixing. The historical temporary Phase 4.0
-assertion that no generic route existed is superseded by Phase 4.1 only; all
-lifecycle/security assertions remain.
+Check the [lifecycle state contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-40-open-registration-policy-and-lifecycle-foundations):
+only `disabled`, `invite_only`, `open`, invalid defaults disabled, master
+dominates. Existing nullable `viewer_invitation_id` distinguishes origins:
+restricting open cancels only open-origin pending/email-verified rows; preserve
+invitations, purge stale open authority before re-enabling, fail safe on cleanup
+error. Lock and recheck mode during staging; verification, explicit confirmation
+and final activation each revalidate mode before durable account creation.
+No origin migration or Viewer/Admin principal mixing. Phase 4.1 supersedes
+only the temporary no-generic-route assertion.
 
 ## Phase 4.1 Public Verified-email Open Registration HTTP Flow
 
@@ -8867,41 +8534,26 @@ Run the focused regression test with:
 php tests/viewer_open_registration_http_phase41_test.php
 ```
 
-The Phase 4.1 test exercises the actual registration service with deterministic
-staged-row fixtures and verifies: master OFF plus open is unavailable; disabled
-and invite_only do not expose generic registration; open requires secure
-transport plus viewer auth/registration storage; `/viewer/register` and
-`viewer_register` are wired; generic POST passes a null invitation and persists
-`viewer_invitation_id IS NULL`; the existing IP/subnet/identifier/global
-registration buckets are consumed; an already-sent valid token is not rotated on
-duplicate submission; `verification_send_count = 0` may retry; an expired sent
-token may rotate; invite-backed policy remains valid in invite_only and open;
-open-origin policy stops after a restrictive mode change; scanner-safe
-verification and no-auto-login remain; the Admin selector is exactly
-disabled/invite_only/open and uses the existing lifecycle-aware setting service;
-Register discovery is open-only; all four language catalogs contain the new
-strings; and no resend, Turnstile/CAPTCHA, public-profile, or Phase 5 route is
-added.
+Use [registered HTTP flow](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-41-public-verified-email-open-registration-http-flow).
+Open requires master ON, secure transport and viewer auth/registration storage.
+`/viewer/register` and `viewer_register` consume existing IP/subnet/identifier/
+global buckets, admit null invitation, persist `viewer_invitation_id IS NULL`,
+and preserve an already-sent valid token on duplicates. Allow delivery retry
+when `verification_send_count = 0` and rotation of expired sent token.
+Restrictive mode cancels open-origin authority; invite-backed remains valid in
+Invite only/Open. Keep lifecycle-aware Admin selector, four catalogs, scanner-
+safe verification and no auto-login. Resend belongs to Phase 4.2 and does not
+replace duplicate-submit safeguards; exclude CAPTCHA, profiles and Phase 5.
 
-Manual qualification should keep the global Viewer Accounts master OFF first and
-confirm no viewer navigation or direct public registration surface is reachable.
-Turn the master ON and test each subordinate mode: **Disabled** should keep the
-viewer frontend unavailable; **Invite only** should retain login and Admin
-invitation registration with no generic Register link; **Open registration**
-should show Register on the viewer login page and anonymous public header,
-accept only email plus Viewer CSRF, return the same generic notice for
-accepted/suppressed requests, deliver neutral verification mail through the
-configured transport, and continue through GET validation -> explicit
-confirmation POST -> password selection -> durable activation -> viewer login.
-In open mode, verify an Admin invitation still works. After creating an
-open-origin staged request, switch to Invite only and confirm its old
-verification link cannot continue, then switch back to Open and confirm the old
-authority does not resurrect. Double-submit a freshly mailed request and confirm
-the first emailed link remains valid and no second message is generated by the
-duplicate path. Phase 4.1 itself intentionally introduced no explicit resend
-UI/endpoint and no CAPTCHA/Turnstile; Phase 4.2 adds the resend path while
-preserving every Phase 4.1 duplicate-submit protection.
-
+Manual HTTPS: master OFF/Disabled hide viewer navigation/direct Register.
+Invite only retains login and Admin invites, with no generic Register.
+Open shows Register on login/anonymous header, accepts email and Viewer CSRF,
+returns identical generic accepted/suppressed notice, sends neutral authorized
+mail, then GET validation → explicit POST → password selection → durable
+activation → login. Verify Admin invitation still works. Restrict pending
+open request to Invite only and re-open mode without resurrecting its link.
+Double-submit a freshly mailed request: first link stays valid without a
+second mail.
 
 ## Phase 4.2 First-party Verification Resend and Recovery Hardening
 
@@ -8911,46 +8563,28 @@ Run the focused regression test with:
 php tests/viewer_verification_resend_phase42_test.php
 ```
 
-The Phase 4.2 test verifies `/viewer/resend` plus `viewer_resend_verification`
-dispatch, the Viewer/pre-auth CSRF/input contract, and the availability matrix:
-master OFF or registration `disabled` is unavailable, while `invite_only` and
-`open` are route-capable when transport/auth/registration storage is healthy.
-Per-request authority is tested independently: open-origin staging can resend
-only under `open`; invitation-backed staging can resend in both `invite_only`
-and `open`; restrictive mode changes block already-prepared open-origin
-delivery; cancelled/stale state does not resurrect.
+Use [resend authority](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-42-first-party-verification-resend-and-recovery-hardening).
+`/viewer/resend` / `viewer_resend_verification` require Viewer/pre-auth CSRF,
+healthy transport/auth/storage and Invite only/Open with master ON.
+Open-origin staging resends only in Open; invite-backed in both. Restriction
+blocks pending delivery; cancelled/stale/expired rows never revive.
 
-The test exercises the existing `viewer_resend_verification_identifier`
-authorization and verifies delivery still references
-`viewer_mail_authorize_send()` plus the existing verification mail bucket
-family. It proves the Phase 4.1 primary token hash/expiry are unchanged by
-resend preparation, a newly prepared child token is unusable before successful
-handoff, successful handoff makes both A and B valid, and transport failure
-leaves A valid while B cannot verify. Independent A-first and B-first
-confirmation fixtures prove the first successful explicit confirmation
-transitions the shared registration request and invalidates the sibling. A
-historical primary-only Phase 4.1 request still validates and confirms after the
-Phase 4.2 child-table migration.
+Keep `viewer_resend_verification_identifier`, `viewer_mail_authorize_send()`
+and existing mail budgets. Prepare B without changing A's hash/expiry; B
+unusable before successful handoff. Success leaves A+B valid; failure leaves
+A valid/B unusable. Confirm A first and B first: first explicit winner
+transitions shared row and invalidates sibling. Old primary-only link works
+after child-table migration. Bounded child rows/cascade, scanner-safe GET,
+no implicit identity, token/hash disclosure or caller registration/origin/
+invite authority. Generic filtered result for valid inputs, maintained
+translations and no third-party challenge/security/runtime/dependency.
 
-Static HTTP/security assertions require one generic public response for
-syntactically valid CSRF-valid submissions, no browser-supplied
-registration/origin/invitation authority fields, scanner-safe verification GET,
-no automatic Viewer/Admin identity establishment, no plaintext/hash disclosure,
-bounded child-token storage/cascade cleanup, translation parity, and no
-CAPTCHA/Turnstile/reCAPTCHA/hCaptcha, adaptive challenge, remote security API,
-Composer/npm dependency, or new runtime service.
-
-Manual qualification should confirm a freshly delivered verification link A
-remains usable after requesting and receiving B, then repeat with B confirmed
-first. Simulate mail failure for B and confirm A still verifies. Check resend
-recovery links in relevant registration/verification UI only when the master
-feature and registration mode make resend available. For a staged open-origin
-request, change `open -> invite_only` and `open -> disabled` and confirm no
-resend message is handed to transport; invitation-backed pending staging should
-resend in `invite_only` and `open`. Let the whole staged request expire and
-confirm resend does not revive it. Every syntactically valid resend submission
-should return the same public notice regardless of
-address/account/request/limiter/mail outcome.
+Manual: repeat A-first/B-first and failed B delivery; check recovery links
+only when feature/mode admit. Switch staged Open to Invite only and Disabled,
+prove no transport handoff; invite-backed still resends in Invite only/Open.
+Expire full request and verify no revival. Every syntactically valid
+CSRF-valid request gets identical browser notice across address/account/
+request/limiter/mail outcome.
 
 ## Phase 4.3 First-party Adaptive Anti-automation Gate
 
@@ -9016,66 +8650,38 @@ Run the focused regression test with:
 php tests/viewer_security_operations_phase44_test.php
 ```
 
-The focused test verifies that security operations remain inside the existing
-Admin Viewer-accounts surface and use the established
-`require_admin()`/administrator identity boundary without adding a public or
-Viewer metrics route. It verifies that no Phase 4.4 migration, metrics table,
-event table, limiter table, telemetry coupling, Composer/npm dependency, remote
-monitoring integration, CAPTCHA service, Redis/Memcached requirement, or new
-persistent visitor identifier is introduced.
+Use [read-only operations](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-44-viewer-registration-security-operations-and-phase-4-closure).
+Keep only existing Admin Viewer-account surface and `require_admin()`; no
+new public/viewer metrics routes, migrations, metric/event/limiter tables,
+telemetry, dependencies, monitoring, CAPTCHA, Redis/Memcached or persistent
+visitor identity. Report master/mode/register/resend and normalized Phase 4.3
+state plus available/unavailable/unknown storage. Capacity reports durable
+and pending count/cap, including open/invite staging only as aggregates; unknown
+is not zero.
 
-Capability tests cover Viewer Accounts master state, all three effective
-registration modes, open-registration and resend availability, normalized Phase
-4.3 anti-automation configuration, and `available` / `unavailable` / `unknown`
-storage states. Capacity fixtures verify durable account count/cap and pending
-registration count/cap, including aggregate open-origin versus invitation-backed
-staging, without adding email to the operations metrics. Unavailable storage is
-distinct from a real zero.
+Validate exact Phase 4 allowlisted rolling 24-hour/7-day counts and
+seven-calendar-day accepted registrations, verification/resend and
+`viewer.automation_challenge_required + viewer.automation_request_suppressed`
+using fixed times and fixed aggregate SQL. Exclude unrelated/out-of-window
+events, individual rows and arbitrary report dates. Active limiter means
+policy-window `last_attempt_at` or future lock; locked means `locked_until >
+now`. Stale/expired rows do not inflate pressure. Count registration/mail
+global-day usage only while `first_attempt_at` is in policy window. No consume,
+reset/delete, maintenance or registration, verification, invitation, ticket/
+challenge or telemetry mutation when rendering.
 
-Event fixtures use fixed timestamps and prove rolling 24-hour and 7-day counts
-include only the Phase 4 allowlist and exclude out-of-window/unrelated events.
-The seven-calendar-day table groups accepted registration requests, verification
-messages sent, verification resend messages sent, and the documented
-anti-automation intervention definition
-(`viewer.automation_challenge_required + viewer.automation_request_suppressed`)
-by date. The implementation is checked for fixed aggregate SQL rather than an
-individual-event browser or arbitrary date/report engine.
+Manual Admin: panel follows existing three-mode selector, ranges/table and
+fixed limiter groups/budgets. No IP/UA or hashes, limiter subject, request ID,
+event JSON, verify authority, installation secret or email dimensions. One
+unavailable capability reports appropriate unknown/unavailable, not zero,
+without disabling other Admin functionality. Repeated observation leaves
+attempts, verification, pending rows and session challenge unchanged.
 
-Limiter fixtures and generated-query assertions protect policy-owned bucket
-selection and the current-pressure semantics. Active means `last_attempt_at`
-remains in the configured policy window or `locked_until` remains in the future.
-Locked means `locked_until > now`. Stale inactive rows and expired locks must
-not inflate pressure. The registration and verification-mail global-day budgets
-derive current usage only while `first_attempt_at` remains in the current policy
-window. Rendering must not call `viewer_rate_limit_consume()`, reset/delete
-limiter rows, or run maintenance.
-
-Read-only/privacy assertions require the operations service to contain no
-registration, verification, invitation, anti-automation-ticket, or telemetry
-mutation path. Rendered operations HTML must not expose IP/IP hash,
-user-agent/hash, limiter subject hash, request id, event context JSON,
-verification authority, installation secret, or registration email dimensions.
-Historical Phase 4.1 generic registration, Phase 4.2 generic
-resend/token-A/sibling-authority, Phase 4.3 local anti-automation, current-mode
-revalidation, invitation authority, scanner-safe verification, no-auto-login,
-and Viewer/Admin principal-boundary regressions remain independently
-authoritative and are run again in the full suite.
-
-Manual qualification should open **Admin -> Viewer accounts** as an
-administrator and confirm the new **Viewer security status** panel follows the
-existing three-state registration selector. Verify status/capacity sections,
-rolling 24-hour/7-day counts, the seven-day table, fixed limiter-family
-pressure, and both global-day budget rows. Confirm no identity dimension is
-shown in those new metrics. Disable or make one backing capability unavailable
-in a test/staging environment and confirm the affected subsection reports
-unavailable/unknown rather than zero while the rest of the Admin page remains
-usable. Repeatedly reload the page and confirm limiter attempts, verification
-authorities, staged registrations, and Phase 4.3 session challenge authority do
-not change because of observation.
-
-Phase 4 is considered complete when this focused regression plus the historical
-Viewer, telemetry, translation, migration, packaging, complete PHP, and Node
-suites pass.
+Retain independently authoritative Phase 4.1 generic register, 4.2 generic
+resend/A-B, 4.3 local challenge, current mode/invite/scanner-safe/no-auto-login/
+Admin separation. Phase closure includes focused and complete Viewer,
+telemetry, translation, migration, packaging, PHP and Node owners under
+current exact-candidate qualification.
 
 ## Explicit caller contexts and temporary-file ownership
 
@@ -9289,125 +8895,52 @@ browser retries. Run these through the central audit, not a separate test loop.
 
 ## Clipboard image uploads
 
-Local upload UI acceptance covers the single Media management main tab, photo
-preloading alongside usable media tools, legacy Images links, a single mixed
-photo/PDF/audio picker, collapsed PDF conversion and plain help dismissal with
-Escape/outside click. Check desktop and narrow layouts plus the top disk Save's
-native gallery-settings form association. Uploads and photo ordering continue
-saving through their existing owners; an unchanged browser URL and open drawer
-must survive completion. This manual acceptance does not replace hosted FULL.
+Apply [upload ownership and preview safety](docs/UPLOAD_SELECTION.md#scope-and-ownership).
+Manual UI checks single Media management tab, preload beside media tools, legacy
+Images links, one mixed photo/PDF/audio picker, collapsed PDF conversion and
+Escape/outside help. Desktop/narrow top disk Save keeps native gallery-settings
+form association. Upload/order keep their owners, stable URL and open drawer.
 
-The central quick/full audit includes `admin_upload_clipboard_test.mjs` for
-MIME/picker-policy filtering, optional-format capability hints, original names
-and bytes, distinct generated screenshot names, multi-image extraction,
-file-only exposure and non-image/null/empty inputs.
-`admin_upload_queue_test.mjs` covers per-occurrence IDs, duplicate source
-objects, input reconciliation, removal, reordering, clear and per-form
-isolation. The full audit browser suite includes
-`admin_upload_clipboard_browser_test.mjs`, using the confined
-`admin_upload_clipboard.html` fixture. Real browser FileLists, cancelable paste
-events and production upload handlers verify additive picker selection, native
-multipart/required validation, focus routing, text-editor exclusion, dynamic
-panel replacement, busy/disabled/hidden controls, unavailable FileList
-assignment, target/CSRF preservation, canonical classic completion and
-upload-limit failures. The disposable browser fixture also checks right-drawer
-thumbnail counts, mixed picker/paste/drop selection, safe client-side warning
-display, native FormData parity, removal and ordering, active-upload selection
-safety, explicit discard handling, canonical success clear and failure retry
-retention. These synthetic events do not prove OS clipboard delivery.
+| Existing audit owner | Required coverage |
+| --- | --- |
+| `admin_upload_clipboard_test.mjs` | Quick/full MIME/picker filtering and optional-format hints, original name/bytes, distinct screenshot names, multiple files only, invalid/null/empty exclusion. |
+| `admin_upload_queue_test.mjs` | Per-occurrence identity, duplicate source object, reconcile/remove/reorder/clear and per-form isolation. |
+| `admin_upload_thumbnail_test.mjs` | Node mocked codecs: bounded PNG/JPEG/WebP headers, reject animation/unknown, dimension/pixel/source/header bounds, retain bytes, serial decode, queued/active cancel, release bitmap/canvas, decode refusal/no bitmap and waiting cap. Not actual codec compatibility. |
+| `admin_upload_clipboard_browser_test.mjs` | Confined `admin_upload_clipboard.html`, production handlers, native FileList/FormData and cancelable paste; additive mixed picker/paste/drop, native multipart/required checks, focus and text-editor exclusion, panel replacement, busy/disabled/hidden inputs and disabled fieldsets, failed FileList, safe target/CSRF/canonical classic result and limit failures. Check drawer counts and ordering, active upload isolation, explicit discard, success clear and retained retry. Repeated names keep separate per-item warnings removed with item; valid sources coexist with empty/oversized geometry/unreadable/optional-codec/ZIP. Never discard originals for warnings. Verify name escaping, server-byte hint and prepared/classic warnings. |
+| Clipboard Chromium resources and `admin_operation_keys.html` | Canvas sources, real CSS at 320 px, 100-item miniature URL/decode counts, append timing advisory; reset, pagehide/show, detach pending, Escape/focus and unresolved classic retry. Actual Worker/ZIP with repeated paste/reorder, lost committed second classic chunk, blocked reset/remove, replay exact ZIP/session/batch key without duplicates and canonical cleanup. Synthetic ledger does not prove live server dedup/authorization. |
 
-`admin_upload_thumbnail_test.mjs` is registered with the central Node suite. It
-checks bounded PNG/JPEG/WebP headers, animation/unknown-format refusal,
-dimensions/pixel/source/header ceilings, original-byte preservation, serialized
-decode, queued and active cancellation, bitmap/canvas disposal, decoder failure,
-unavailable bitmap support and the waiting-job cap. Its mocked codec proves
-scheduler/resource contracts, not real browser codec compatibility.
+Headless events do not attest OS clipboard, process RSS, actual bfcache or
+Firefox/Safari device behavior. Record browser/OS versions and results with a
+disposable migrated Admin installation. Repeat prepared/unprepared, direct/
+existing/new gallery and existing/create-and-upload panels:
 
-The clipboard Chromium fixture also uses actual canvas-encoded sources and
-production preview CSS at a 320-pixel drawer width. It instruments miniature URL
-count and real decode concurrency for a 100-item selection, observes append
-duration without a timing-dependent pass threshold, checks native reset,
-pagehide/pageshow lifecycle, detachment during pending work, Escape/focus
-recovery and unresolved classic retry protection. `admin_operation_keys.html`
-adds repeated clipboard paste and explicit queue reordering to the existing real
-Worker/ZIP pipeline; lost acknowledgments preserve the exact ZIP/session/batch
-identity and do not duplicate previously committed images. Verify server
-authorization in the target environment.
-
-Measured URL/decode maxima are resource-accounting evidence, not a
-browser-process memory measurement. Whole-process RSS, OS clipboard
-permissions/delivery, actual bfcache restoration and Firefox/Safari device
-behavior remain separate manual evidence. Do not mark those cells passed from
-headless synthetic events.
-
-The clipboard fixture also verifies that disabled inputs and disabled fieldsets
-reject drops, repeated filenames remain distinct and their warnings disappear
-after removal, and healthy sources coexist with empty, oversized-geometry,
-unreadable, optional-codec and ZIP selections. It checks server-byte hints,
-prepared/classic warning changes and filename escaping without dropping original
-Files. The operation-key fixture exercises the same local drawer queue after
-reordering, a committed second classic chunk with a lost reply, blocked
-reset/removal, exact keyed replay and canonical success cleanup; its ledger is
-synthetic, so this does not prove server-side deduplication on a live
-installation.
-
-Record browser/OS versions and actual results for the manual matrix below;
-unexecuted cells remain pending. Use a disposable migrated installation and an
-authenticated administrator. Repeat each case with browser preparation checked
-and unchecked, on the direct upload page (existing and new gallery) and in the
-existing-gallery/create-and-upload side panel.
-
-| Platform | Browsers to check | Paste shortcut | Clipboard sources |
+| Platform | Browsers | Paste | Sources |
 | --- | --- | --- | --- |
-| Windows | Current Chrome, Edge, Firefox | Ctrl+V | Snipping Tool screenshot; copied raster image |
-| Linux | Current Chromium/Chrome, Firefox | Ctrl+V | Desktop screenshot copied to clipboard; copied raster image |
-| macOS | Current Safari, Chrome, Firefox | Cmd+V | Control+Shift+Cmd+4 screenshot; Preview/browser copied raster image |
+| Windows | Current Chrome/Edge/Firefox | Ctrl+V | Snipping Tool and copied raster |
+| Linux | Current Chromium/Chrome/Firefox | Ctrl+V | Desktop screenshot and copied raster |
+| macOS | Current Safari/Chrome/Firefox | Cmd+V | Control+Shift+Cmd+4 screenshot and Preview/browser raster |
 
-1. Focus the upload area, paste a screenshot, and confirm it appears in the
-   ordinary file selection. Select/drop an image first and paste twice; all
-   images must remain selected. Test a named image and multiple supported image
-   items where the OS/browser exposes them. Confirm retained names or distinct
-   `clipboard-...` names with the correct extension.
-2. On the direct page, focus each upload form and then its surrounding page;
-   confirm only the intended form receives images. With a panel open, confirm
-   its uploader receives them and the background page does not. Close/reopen or
-   refresh the panel fragment and repeat paste.
-3. Paste ordinary text, HTML, a URL, PDF and SVG. None may become an upload. In
-   title/description/contenteditable fields, ordinary paste must keep editing
-   text. Browsers that expose no image clipboard data must still allow
-   chooser/drop uploads.
-4. Submit to the selected gallery and confirm existing metadata/thumbnail
-   processing, progress and final contents. During upload, paste again and
-   confirm the captured selection stays unchanged. Force an ordinary
-   upload-size/invalid-image failure and confirm existing error handling. For
-   side-panel submission, the URL must remain unchanged, the panel stay open,
-   and refreshed controls still accept paste.
-5. With JavaScript disabled, confirm ordinary file selection and POST still
-   work. Do not record unsupported multi-item OS clipboard exposure as a passed
-   multi-image test; distinguish supported, unavailable and pending evidence.
-
-For issue #118 Milestone 1, repeat the right-drawer scenario with one screenshot
-pasted, a second pasted later, a third selected with the native chooser, and a
-fourth dropped into the upload zone. Check that all four thumbnails appear
-without a request or page refresh, and that FileList count/order match the queue
-after moving and removing a middle item. Use the same workflow with browser
-preparation enabled and disabled; verify the exact target gallery and the
-canonical no-reload completion. Reopen a different gallery before submission and
-confirm an explicit discard choice prevents accidental context carry-over. Fail
-a request after it may have reached the server and confirm retry retains the
-original files and operation identity; only a successful canonical
-acknowledgement clears them.
-
-For performance and accessibility, inspect 1, 10 and at least 100 queued images:
-the grid must not overflow a narrow drawer, local images should remain usable
-without loading all originals at once, and removed/evicted Blob URLs must be
-revoked. Test keyboard Tab, focus restoration after Move/Remove, Clear, Escape,
-and the discard confirmation. Include zero-byte, unsupported SVG, large-image,
-ZIP with the browser checkbox off, and HEIC/DNG-without-browser-decoder
-selections. Warnings are advisory and must never misrepresent a selected
-original as already uploaded. Repeat on current Safari/Firefox/Chrome where
-available; native mobile file picker/share-sheet fallback is the acceptance path
-when mobile clipboard image pasting is unavailable.
+- Focus the intended upload/form/area, paste after picker/drop and repeated
+  paste, verify originals/multiple native names or distinct `clipboard-...`
+  and extensions. Focus each form and surrounding area; background must not
+  receive panel paste. Repeat after close/reopen/fragment refresh. Text/HTML/
+  URL/PDF/SVG never upload from paste and text editors still edit; missing OS
+  image data leaves chooser/drop usable.
+- Submit to actual selected gallery, verify metadata/thumbnails, progress and
+  final contents. Paste during transfer never alters captured bytes. Exercise
+  existing upload-size/invalid-image failures and stable URL/open panel with
+  refreshed controls. JS-off ordinary chooser/POST must survive. Report
+  unsupported multi-item cells as unavailable/pending, not PASS.
+- #118 right drawer: paste two screenshots at separate times, choose one file
+  and drop one. All four thumbnails appear without request/reload, FileList
+  matches move/remove. Test both preparation modes, exact target and canonical
+  no-reload completion. Switching gallery requires discard. Ambiguous failure
+  retains files and operation identity; only canonical acknowledgement clears.
+- Compare 1, 10 and ≥100 queued items without narrow overflow/loading all originals;
+  revoke removed/evicted Blob URLs. Verify Tab, Move/Remove focus, Clear, Escape,
+  discard confirmation, zero-byte, SVG, large image, ZIP with checkbox OFF and
+  HEIC/DNG without decoder. Warnings are advisory, not proof of upload. When
+  mobile clipboard is absent verify native picker/share-sheet instead.
 
 ## Browser upload oversized-single-image batching
 
@@ -9423,212 +8956,51 @@ syntax checks, and verify `app/core-manifest.json` after changes to this path.
 
 ## Browser large-original upload lifecycle
 
-The full PHP suite discovers `browser_upload_large_file_service_test.php`. Its
-generated 29,674,700-byte PDF crosses the former source limit and checks the
-stored SHA-256, canonical receipt and storage accounting. Its short cases
-exercise fragment and assembled digest failures, reservation refusal and
-cancellation. The registered Chromium fixture `large_file_upload_browser_test.mjs`
-uses a reduced request budget to exercise bounded retries on desktop and narrow
-screens. The existing PDF workflow fixture covers selection at the exact
-budget, one byte over it, and retry after HTTP 413.
+Use [large original transport](docs/UPLOAD_SELECTION.md#large-original-transport).
+The full PHP `browser_upload_large_file_service_test.php` uses a generated
+29,674,700-byte PDF past the old source limit to check stored SHA-256,
+canonical receipt and storage accounting. Short cases cover fragment/
+assembled digest refusal, reservations and cancel. Chromium
+`large_file_upload_browser_test.mjs` uses reduced request budget for bounded
+desktop/narrow retry; existing PDF fixture covers exact limit, one byte over
+and HTTP 413 retry.
 
-The browser large-file owner must cover ordinary-versus-fragment transport
-boundaries using the server-provided safe payload budget, including the 16 MiB
-fragment ceiling and configured ZIP target. Exercise PDF and image logical
-limits, mixed queues, exact source/destination SHA-256, independent fragment
-retry and identical replay, conflicting replay refusal, missing-fragment
-finalization refusal, lost finalization response, authorization changes,
-expiration, cancellation, concurrent finalization and storage admission. Verify
-that every request stays within the effective payload budget, PDF registration
-occurs exactly once, and no fragment is exposed as gallery media. Preserve
-existing complete-image ZIP, music, conversion, WinApp and SimBrief 25 MiB
-coverage. Record browser reload/reselection recovery only when that behavior is
-implemented and exercised; server session capability alone does not establish
-it.
+Preserve standard/fragment transport against server's safe payload, 16 MiB
+fragment ceiling and configured ZIP target. Exercise PDF/image logical limits,
+mixed queues, exact source/destination hashes, independent fragment retry,
+identical replay/conflicting refusal, missing fragment, lost final reply,
+changed authority, expiry, cancel, concurrent finalization and storage admission.
+Every request fits effective payload; PDF registers once; no fragment served as
+gallery media. Preserve complete-image ZIP, music, conversion, WinApp and
+SimBrief 25 MiB. Track reload/reselect recovery only when implemented and
+actually exercised, never from server session capability alone.
 
 ## Cooperative galleries foundations
 
-The central audit discovers `cooperative_galleries_foundations_test.php` and
-`cooperative_galleries_storage_test.php`. They cover unanimous A+B+C approval,
-missing friendship edges, exact consent hashes, stale revisions,
-generation-bound
-trust, source-policy refusal and isolated credential persistence. Storage tests
-use
-in-memory SQLite and OpenSSL, with no production configuration or live
-migration.
-The audit registry reports missing extensions as BLOCKED. This coverage does not
-claim real MySQL concurrency, networking or browser workflows.
+Follow [cooperative authority and entrypoints](docs/COOPERATIVE_GALLERIES.md#ownership-and-entry-points)
+and its [verification boundary](docs/COOPERATIVE_GALLERIES.md#verification).
+The central registry owns these fixtures and treats missing required
+extensions as BLOCKED. Isolate real services and multiple in-memory SQLite
+nodes; never use production credentials, live migration/mail/cron or remote
+nodes. Substituted networking does not qualify public HTTPS or MySQL locking.
 
-`cooperative_pairing_workflow_test.php` adds two isolated SQLite installations
-running
-real domain services plus real Admin controller calls with fixture
-authentication. It
-covers reverse proof, no-consent imports, secret-free projections, lost replies,
-retry
-backoff, expiry, narrow schema revocation, simultaneous disconnects and fresh
-pairing
-without resetting credential generations. `outbound_http_transport_test.php`
-supplies
-controlled DNS/cURL responses to verify pinning, TLS options, no redirect/proxy
-forwarding,
-response bounds and safe errors without external networking. Their required
-extensions
-are explicit in the central audit registry. Real MySQL row-lock concurrency and
-two
-public HTTPS deployments remain deployment qualification; production deployment
-interactions remain separate from isolated browser fixtures.
+| Registered owner | Mandatory evidence |
+| --- | --- |
+| `cooperative_galleries_foundations_test.php`, `cooperative_galleries_storage_test.php` | Unanimous A+B+C, every friendship edge, exact consent hash/revision/generation, refusal on changed trust or source policy; SQLite/OpenSSL isolated credential storage. |
+| `cooperative_pairing_workflow_test.php`, `outbound_http_transport_test.php` | Two isolated installs, real Admin actions with fixture auth; reverse proof, imports without consent, no secrets/escaped fragments/native POST, lost reply, retry/expiry, narrow schema revocation, crossed disconnect, fresh pairing without generation reset. Controlled DNS/cURL verifies pinning, TLS, no redirect/proxy forwarding, bounded responses and safe errors. |
+| `admin_cooperative_galleries_browser_test.mjs` | Existing confined drawer with production modules and synthetic responses. Friendship, reference/composition and approve/decline/deliver/refresh/advance actions; dynamic replacements, duplicate setup, stable URL/drawer/input/request ID, picker paging, separate draft reset only on creation, fallback/error recovery and suppression of stale responses after close/reopen. Keep exact photo scope/email/expansion forms and finite automatic continuation. |
+| `cooperative_album_sources_test.php` | Canonical public selection/export policy and read-only Admin owner. Inherited access/password/NSFW without session bypass, changed/deleted source, invalid ancestry, normalized scope, bounded paging, safe projection, preflight and OFF/anonymous/method refusal. This establishes preparation only. |
+| `cooperative_proposals_exchange_test.php` and review/composition | Independent A/B/C plus unrelated peer. Every direct friendship; immutable replay/lost acknowledgement, forged/stale claims/credentials/sources, decline, concurrent responses, unsupported expansion, expiry and Admin/CSRF/OFF/schema refusal. Sharing remains inactive. Review reads no-write/no-network even empty, escaped local titles/permissions/participants, exact digest/revision, canonical UI completion and HTML fallback. Locator codes grant no consent. Unknown scopes/duplicate participants fail; repeated request ID keeps one immutable proposal. |
+| `cooperative_activation_test.php` | Fresh nonce-bound proofs, missing evidence/edges, partial/failed activation and safe retry, exact local metadata, consent expiry vs renewal, lost finalization, local/remote withdrawal, concurrent decisions and changed friendship generations; feature/schema guards. No sleeps. |
+| `cooperative_maintenance_test.php` | Automatic single-step progress and active-only scheduler. Fresh lease no-op, near-expiry renewal, interrupted-round recovery, negative-consent backoff, recovery of expired proof, concurrent polling/withdrawal, dropped replies/crash expiry/cooldown and stale responses after changed owner or decline; preserve Admin canonical mutation and OFF before storage. |
+| Cooperative metadata/admission | Exact exported fields without raw rows/credentials, current public-source/member/revision, directed credentials, lease expiry/revocation, Unicode title bounds, unknown schema and no writes. Refuse method and query/form/cookie credentials; verify content type. `cooperative_content_admission_test.php` covers group catalog limits, success spacing, failed/crashed retry bounds, concurrent readers, advanced owner and withdrawal. |
+| `cooperative_content_test.php`, `cooperative_completion_test.php` and `cooperative_gallery_browser_test.mjs` | A+B → A+B+C needs A-C direct link and fresh unanimous decisions. Fixed one-day mail expiry, captured cooldown, withdrawal, paginated authorized photos, hidden/NSFW/password and unknown schema/stale ticket refusal. Chromium checks renewal, attribution, isolated failure, pagination and explicit retry. |
+| `cooperative_derivative_bytes_test.php` and shared thumbnail owners | Real JPEG/WebP without EXIF/XMP/ICC/comments, correct progressive scans; refuse malformed/oversize/animated/trailing bytes. `thumbnail_source_identity_test.php` covers path/extension collisions, legacy lookup, cleanup and metadata freshness. `thumbnail_identity_lookup_budget_test.php` uses 10,000 unrelated rows, bounded candidates, blocked collisions, literal wildcards and Unicode case. `picture_manager_copy_test.php` preserves derivative bytes/new names without regeneration. Invalidate shared legacy cache before delete/rename and bound refusal of changed/removed/oversized media. Both permanent renderers and existing Lightbox remain in FULL. |
 
-The cooperative workflow test now also exercises real UI fragments, secret
-isolation,
-HTML escaping and the ordinary POST fallback.
-`admin_cooperative_galleries_browser_test.mjs`
-is registered in the central browser suite and reuses the confined drawer
-fixture runner.
-It checks every friendship action, dynamic rerender, duplicate setup/submission,
-preserved
-URL/open drawer/input, refresh without lost request identity, and late-response
-suppression
-after close/reopen. It uses production browser modules and synthetic local
-responses;
-no live gallery credentials or remote installations participate.
-
-`cooperative_album_sources_test.php` runs source selection, canonical public
-export
-policy, identity preparation and the read-only Admin endpoint on isolated
-SQLite.
-It checks inherited password/visibility/NSFW restrictions without session
-bypasses,
-changed or deleted source albums, invalid ancestry, scope normalization,
-pagination,
-safe projection, complete schema preflight and disabled/anonymous/method
-refusal.
-This is preparation coverage, not group approval or media-export qualification.
-
-`cooperative_proposals_exchange_test.php` exercises initial proposal delivery
-and
-independently owned decisions on separate A/B/C SQLite nodes plus an unrelated
-peer.
-It covers missing direct friendship, immutable replay, lost acknowledgements,
-forged
-claims, source and credential changes, terminal decline, concurrent response
-suppression,
-explicitly unsupported expansion, expiry and Admin/CSRF/OFF/schema boundaries.
-It asserts
-that all observations still leave sharing inactive. Networking is substituted in
-process;
-live HTTPS deployments and MySQL concurrency require separate qualification.
-
-`cooperative_activation_test.php` shares the independent-node fixture with the
-proposal
-suite. It covers fresh nonce-bound verification, missing proofs/edges, failed
-retries,
-partial activation, exact local metadata authority, expiry/renewal,
-lost-finalization
-retry, local and observed remote withdrawal, concurrent decisions, changed
-friendship
-generations, and feature/schema refusal. It also distinguishes initial proposal
-expiry
-from renewal of already active consent. No sleeps or live remote installations
-are used.
-
-`cooperative_maintenance_test.php` covers automatic single-step verification,
-the
-active-only scheduler pass, fresh-lease no-op behavior, renewal near expiry,
-interrupted
-round recovery, negative-consent backoff, expired evidence replacement and
-concurrent
-withdrawal. The production Admin controller retains its canonical mutation
-response and
-capability OFF refuses before storage. Additional cases cover concurrent
-transport
-polling, dropped replies, crash ownership expiry, durable retry cooldown and
-stale
-responses after a newer owner or concurrent decline. Run the central audit; no
-live cron or peer server
-is needed for these isolated regressions.
-
-The cooperative proposal review contracts cover no-write/no-network reads
-(including
-empty installations), escaped local titles, visible participants and
-permissions, exact
-digest/revision forms, UI-specific canonical completion, stale submissions and
-HTML
-fallback. The registered Chromium fixture covers approve, decline, deliver,
-refresh and
-advance actions with dynamic form replacement, preserved drawer/URL, error
-recovery and
-late-response suppression. Both are run through the central audit.
-
-The composition regression verifies that album locator codes never grant
-consent, require
-current direct friendships, reject unknown scopes/duplicate participants and
-retain the
-same immutable proposal on a repeated request ID. Browser coverage additionally
-checks
-reference and composition actions, retained codes/selection across picker
-pagination,
-preservation of a separate draft and reset only after successful creation.
-
-The cooperative metadata regression uses only synthetic in-memory SQLite
-installations.
-It verifies exact exported fields, no raw row/credential leakage, current
-public-source
-restrictions, exact membership/revision binding, lease expiry, directed
-credentials,
-Unicode title bounds, unknown schema, revocation and no-write behavior.
-Controller tests
-cover method refusal, ignored query/form/cookie credentials and content type; no
-external
-server or production data is used. Run through the central audit.
-
-The public cooperative workflow is covered by cooperative_content_test.php and
-cooperative_completion_test.php, automatically discovered by the central audit.
-Independent SQLite installations exercise A+B to A+B+C with missing A-C
-friendship,
-fresh unanimous decisions, fixed one-day email expiry, captured mail/cooldown,
-direct withdrawal invalidation, photo pagination, hidden/NSFW/password
-rejection,
-unknown schema and stale media tickets. No production data or mail transport is
-used.
-
-`cooperative_content_admission_test.php` covers group-wide remote catalog
-admission,
-success spacing, failed/crashed retry bounds, concurrent readers, replacement
-ownership
-and concurrent withdrawal. `cooperative_derivative_bytes_test.php` checks real
-JPEG/WebP
-containers, EXIF/XMP/ICC/comment removal, progressive scans, malformed/oversized
-inputs,
-animation refusal and trailing bytes. `thumbnail_source_identity_test.php` uses
-actual
-path helpers to check extension/path collisions, legacy compatibility, cleanup
-ownership,
-metadata freshness and both permanent thumbnail renderers.
-`thumbnail_identity_lookup_budget_test.php` exercises the real model against
-10,000
-unrelated rows, bounded candidate sets, restricted collisions, literal wildcard
-filenames and Unicode case variants. `picture_manager_copy_test.php` verifies
-that
-copies preserve derivative bytes and select new names without image generation.
-These regressions also cover shared legacy cache invalidation before
-deletion/rename
-and bounded refusal of changed, removed or oversized cooperative media files.
-
-The full audit includes cooperative_gallery_browser_test.mjs for automatic
-renewal,
-attribution, isolated failure, pagination and explicit retry in Chromium. The
-proposal panel fixture checks photo scope retention, email/expansion forms and
-finite
-automatic continuation across dynamic replacements. Both canonical thumbnail
-renderer suites remain in the central audit; the new cooperative grid does not
-change their rendering or lightbox contracts.
-
-Deployment qualification still needs separate HTTPS installations, verified
-migrations, generated derivatives and configured email delivery. These fixtures
-do
-not claim SMTP inbox delivery or cross-server MySQL/HTTPS coverage. Use the
-central
-audit rather than replacing it with focused-test loops.
+Deployment acceptance uses separately provisioned HTTPS installations, actual
+migrations/derivatives and configured email. Isolated tests do not prove
+cross-server MySQL/HTTPS concurrency, production cookie/authority or SMTP inbox
+delivery. Run central suites rather than a replacement loop.
 
 ### Headless installer dependency checks
 
@@ -10563,6 +9935,10 @@ keyboard dismissal, and real gallery data without submitting bulk mutations.
 
 ## Public app-linking discovery
 
+Use the [link discovery, rate and HTTPS fixtures](#link-discovery-rate-and-https-fixtures)
+for portable and protocol evidence. Record native Windows and macOS results
+separately under the following manual cases.
+
 The current version-1 flow requires readiness checks for the canonical
 issuer, migration-owned linking secret, core schema and optional capability
 owners. Cover verified HTTPS, direct localhost HTTP, exact authority and
@@ -10613,101 +9989,70 @@ leaving saved API-key settings intact. Review consent at desktop and narrow
 widths. Verify Windows upload-target activation and saved credential storage
 separately from the portable linking flow.
 
-Verify Photos in the main window at normal and minimum width. With a live
-listing link, the hierarchy and initial photo grid should load directly after
-approval and when returning to Photos. With no live link, the pane's **Connect**
-action should open the existing address and browser approval flow. Include
-parents and children spanning server pages, individual and bulk expansion,
-rapid selection changes, empty galleries, and a gallery refused by public
-policy. Select a parent with folders and no direct photos. Verify the
-default-on **Subgalleries** switch, folder covers and placeholders, and that
-opening a card selects its child in the tree. Turning the switch off and on
-should preserve the tree and selected album. Confirm selection changes replace
-only the photo pane, including while Watcher has an upload target. Lightbox,
-fullscreen and contextual controls should stay in the main window and restore
-the grid and focus on dismissal. Exercise an album with more photos than a
-legacy or extended server page. Scroll into unvisited rows and check the
-network for viewport-driven thumbnails and bounded cursor reads. Switch
-albums with requests pending. Check Left and Right across both album ends,
-first-to-last before the complete metadata is loaded, and adjacent detail
-prefetch. Start a slideshow with and without scoped server settings and
-verify full-album looping. Use F and F11 to toggle fullscreen. Check that
-the toolbar, edge arrows and location panel are hidden there and that Escape
-restores windowed controls. Check
-that a clean 21:9 frame retains both edges in the thumbnail, lightbox and
-fullscreen. Include a dim scene with paired black side bars and a dark photo
-without bars. Thumbnails should show the resulting scene at its aspect ratio.
-Verify that the content-fit toggle removes and restores vertical and horizontal
-black bars in both lightbox viewing modes. Drag the window through several grid
-column breakpoints. Check for preview repaints during the drag and final image
-quality when it ends.
-Pass a 16-bit source through the native display path and record the rendered
-mode. The current Pillow/Tk surface uses 8-bit RGB.
-On macOS, launch from source with all `requirements.txt` dependencies in the
-same interpreter. Verify the normal window opens and exits. Compare the
-repaint after Close and Escape at normal and minimum widths. Include a loaded
-photo and a failed photo read so the underlying tree and tiles both redraw.
-Hover and focus a tile and an icon near a window edge. Verify that the themed
-tooltip stays readable inside the main window and disappears when navigating.
-Compare installed Segoe UI Variable Text and font fallback at normal and narrow
-window widths. Check accented gallery titles, settings inputs, menus and logs.
-Known icons must have smooth edges, preserve disabled/focus states and update
-when Play changes to Pause or the recording pulse changes color. In the tree,
-cache coverage, Keep preloaded and the recording marker must coexist without
-changing selection or expanded branches. Repeat source startup without Pillow.
-The display-bootstrap fixture preserves an already-aware manifest/host context,
-requests native startup resolution for an unaware Windows process and keeps
-native refusal/non-Windows launches usable. Real display scaling, different-DPI
-monitor moves and ClearType appearance remain manual coverage.
-Window-layout fixtures cover a separate view-state round trip, malformed and
-offscreen rectangles, preserved unrelated preference fields and the Photos
-divider. Resize and move the real window, adjust the tree width, quit the full
-process and relaunch; also check maximized startup and closing to the tray.
-Minimized, withdrawn and fullscreen rectangles must not replace the normal one.
-Delay Photos mapping beyond the window-save debounce: geometry may save, but
-the stored tree width must survive unchanged. Exercise a real sash press at
-index zero, drag/release, tab hide/show and a new workspace backed by the same
-preference. A temporary 210-pixel default must never replace a saved choice.
-Viewer failures log a fixed fetch/apply phase and safe exception class, never
-an exception message, media URL, gallery title, bearer or filesystem path.
-Typed transport timeouts may also report one finite `transport_step` label
-(`slot`, `dns`, `connect`, `tls`, `request`, `headers` or `body`). The value is
-the observed operation at failure, not a remote-cause diagnosis. The focused
-WinApp owners induce JSON, single-media and batch header timeouts plus a
-single-media body timeout, and verify the safe labels and redaction; these
-fake-transport cases do not establish deployed network behavior. No TeX manual
-impact: this adds diagnostic detail and source assertions without changing
-product behavior or operator procedures.
-Transport admission regressions hold the only network slot behind an event,
-then verify successful handoff after release, bounded deadline/cancellation and
-no second transport thread or semaphore leak. A late DNS result still cannot
-start a connection or restore authority after cancellation. On actual Windows,
-switch between previously loaded albums and return without using Refresh.
-Verify a stale or revoked link cannot publish gallery results, and confirm
-that the logon `--startup` path still starts in the system tray.
-On macOS and Windows, approve a continuing listing link, quit WinApp and
-launch it again after the short access token expires. Check HTTPS and direct
-localhost HTTP. Verify that Photos resumes after live identity verification
-without a browser prompt. Exercise active requests across access-token rotation,
-watcher and upload target continuity, and fresh approval after seven idle days,
-explicit unlink or server revocation. After a definitive rolling refresh refusal,
-verify passive startup and start fresh approval with the ordinary Link action.
-An ambiguous reply must keep the refresh fenced. The database fixture advances
-stored deadlines to exercise the seven-day extension on authenticated use and
-rotation, expiry, refresh replay, and the legacy HTTPS refresh cap. With the
-server temporarily unreachable before refresh, verify that a retry can reuse the
-original valid grant. Inspect the profile for address-only history and
-non-secret bindings. The rotating credential belongs in Keychain or Windows
-Credential Manager. Check temporary-link fallback on an older server.
-The WinApp source suites exercise a denied native read before renewal with
-a synthetic site and saved profile. An explicit Link opens one temporary
-browser approval for the selected address, including a localhost port and
-mount. Startup does not open approval. Verify the original hint and
-credential remain intact, and that a failure after fencing still blocks reuse.
-Use the mounted loopback authority to exercise explicit Admin Photos edit
-consent through the callback, one code exchange, identity verification and
-catalogue load. Confirm the persisted scope matches the approval, the dialog
-closes, and upload activation remains separately guarded.
+Verify native Photos at normal/minimum width on approved Windows and
+macOS profiles. Keep evidence separate from portable, source and fake-transport
+assertions.
+
+- **Hierarchy and selection.** A live listing link immediately loads tree/grid
+  after approval and on Photos return. Without it, Connect uses existing address
+  and browser approval. Check multi-page parent/children, single/bulk expansion,
+  rapid changes, empty and denied galleries, and a parent with folders but no
+  direct photos. Default-on Subgalleries shows covers/placeholders. Card selects
+  child in tree. Toggling preserves tree/album. Selection replaces only Photos
+  even with an active Watcher target. Verify unvisited viewport-driven reads
+  and bounded cursor pagination beyond legacy/extended pages; switch albums
+  while requests remain pending.
+- **Display.** Lightbox/fullscreen/actions stay in the same window and restore
+  grid/focus. Exercise Left/Right at both ends, first-to-last before metadata
+  completes and adjacent detail prefetch. With and without scoped settings,
+  slideshow loops the full album. F/F11 toggles fullscreen; toolbar/arrows/
+  location hide there and Escape restores windowed controls. Keep both edges
+  of a clean 21:9 image in thumbnail/lightbox/fullscreen. Use dim barred and
+  dark unbarred images; aspect ratio and vertical/horizontal content-fit toggle
+  must hold in both viewers. Cross grid column breakpoints, checking preview
+  repaints during drag and final quality. Record the native mode for 16-bit
+  input; the historical 8-bit Pillow/Tk result is [predecessor evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L10616-L10711).
+- **Platform and presentation.** On macOS use one source interpreter with
+  `requirements.txt`; verify startup/exit and Close/Escape repaint with loaded
+  and failed photos. Hover/focus edge tiles/icons; readable contained tooltips
+  disappear on navigation. Compare Segoe UI Variable Text and fallback at both
+  widths for accented titles, inputs, menus and logs. Check smooth icons,
+  disabled/focus states, Play/Pause and recording pulse, concurrent cache
+  coverage/Keep-preloaded/recording markers without selection/expansion drift.
+  Exercise source startup without Pillow. Preserve aware manifest/host DPI
+  context, request native startup for unaware Windows and retain usability on
+  refusal/non-Windows. Scaling, monitor moves and ClearType need real displays.
+- **Window state.** Dedicated round trip preserves unrelated preferences,
+  rejects malformed/offscreen geometry, and keeps normal geometry when
+  minimized/withdrawn/fullscreen. Move/resize, change divider, quit/relaunch,
+  maximize at startup and close to tray. Delay Photos mapping beyond debounce:
+  saving geometry never resets tree width. Real sash index zero press/drag/
+  release, hide/show and a new workspace keep the stored value over temporary
+  210-pixel default.
+- **Failures and transport.** Log fixed fetch/apply phase and safe exception
+  class only; exclude messages, URL/title, bearer and local paths. A timeout
+  may report finite `transport_step` (`slot`, `dns`, `connect`, `tls`,
+  `request`, `headers`, `body`) as observed operation, not cause. Simulate
+  JSON/single-media/batch headers and single-media body timeout; these do not
+  prove deployed network. Hold sole slot, then prove handoff, bounded
+  cancellation/deadline and no extra thread/semaphore leak. Late DNS cannot
+  connect or restore cancelled authority. Windows album return needs no Refresh;
+  stale/revoked links never publish results and `--startup` still opens tray.
+- **Stored consent.** Restart Windows/macOS after access expiry using HTTPS
+  and direct localhost HTTP; live identity verification resumes Photos without
+  browser prompt. Exercise active requests across rotation and retain Watcher
+  and upload targets. Seven idle days, unlink or revocation require fresh
+  approval. Definitive refresh refusal leaves startup passive; ambiguous
+  reply keeps the refresh fenced. DB deadline tests cover authenticated
+  seven-day extension/rotation, expiry, replay and legacy HTTPS refresh cap.
+  If unreachable before refresh, allow retry of original valid grant. Keep
+  address-only history/nonsecret bindings and native Keychain/Credential
+  Manager rotating secrets. Exercise old-server temporary-grant fallback.
+  Simulate denied native read before renewal, one explicit temporary browser
+  approval for selected address/localhost port/mount, and no startup approval.
+  Keep original hint/credential and fence reuse after failure. Verify mounted
+  loopback Admin Photos consent, one callback exchange, identity/listing,
+  exact persisted scope, dialog closure and independent upload activation.
 
 Use a current listing grant and an identity-only grant against the native
 photo endpoints. Listing must allow already-public photos, including from an
@@ -11068,6 +10413,8 @@ media bytes and 5×5 baseline/outgoing-stage pixel samples. It establishes
 source and layer behavior only. Physical HDR/headroom acceptance remains open
 without measurements on an actual qualifying display.
 
+### Physical display and feature media acceptance
+
 For physical qualification, use the same test media and current production
 build on a gain-map-capable HDR/EDR display. Record the OS, exact browser and
 version, display model and HDR/headroom setting. In Safari/WebKit and Chromium,
@@ -11099,6 +10446,8 @@ and changes automatically as authorized photos are loaded or preloaded.
 The native Tk fixture reclaims destroyed widget cycles on the Tk owner thread
 between tests so finalizers cannot consume the cover worker's readiness deadline.
 
+### Link discovery, rate and HTTPS fixtures
+
 Drive at least 125 photo or thumbnail requests within the same rate window
 and verify that the catalogue and media metadata still load. Include conditional
 GETs. Separately exhaust the photo budget and check the 429 response, bounded
@@ -11111,17 +10460,14 @@ and load galleries. The gallery's `.htaccess` must pass the linking
 `Authorization` header through the CGI environment without global Apache
 changes. A similarly named client header cannot replace `Authorization`.
 
-The focused disposable MySQL 8.0.44 HTTPS protocol run covered anonymous start,
-login return, signed-in start, origin/CSRF, refreshed consent, duplicate
-handle and decision, wrong state/PKCE, one-use exchange, identity, gallery
-listing/cursor, denial and revocation. Certificate validation was scoped to
-the test Python process. The actual consent view was also rendered in the
-internal Codex browser at 1000 and 360 px, with no visible code field or
-horizontal overflow and 44 px narrow approval/cancel targets. This was a
-render fixture, which also observed the automatic same-origin POST with the
-expected handle/CSRF fields and no referrer. The owner waived local browser
-HTTPS after a trust refusal.
-Installed Windows browser/GUI and deployed acceptance remain separate.
+The historical HTTPS/MySQL 8.0.44 run retains anonymous and signed-in start,
+origin/CSRF, refreshed consent, denial/revocation, duplicate handle/decision,
+wrong state/PKCE, one-use exchange, identity and listing/cursor proof.
+Its scoped test Python trust and 1000/360 px consent render (no code field or
+horizontal overflow, 44 px narrow actions, same-origin handle/CSRF POST
+without referrer) are separate. The owner waived local browser HTTPS after
+trust refusal. Installed Windows/browser and deployed acceptance stay open.
+See [pinned original results](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#issue-510-baseline-browser-observations).
 
 The existing disposable real-database HTTP workflow covers the discovery
 envelope and assertions for anonymous GET, no-store/nosniff/content-type
@@ -11144,6 +10490,8 @@ fresh selection, explicit disabled branches, receipt retention and delayed
 callback guards. Neither local mode checks nor the profile gate control older
 incompatible processes.
 
+### Import, mode admission and owned continuation
+
 Linked upload state validation covers the narrow live-success transition from
 the exact write-ahead uncertain failure for the same positive attempt and
 unchanged item identity/hash, with no prior receipt, one uploaded image, a
@@ -11152,15 +10500,13 @@ state regressions remain refused; unknown/lost replies and hash or inventory
 observations do not clear uncertainty. These source checks do not establish
 installed-client prevalence, mixed-version behavior or exactly-once delivery.
 
-The disposable M2 HTTPS protocol fixture exercised two manual Import items and
-one Watcher item through the actual PHP/MySQL 8.0.44 upload pipeline. One
-server-stored upload reply was lost; matching inventory did not confirm that
-request, cause a resend or remove its source. The original source and ZIP were
-retained. Explicit review defaults to No, preserves the unknown marker and
-blocks the same path or bytes after restart. Import excluded a copy of those
-bytes during a new preflight and confirmed one fresh original in the same
-gallery. This is disposable fixture evidence; deployment and installed Windows
-GUI acceptance are separate.
+The [original M2 disposable HTTPS fixture](docs/APP_LINKING_PHASE_0.md#current-m2-unknown-upload-review)
+exercised actual PHP/MySQL 8.0.44 Import and Watcher. A stored upload lost its
+reply and matching inventory neither confirmed nor replayed it. Preserve
+source and ZIP, default review to No, and block identical path/bytes across
+restart. A fresh Import excluded the duplicate and confirmed one different
+original to the same gallery. Deployment and installed Windows GUI remain
+separate. [Original TESTING evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11155-L11164)
 
 The WinApp manual-import FIFO regression uses the actual preflight owner and
 `ManualUploadThread` consumer with the saved Watcher source-deletion preference
@@ -11191,57 +10537,42 @@ the native event loop progresses and the existing progress indicator uses
 its indeterminate mode. The Tk path verifies failure cleanup. The Qt path
 verifies that one successful handoff clears the indicator before exit.
 
-The Windows-only mode fixture uses the real Credential Manager and a temporary
-config: explicit linked selection, unchanged saved API key, refused switching
-during work, disconnected restart, verified reactivation and explicit legacy
-return. A unique synthetic refresh credential tests native storage and cleanup.
-The local profile test admits a fixed local drive and refuses unsupported path
-syntax and an actual junction ancestor. Process tests separately cover
-contention and stale target leases. At `4fcdd4b5`, BASIC `42103334038` and
-WinApp `42103333699` passed: 740 Windows and 727 Ubuntu tests, with 2 and 15
-platform skips respectively; the native mode, vault and junction tests passed
-on Windows.
+The Windows-only mode fixture uses native Credential Manager with temporary
+configuration and a unique synthetic refresh credential. Check explicit
+linked selection, unchanged saved API key, in-work refusal, disconnected
+restart, verified reactivation, legacy return and native credential cleanup.
+Profile checks admit fixed local drive, reject unsupported path/junction
+ancestor, and test process contention/stale target leases. The historical
+`4fcdd4b5` BASIC/WinApp runs `42103334038`/`42103333699` and their exact
+Windows/Ubuntu pass/skip counts are [pinned](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11194-L11204).
 
-The unintegrated `test_upload_mode.py` source uses in-memory vault and native
-API doubles to exercise mode record validation, matching evidence, interrupted
-publication, lexical profile binding and reviewed-generation comparisons.
-The separate `test_mode_admission.py` source covers local parent and child
-leases, stale views and uncertain transitions. Neither source repairs or tests
-the current runtime fallback after restart. The fixed credential namespace is
-not multi-profile safe; compare-and-publish requires cooperating metadata and
-work-admission leases. Loss of both records cannot be distinguished from an
-unmigrated profile, and matching rollback of both records cannot be detected.
-Windows APIs and Windows tests have not been executed for this foundation.
-Discovery refusals use an existing warning surface without displaying a
-completed thumbnail progress bar. An isolated synthetic response was rendered
-with local assets at desktop and 360 px widths; this did not exercise an
-authenticated Admin request. Source fixtures describe the failure display.
-Organizer fixture sources cover reservation refusal and retention of a new
-destination after a failed or uncertain move; they do not prove a filesystem
-fence after connection loss or against external writers.
-An isolated synthetic organizer error was also rendered at desktop and 360 px
-using local assets: its message and log remain visible without a completed
-progress bar. This did not exercise an authenticated Admin request.
-Trash-move fixture sources cover reservation refusal before sidecar, filesystem
-or catalog changes, and the legacy-schema path; mixed deletion remains outside
-this guard.
-The unintegrated `test_linked_target_verification.py` source covers fresh
-identity, exact scope and bounded gallery verification, including cancellation;
-it does not activate an upload target or replace server authorization.
-The `test_mode_coordinator.py` and ConfigStore integration sources
-describe evidence comparisons, failed publication, admission and anchor
-updates through the existing config owner. Their presence does not qualify
-Windows storage behavior. The `--once` source fixture uses the actual ConfigStore
-port and coordinator with a synthetic vault to check legacy admission, UNC
-absence, linked/unknown/first-setup refusal, lease lifetime and cleanup. It
-does not run Windows APIs or prove cross-process fencing; GUI workers still do
-not use this mode guard. Source fixtures cover endpoint attempts and redirects,
-including changed evidence and refused API-key redirect destinations. Actual
-Windows qualification remains open.
-The ConfigStore fixture also covers original `--config` spelling before `Path`,
-path-owner substitution, dot and traversal aliases, and UNC legacy absence
-without accessing a network share. `Path` callers cannot recover spelling lost
-before construction. These checks do not establish Windows filesystem identity.
+The [early linking/source fixture record](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11205-L11245) preserves the
+unintegrated mode, verification and coordinator experiments, including native
+API doubles, fixed vault namespace, admission and exact paths/profiles.
+At that checkpoint, Windows native/storage, restart fallback and cross-process
+fencing were unproved; GUI workers did not use its `--once` guard. Loss or
+matching rollback of both records did not prove safe state. See
+[current WinApp diagnostics](#winapp-diagnostics) for exact executed owners.
+
+Retain mode record/evidence validation, interrupted publication, reviewed
+generation, lexical binding and parent/child leases with stale/unknown
+refusal. Verify fresh identity, exact scope and bounded cancellable gallery
+reads without target activation or substituting for server authorization.
+Use real ConfigStore and coordinator with owned synthetic vault for legacy
+admission, UNC absence, linked/unknown/first-setup refusal, lease lifetime,
+cleanup and rejected API-key redirect destinations. Preserve original
+`--config` spelling before `Path`; test substitution, dot/traversal aliases
+and UNC without network access. A normalized `Path` cannot recover spelling
+and these fixtures do not establish Windows filesystem identity. Preserve
+cooperating metadata and work-admission leases rather than trusting fixed
+credential namespace across profiles.
+
+Discovery/organizer failures show warning/log without completed progress.
+Retain organizer destination after failed/uncertain move; do not infer
+filesystem fencing from source or isolated 360 px/desktop renders, which
+did not use an authenticated Admin request. Trash-move reservation refusal
+precedes sidecar/filesystem/catalog writes, including legacy schema; mixed
+deletion is outside this guard.
 
 The AI heartbeat fixtures hold a synthetic request in flight while signaling
 stop, check that the parent worker and background-work guard remain active,
@@ -11309,132 +10640,104 @@ confirm the exact gallery's existing right editor panel, check desktop/narrow
 layout and Escape, and verify an unauthenticated browser reaches normal Admin
 login. An older server may show its ordinary full-page editor.
 
-Gallery preload fixtures exercise ordered pagination, local-body reuse,
-eligibility/no-store handling, cancellation, throttling and a final cache check.
-Thumbnail-only fixtures cover 265/564 photos on valid 64-row and legacy 8-row
-pages, current/warm/missing cache, blocked listing feedback, failed-write
-receipts, foreground interruption and retry. File witnesses preserve exact
-key/pool/identity/size/timestamp checks. Publication and verification both
-capture mutation timestamps through opened descriptors: Windows path metadata
-can expose a different creation/change-time field. The real-cache and receipt
-fixtures require a positive unchanged witness before testing replacement or
-same-size corruption. No-store and failed writes cannot claim
-completion. Phase/counter benchmarks are synthetic, with no runner-speed
-assertion or claim about deployed hosting. Cache operation fixtures compare
-265 writes over small and multi-thousand preexisting pools using exact
-scan/stat/hash/sort counts. Separate small and large benchmark classes retain
-the complete 100-entry and 3,072-entry seed cohorts, each with its own full
-265-write indexed batch and 265-write legacy scan/sort comparison. The
-cohorts write independent `thumbnail-cache-measurement-small.json` and
-`thumbnail-cache-measurement-large.json` artifacts, with no shared aggregate.
-Recovery, replacement, shared quotas, pin/unpin and reparse refusal use
-disposable directories. Actual no-follow path calls are counted separately
-from index accounting and directory-entry observations, with a nonzero
-instrumentation assertion;
-`thumbnail-preload-measurement.json` records real session/cache paths with a
-stubbed authorized transport. The latter cannot measure TCP/TLS or hosting
-latency. Native Tk checks inspect the full
-progress geometry/value/maximum on desktop/narrow layouts, activity during
-waits, anchored storage settings, focus/Escape and independent inspector width
-through hide/resize/restart. Windows screenshots use existing test artifacts
-when desktop capture is available. Installed performance, hosting rendition,
-transient motion artifacts and real Watcher concurrency remain agreed live tests.
-The shared-header implementation additionally requires an installed narrow
-layout check immediately left of Watcher status with ordinary and Keep preloaded
-data present, visible foreground
-contrast, an anchored card on every tab, and clear separate current-process RAM.
-Exercise a recent album return while metadata transport is blocked: its session
-snapshot should render first, then reconcile all server-returned rows without
-rebuilding equal tiles. Refreshed proof times must replace old times. Observe
-large JPEG fallback thumbnails before RGB conversion and retained reads without
-an ordinary duplicate. Retained accounting must count legacy media honestly,
-reuse unchanged directory totals and remain unknown on incomplete scans.
-These later paths and macOS RSS have not received a fresh runtime qualification.
-The user reported that two photos felt fast while the rest remained slow; this
-is a symptom report, not a controlled performance result. macOS acceptance of
-the downloaded-full-snapshot path remains open and must verify the same-account
-metadata refresh and no-full-binary-request behavior before claiming benefit.
-Admin preload reuse must exercise an actual authorized metadata page followed
-by cached private-key thumbnail bytes, without a binary request while the exact
-proof is current. Normal full HTTP/cache reads and explicit preload retain their
-own 60-second body-age policy and authorized 200/304 revalidation. Separately,
-the full viewer may explicitly request a downloaded snapshot: after a fresh
-authenticated catalogue proof, verify the same issuer, account, gallery and
-photo, saved full-media intent and the file's body digest, then prove that a
-body older than 60 seconds displays without a full binary GET. When catalogue
-proof expires, refresh the metadata page for the photo group without fetching
-the full body. Missing or corrupt files return to the ordinary server read.
-Do not change `stored_at` or HTTP freshness. Keep the snapshot option disabled
-by default, off for thumbnails and off in the full-preload worker. Session
-renewal, known rejection, local opt-out, wrong account, stale authorization,
-absent capability and NSFW-ineligible rows must refuse the shortcut. A changed
-thumbnail validator must still refuse ordinary thumbnail reuse; the saved full
-version has its own body digest and may remain older until explicit Preload.
-Native decoded keys and visible-priority keys must use the same private account,
-validator, metadata time and row proof epoch. No stale private entry may fall
-back to its raster storage timestamp. This uses the existing grant/API and adds
-no offline access or web capability.
-Cached return must not perform marker I/O on Tk. Compare cold requests with
-the supplied 29-tile macOS snapshot's 58 requests; do not call the two duplicate
-diagnostic reports independent before/after measurements.
-Known catalogue 401/403/404 responses must clear both the prior gallery proof
-and its recent-page snapshot. A new first page must not retain proof for rows
-deleted from the refreshed listing.
-Cold-view coverage must request the negotiated Admin binary representation
-and persist ordinary account-bound thumbnails without granting full-media
-intent. An unrelated gallery pin must not bypass the ordinary quota; no-store
-responses and full images without opt-in must not be persisted. Validate binary
-length/framing/validator/body refusal stages as fixed safe facts. A newer actual
-ledger proof with the same strong validator must permit an older mounted
-descriptor to use fresh full bytes; absent, changed or stale ledger data must
-refuse reuse. Full preload must revalidate an existing stale detail rather than
-treat physical existence as a current hit. Final physical coverage stays separate.
-Selection must supersede active detail/prefetch work and queued refresh; adjacent
-lightbox prefetch must lead remaining grid work after foreground/audio. Closing
-or switching views must withdraw cancelled session-gate tickets while an active
-request remains admitted. These follow-up cases have not been runtime-executed.
-The thumbnail return-cache fixture must read persisted bodies through the new
-cache reader and cover missing/corrupt bodies, revoked access, changed content
-and account mismatch. The Windows dense 21:9 scroll fixture renews expired
-proof, confirms no additional media reads, forces RAM eviction, then confirms
-the same content is read from disk. Its retained JSON records actual writes,
-binary requests, RAM/disk hits and return durations on the hosted Windows
-runner. Synthetic media and temporary storage do not establish acceptance in
-the user's installed runtime.
-Cover matching active prefetch adoption with a single media request, repeated
-selection of a live detail, and different-target cancellation. Full preload
-must publish confirmed cached photos during transfer, with zero for bodies
-whose publication was not confirmed. The storage worker must coalesce cache
-events, publish ordinary totals early, preserve known retained totals through
-partial results and keep its original idle cadence. Detail/prefetch diagnostics
-separate disk, network, 304 reuse, encoded bytes, RAM hits and prefetch adoption.
-Saved-key lifecycle fixtures separately assert Stop retains the key and explicit
-Finish captures revoke authority, checks each network attempt and retains its
-lease until exact operation/config-generation acknowledgement. Real ConfigStore
-tests cover atomic sole-work handoff, stale events/new credentials, outstanding
-peers/children and failed persistence. Server-confirmed revocation with uncertain
-local cleanup remains an error; no live gallery key is revoked by these fixtures.
-Admin preload coverage must include a real persisted private-body round trip,
-the separate issuer/verified-account namespace and saved intent, conditional
-revalidation before private display, expired/revoked links, ordinary no-store
-browsing and old-server compatibility. Server cases retain the public validator
-contract and refuse malformed preload headers, NSFW photos, NSFW ancestors,
-missing ancestry, cycles and unverified schema. Retry-After coverage checks
-bounded delay, retry exhaustion and cancellation without raising server limits.
-Progress counts photos rather than their two stored renditions. A successful
-download attempt does not imply full coverage after ordinary LRU eviction.
-Cache fixtures pin one exact issuer/gallery across restart, pressure the
-ordinary item/byte quota, reject unsafe paths and preserve retained originals
-when an unpin copy fails. Retained files do not consume ordinary inventory work.
-The Windows identity regression models a directory-entry stat with inode zero;
-retained cleanup captures direct no-follow path identities and preserves the
-same-file comparison against opened handles.
-Native UI test test_storage_quota_applies_on_selection_without_save covers
-immediate successful selection, save failure retaining the prior value with an
-inline error, and the disabled serial selector. Native UI coverage must observe
-icons without opening Information, preload
-progress/cancel, persisted Keep preloaded, and returning an album to normal
-cache policy. Use an existing test gallery and avoid unrelated cache deletion.
+### Photos preload, media cache and storage proof
+
+Route gallery/thumbnail/full preload to the existing session/cache fixtures.
+Current verification and evidence boundaries are:
+
+- **Thumbnail/local persistence.** Exercise ordered paging, existing-body reuse,
+  eligibility/no-store, cancel, throttle and final cache check. Use 265/564
+  photos with 64-row and legacy 8-row pages, cold/warm/missing cache, blocked
+  listing feedback, failed-write receipts, foreground interruption and Retry.
+  Verify key/pool/identity/size/timestamp with opened-descriptor mutation
+  timestamps at publication and verification, not potentially different Windows
+  path creation/change time. Prove an unchanged positive witness before
+  replacement or same-size corruption. No-store and failed writes cannot claim
+  completion. Keep 100/3,072-entry seed cohorts, independent 265-write indexed
+  and 265-write legacy comparisons and separate
+  `thumbnail-cache-measurement-small.json`/`thumbnail-cache-measurement-large.json`.
+  Verify exact scan/stat/hash/sort and nonzero actual no-follow counts apart
+  from index and directory observations. Keep `thumbnail-preload-measurement.json`
+  for real cache paths with stubbed authorized transport. Synthetic operation
+  counts carry no runner threshold or hosting/TCP/TLS inference.
+- **Rendered preload/storage.** Check desktop/narrow progress geometry/value/
+  maximum, activity during waits, anchored storage, Escape/focus, independent
+  inspector width through hide/resize/restart, and existing Windows capture
+  artifacts where available. Prior Tk observations are [historical](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11312-L11438).
+  Installed narrow header places ordinary and Keep-preloaded data immediately
+  left of Watcher with readable contrast, anchored card on every tab and
+  separate current-process RAM. Current album return under blocked metadata
+  shows snapshot, then reconciles all server rows without rebuilding equals.
+  Refresh proof timestamps. Observe large JPEG fallback before RGB conversion
+  and retained reads without ordinary duplicate. Retained accounting counts
+  legacy media, reuses unchanged directories and stays unknown on incomplete
+  scans. No fresh runtime qualification of later paths/macOS RSS is implied.
+  Two photos reported fast is a symptom only; installed host rendition,
+  transitional artifacts and real Watcher concurrency still need agreed live
+  tests. Check immediate quota change, failure keeps prior value/inline error,
+  serial selector disables, status icons without Information, cancel/progress,
+  persisted Keep preloaded and explicit return to normal cache without deleting
+  unrelated data.
+- **Authorized Admin return.** Use real metadata page and account-bound private
+  thumbnail cache; no binary while exact proof stands. Normal reads and explicit
+  preload keep 60-second body age and authorized 200/304 revalidation.
+  Separately opt in to downloaded full snapshot only after fresh authenticated
+  catalogue proof, same issuer/account/gallery/photo, saved intent and valid
+  body digest. An older valid body displays without full binary GET; expired
+  proof refreshes its metadata group only. Missing/corrupt file uses normal
+  fetch. Never rewrite body age or HTTP freshness. Keep option off by default,
+  off for thumbnails, and off in full-preload worker. Refuse on renewal, known
+  rejection, local opt-out, wrong account, stale authorization, missing
+  capability or NSFW ineligibility. Changed thumb validator rejects ordinary
+  reuse; saved full digest may remain older until explicit Preload. Native
+  decoded and visible-priority keys agree on account, validator, metadata time
+  and row epoch; storage timestamp is no fallback. No new offline authority.
+  macOS installed acceptance remains open and must prove same-account refresh
+  without full binary request before claiming improvement.
+- **Cold/return media.** Compare cold requests only against the historical
+  29-tile/58-request macOS observation, not its duplicate diagnostic reports.
+  Keep marker I/O off UI. 401/403/404 clears previous proof and recent-page
+  snapshot; refreshed first page drops deleted row proof. Cold requires
+  negotiated Admin binary and persists ordinary isolated thumbnails without
+  full intent. An unrelated pin does not bypass quota; no-store and unapproved
+  full data never persist. Verify safe length/framing/validator/body refusal
+  labels. New actual ledger proof with same validator lets older mounted
+  descriptor use fresh full bytes; absent/stale/changed proof fails. Full
+  preload revalidates stale detail irrespective of existence. Real persisted
+  private-body roundtrip retains issuer/verified-account intent, conditional
+  proof before display, expired/revoked refusal, ordinary no-store, old-server
+  compatibility and public validators. Refuse malformed headers, NSFW photos/
+  ancestors, missing ancestry, cycles and uncertain schema. Return-cache
+  handles missing/corrupt, revoked, changed or wrong-account bodies. Dense
+  Windows 21:9 scroll renews expired proof without media reads and after RAM
+  eviction reads same disk content. Keep actual writes, requests, RAM/disk hits
+  and return timings; synthetic fixture does not establish installed behavior.
+- **Scheduling/progress.** Selection supersedes detail/prefetch/queued refresh.
+  Adjacent prefetch precedes remaining grid after foreground/audio; switch/
+  close withdraws cancelled gate tickets without interrupting admitted owner.
+  These follow-ups lack runtime proof. Adopt matching active prefetch with one
+  request, exercise repeated same detail and cancel different target. Publish
+  verified full-preload bodies during transfer and count zero for unconfirmed
+  publication. Coalesce cache events, publish ordinary totals early, hold known
+  retained totals through partial results and preserve idle schedule. Keep
+  disk/network/304/encoded bytes/RAM/prefetch diagnostics separate. Count
+  photos, not their two renditions; LRU can reduce successful-download
+  coverage. Retry-After tests bound delay, exhaustion and cancel without
+  increasing server limits. Final physical coverage is separate.
+- **Durable authority and retained cache.** Stop retains saved key. Finish
+  captures revoke authority, checks each network attempt and holds lease until
+  exact operation/config-generation acknowledgement. Real ConfigStore covers
+  atomic sole-work handoff, stale events/replaced credentials, active peers/
+  children and persistence failure. Confirmed revoke with uncertain local
+  cleanup is still error; never revoke live key in tests. Pin exact
+  issuer/gallery across restart, pressure normal item/byte limits, reject
+  unsafe paths and keep retained originals on failed unpin copy. Retained files
+  do not consume ordinary inventory work. Windows inode-zero directory stat
+  tests use direct no-follow cleanup identity and same-file opened-handle
+  comparison. Use disposable storage for recovery/replacement/shared quotas/
+  pin/unpin/reparse refusal.
+
+### Watcher upload and local writer acceptance
 
 The WinApp destination-admission fixture exercises a complete local upload
 snapshot above the former 16 MiB read-only ceiling. Within the shared 256 MiB
@@ -11472,77 +10775,58 @@ Desktop startup and Finish checks should include a substantial existing state
 file, because repeated synchronous recent-event writes can otherwise hide the
 new progress feedback behind the Windows unresponsive-window state.
 
-The disposable HTTPS/MySQL protocol run created an unpublished child through
-the native journal, withheld a completed reply, recovered the original receipt
-with status after restart, and reissued the same key without a duplicate. The
-freshly verified target accepted an actual image. A separate no-dispatch case
-returned unknown status until explicit resume sent the same saved key. The
-Windows fixture joins the real receipt lease to native config and mode storage;
-its network calls are doubles. It refuses a forged receipt and observes a
-disconnected restart with the original key and receipt intact.
+### Linked creation, visibility and media authority
 
-The
-`app_linking_gallery_create_owner_test.php` source is intended for the owned,
-serial disposable database and filesystem fixture. It checks preservation of
-existing gallery identities, URLs and revisions, refusal of collisions and
-catalog drift, model guards after a transaction ends, unpublished and access
-defaults with an empty schedule, stale receipt after a title or parent change, and a
-rolled-back filesystem write with an unresolved operation claim. The narrow owner's
-10,000-row catalog admission limit includes the proposed gallery; slug search
-checks at most 128 candidates. These counts are not time bounds. The fixture
-also exercises an occupied slug at a one-candidate boundary. Client regression
-sources cover retained receipt acknowledgement, exclusive staged publication,
-replaced or multiply linked staging, cleanup uncertainty, restart with the
-same key, and fresh server status before created-target selection. The linked
-create and UI fixtures also check that a stale receipt from an earlier intent
-cannot acknowledge or select a later operation with identical gallery fields;
-the local handle does not display the operation key. Target handoff rechecks
-that binding under the local profile lease after the separate server status
-request. The server can change after that response. Slow local filesystem
-operations in this synchronous handoff can delay Tk. When target-change
-notification fails, the internal target and gallery are restored, but an
-already invalidated preflight or stale display may remain. The fixtures do not
-prove exclusion of unrelated filesystem writers or qualify actual Windows,
-hardlink behavior or directory durability after power loss. These source
-assertions have not established a real deadlock,
-concurrent revocation, deployed HTTPS, Windows recovery or power-loss result.
-Exact-candidate hosted execution and platform-specific verification are still
-required before relying on creation in a deployment.
+The historical HTTPS/MySQL creation run kept the unpublished child and
+original key/receipt after a lost reply. It recovered status after restart,
+reissued without duplication, uploaded one actual image to a freshly verified
+target and returned unknown for undispatched work until explicit same-key
+resume. The Windows fixture uses native mode/config and receipt lease with
+network doubles; it rejects a forged receipt and retains key/receipt on
+disconnected restart. [Original protocol and fixture evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11475-L11511)
 
-The visibility scope is enabled on exact candidate `8de8e50a` after BASIC
-`42107055888` and WinApp `42107055797` passed. Older servers do not advertise
-the optional permission. Each change requires explicit approval and fresh
-confirmation; stale revision and schedule conflicts refresh read-only and do
-not replay the mutation. The linked-create policy and owned database fixture
-cover exact revision advancement, scheduled-publication refusal, unchanged
-gallery columns and sidecar preservation, plus refusal of ambiguous keys,
-symlinks and truncated staging. The visibility recovery regression uses the
-actual locked gallery row for its v2 marker fingerprint. It checks reviewed
-pre-commit restoration, stale fingerprint and sidecar-drift refusal with bytes
-retained, and post-commit repair from the private sidecar to the committed
-target; both repairs retire the marker without changing the database revision.
-A disposable HTTPS PHP/MySQL 8.0.44 run additionally covered public, private and
-unpublished values, fresh GET verification, stale Admin revision and schedule
-refusal, password/unlisted/NSFW preservation and interruption on both sides of
-commit through exact-fingerprint CLI recovery. Installed GUI, MariaDB and
-deployed behavior remain unqualified. See `docs/APP_LINKING_PHASE_0.md` for the
-recovery boundary and remaining acceptance.
+Run the owned serial DB/filesystem `app_linking_gallery_create_owner_test.php`
+with nonmutating assertions for existing identities, URLs/revisions, collision,
+catalog drift, post-transaction guards and unpublished/access defaults with
+empty schedule. Exercise title/parent drift against receipt, filesystem rollback
+with unresolved claim and occupied slug under the one-candidate boundary.
+Keep 10,000 catalog rows including proposed gallery and at most 128 slug
+probes as count bounds. Client fixtures cover exact retained receipt,
+exclusive staged publication, replaced/multiply linked staging, uncertain
+cleanup, same-key restart and fresh server status before target selection.
+A stale prior intent cannot select or acknowledge a later one with identical
+fields; local handle omits operation key. Recheck binding under profile lease
+after the separate status call; server state can still change. In synchronous
+handoff slow filesystem may delay UI. Failed notification restores internal
+target/gallery, without promising restoration of invalidated preflight or
+display. Preserve open qualification for external writers, hardlinks, real
+deadlock/concurrent revocation, Windows filesystem/recovery, directory
+durability after power loss and deployed HTTPS. Require exact hosted and
+platform evidence before deployment reliance.
 
-The earlier separate media reader used temporary `media:read` consent and
-optional `presentation:read` consent. A browser render fixture passed at
-desktop 1000 px and narrow 360 px for both permission descriptions and 44 px
-narrow actions. The disposable HTTPS protocol fixture verified thumbnails,
-paging, permission
-denials, ETag and WAV bytes with an authorized range. In the first native Tk
-run, the displayed image was correct but the test expected RGB instead of
-RGBA; the test now checks every channel. The Windows audio fixture attempts
-silent WAV playback and reports a specific skip if there is no output device.
-The native Tk tests passed on Windows at `1844648a`, with the audio-output
-fixture skipped because that runner had no device. The media gates are enabled.
-The feature retains existing authorization and HTTPS policy, pages at
-most eight direct public photos, limits each binary to 16 MiB, and exposes at
-most 32 visible MP3/WAV tracks. See `docs/APP_LINKING_PHASE_0.md` for the
-ancestor and visibility restrictions.
+Current visibility changes require advertised scope, explicit approval and
+fresh confirmation. Stale revision/schedule conflicts refresh read-only
+without mutation replay. Keep exact revision increment, publication refusal,
+unchanged columns/sidecar, and ambiguous-key/symlink/truncated staging refusal.
+Use the actual locked row for v2 marker proof. Verify reviewed precommit
+restoration and postcommit private-sidecar repair to committed target.
+Reject stale fingerprint or drift with bytes retained. Both repairs retire
+the marker without advancing revision. See
+[linked visibility recovery](docs/APP_LINKING_PHASE_0.md#current-m4-visibility-recovery).
+Historical `8de8e50a` BASIC/WinApp `42107055888`/`42107055797` and PHP/MySQL
+8.0.44 HTTPS evidence covers public/private/unpublished, verified GET,
+password/unlisted/NSFW preservation and interruption on each side of commit.
+It does not qualify installed GUI, MariaDB or deployment.
+
+The old temporary `media:read`/`presentation:read` consent and
+`1844648a` Tk/Windows evidence includes 1000/360 px rendering with 44 px
+narrow actions, paging/denial/ETag, authorized WAV range, RGBA correction
+and no-audio-device SKIP. Current readers preserve HTTPS and authorization,
+eight direct public photos per page, 16 MiB per binary and at most 32 visible
+MP3/WAV tracks. Use actual authorization on ancestors and visibility; native
+audio requires real output or an explicit device SKIP. [Original scope and measurements](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11512-L11546)
+
+### Current Qt rendering and historical comparisons
 
 Current WinApp gallery and shell coverage runs through Qt in the complete
 `winapp-partitioned` suite. Photos widget, media and lifecycle behavior is
@@ -11605,59 +10889,42 @@ Windows captures remain in the existing `photos-storage-compact-*.png`
 diagnostic artifacts. These isolated Tk checks do not exercise an installed
 application or the user's cache.
 
-The native Photos owner drives root and child creation through the real
-asynchronous context and invokes the actual gallery or Watcher-rail button
-without acknowledgement or another catalogue request. A recovered receipt
-reaches the same action. The ordinary failure form retains the draft and only
-offers Create; desktop/narrow geometry and screenshots are retained in
-`photos-create-retry-*.png`. Dismissal before admission cancels the captured
-dispatch and repeated submission cannot replace an active gate.
-Portable journal and manager fixtures retain unrelated legacy pending bytes,
-isolate request paths by site/account/title/parent, recover a lost reply through
-one original-key status read, and resume only the original exact request.
-They also cover automatic consumption and local cleanup failure without
-misreporting confirmed server success. Existing file-identity, stale receipt,
-lease, authority and server-refusal tests remain required.
-An equal descriptor replaced during catalogue renewal keeps its open action
-usable; a descriptor whose values changed is refused. Negative cases cover
-cached-only, removed and replaced rows, expired or changed sessions, lost upload
-permission and an unavailable host callback. Refusals remain in the anchored
-card; Windows desktop/narrow screenshots are retained. Late creation receipts
-cannot publish rows or freshness into a different or expired session.
-These cases use synthetic server responses and a captured host callback.
-Hosted WinApp diagnostics execute them on Windows; BASIC checks only source
-contracts. Installed-client capture and real server creation/upload remain
-separate acceptance.
-The same native owner checks that an immediate cache probe cancels its pending
-delayed callback before clearing the timer reference. Closing the workspace must
-leave no obsolete Tcl command scheduled on the surviving root.
-Catalogue progress fixtures retain renamed/new rows together with previously
-known unmounted children, round-trip that partial state through the real disk
-cache, and preserve it after a later page failure. A controlled serialized
-writer must finish its newest accepted snapshot after UI/session cancellation.
-Creation during full-tree mounting must preserve unmounted confirmed titles
-without restoring a row absent from that complete response.
-The native tree refresh fixture holds an obsolete request across repeated
-toolbar activation, injects a late queued result, then checks updated names,
-changed parents, complete-pass removal, preserved selection/expansion and the
-same photo viewer. Desktop and narrow toolbar screenshots are retained as
-`photos-tree-refresh-1180.png` and `photos-tree-refresh-720.png` in the Windows
-diagnostic artifact. Complete-tree metadata is retained before later Tk batches
-mount. Shared tooltip fixtures check pointer departure before the delay, missed
-Leave after display, focus-only refusal and pending-help cancellation on a
-surface transition. Installed restart/window-switch acceptance remains manual.
-Native capture uses the app's display bootstrap and theme, clamping target
-windows to the runner's screen. A moved selected row must open its new parent
-path. Detail fallback checks keep authorization/proof inputs equal while
-asserting full-version intent only on the full rendition. The rapid-selection
-fixture observes adjacent enqueue separately from its foreground transport;
-the dedicated adjacent-prefetch test retains real neighbor-read coverage.
-`winapp/tests/test_redesign.py` additionally invokes the production receipt,
-Watcher-admission and cache-timer methods with mocked widget boundaries. These
-portable regressions execute in the ordinary central WinApp owner on Linux as
-well as Windows, including new/recovered root and child receipts, unchanged
-renewal and refusal boundaries. Thus the creation-to-Watcher invariant does not
-depend on the Windows-only Tk class being selected for an extra diagnostic run.
+Keep the native Photos/Watcher asynchronous creation and catalogue cases
+in the Qt owner; portable `winapp/tests/test_redesign.py` drives actual receipt,
+Watcher-admission and timer methods through owned widget seams on Linux and
+Windows. No old Windows Tk-only selector is needed.
+
+- Root/child create and recovered receipt invoke the original gallery or
+  Watcher-rail button without extra acknowledgement/catalogue read. Draft
+  failure only offers Create. Keep `photos-create-retry-*.png` desktop/narrow
+  geometry. Dismissal pre-admission cancels the captured dispatch; repeated
+  submit never replaces the gate. Retain unrelated legacy journal bytes, exact
+  site/account/title/parent, one original-key status read after lost reply,
+  exact resume, automatic consumption, and confirmed remote success despite
+  local cleanup failure. Preserve file-identity, lease, stale receipt,
+  authority and server refusals.
+- Equal descriptor renewal preserves Open. Refuse changed, cached-only,
+  removed/replaced, stale/changed session, lost upload permission and absent
+  host callback. Keep refusal in the anchored card, and never publish late
+  creation rows/freshness into a different/expired session. Windows hosted
+  diagnostics use synthetic server responses/host callback; BASIC does not
+  execute them. Installed screenshot/real create-upload acceptance stays open.
+- Cancel delayed cache callback before clearing timer on immediate probe;
+  close leaves no obsolete callback. Persist renamed/new plus known unmounted
+  children through actual disk-cache round trip and a later page failure.
+  Serialized writer finishes newest accepted snapshot after UI/session cancel.
+  During full-tree mount retain unmounted confirmed titles without resurrecting
+  a row omitted by the complete response. Hold outdated request across repeated
+  refresh with late result; verify names, parents, complete-pass removal,
+  selection/expansion and same photo viewer. Preserve complete metadata before
+  UI batches and retain `photos-tree-refresh-1180.png`/`photos-tree-refresh-720.png`.
+- Check tooltip departure before delay, missed Leave after display, focus-only
+  refusal and cancelled help across surfaces. Native captures use real display
+  bootstrap/theme and screen clamps. A moved selection opens its new parent.
+  Detail fallback holds auth/proof equal and limits full intent to the full
+  rendition. Separate adjacent enqueue from rapid-selection foreground
+  transport; real adjacent media read remains in its dedicated fixture.
+  Installed restart/window switching remain manual. [Retired Tcl-specific observations](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11608-L11661)
 
 Thumbnail pipeline regressions use controlled transports, clocks and the
 existing native Tk owner. They check completed thumbnail reads before a GUI
@@ -11682,22 +10949,14 @@ separately from actual stale pixels or corrupted drawing; a video sampling
 rate is not the application's FPS. Running user WinApp/Watcher processes must
 be left untouched until a live test is agreed with the user.
 
-The issue #345 feature diagnostic also prepares runtime artifacts in an
-ephemeral checkout and delegates PHP regression to the existing disposable
-MariaDB owner with browser tests explicitly disabled. On Windows it uses the
-repository installer builder with already installed build dependencies and
-checks the produced hash and size. The build outputs stay on the runner.
-Its Node job delegates the full registered JavaScript fixture set to
-`scripts/audit.php --suite=node-full`, including gallery-editor navigation.
-Browser-dependent fixtures are explicitly disabled there; actual Chromium
-qualification remains with its required FULL owner.
-These jobs prove only their exact-source diagnostics. They do not publish a
-release, qualify a prepared integration SHA, or replace the required FULL
-Chromium and installed GUI coverage.
-The gallery profile has no narrowed legacy viewer selector: the complete Qt
-suite is the supported Windows diagnostic. Exact command-help, Watcher and
-SimBrief checks remain separate selected-ID diagnostics and cannot substitute
-for complete WinApp coverage.
+The [retired #345 feature diagnostic](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11685-L11701) records exact-source
+generation, disposable MariaDB with browsers disabled, builder hash/size
+evidence and browser-free `node-full` on runner-only outputs. It never
+published or qualified the prepared integration SHA. Required FULL Chromium,
+installed GUI and exact candidate evidence remain independent.
+Use current complete Qt WinApp gallery diagnostics rather than a legacy
+viewer selector. Focused command-help, Watcher and SimBrief selected-ID runs
+do not qualify the complete suite.
 
 Historical [issue 361](docs/performance/issue_361_tk_canvas.md) and
 [Phase 2](docs/performance/issue_434_tk_responsiveness.md) Tk benchmarks record
@@ -11733,15 +10992,16 @@ and separate 5,000-photo stress scopes were distinct. Failed pilots
 44011416072 and 44012529759 remain invalid, not accepted evidence. This does
 not establish current renderer selection, performance or accessibility. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12004-L12044)
 
-Issue 399 Photos metadata ordering uses a bounded current-session cache of
-complete display metadata only (four galleries and 10,000 rows total). Its
-60-second freshness starts when a complete fetch begins. A reopen may display
-that cached order immediately while a full refresh runs; this does not reuse or
-renew binary-media proof. Eligible RAM thumbnail hits remain usable during metadata refresh, but a RAM miss, including an evicted or expired entry needing proof, waits for catalogue reconciliation before disk or network fallback. Renewal, workspace close, and HTTP 401/403/404 clear
-it; an interrupted refresh may keep an older unexpired complete snapshot. The
-first newest-first open without that snapshot still requires a full ascending
-API read because the server has no reverse cursor and the disk tree cache lacks
-photo IDs/titles. Cold-open delay is not qualified as fixed. For a timeout while awaiting response headers on the read with phase `media` and route `app_linking_media`, with no HTTP status, the validated prefix and cursor are retained. One full refresh invocation permits at most one automatic retry, and only when the prior physical completion event is absent or set. If it is unset, the refresh returns the existing error without waiting or scheduling another attempt, preserving the safe cursor for manual Retry. The retry uses the existing per-request timeout; neither that limit nor metadata freshness is extended. Cancellation, authorization failure, or a malformed response discards partial state. HTTP 429 continues through its existing quota/Retry-After path. A cold open still requires the complete ordered scan.
+Verify [current Photos metadata-order and retry policy](docs/performance/issue_399_virtualized_canvas.md#current-photos-metadata-order-cache)
+with the existing held-refresh and media-cache fixtures. Cover four galleries,
+10,000 rows and 60 seconds from fetch start; proof remains separate. Current
+RAM hits stay eligible during refresh, while misses wait for catalogue
+reconciliation. Check cache clearing on renewal/close/401/403/404, unexpired
+snapshot retention through interruption and full cold ascending scan. On
+header timeout before status, retain validated prefix/cursor and retry at most
+once only after the prior physical completion event is absent or set. Keep
+the original timeout/freshness, manual retry, HTTP 429 path and normal partial
+state discard on cancellation, authorization failure or malformed response.
 
 The retired Tk recorder/harness proof retains separate setup, measurement and
 warm-priming boundaries, exact fixture bytes/caps and fail-closed event limits.
@@ -11803,53 +11063,25 @@ window. The native close path disconnects its final deferred-close observer
 after the normal owner checks. Both scopes retain the real native process
 exit requirement.
 
-The issue #362 Windows feature job selects `winapp-partitioned`, which still
-discovers the canonical complete `test_*.py` inventory. Based on hosted timeout
-evidence, the coordinator places all classes discovered from
-`test_native_gallery_viewer.py` into one child, the small and large cohort
-benchmark classes `ThumbnailCacheSmallBenchmarkTests` and
-`ThumbnailCacheLargeBenchmarkTests` into separate children,
-`GalleryPreloadWorkerTests` into a fourth, and the unchanged durable dense-return
-case in `NativeGalleryDenseReturnTests` into a fifth. Historical Windows runs 43969245636, 43957959829, 45645021519,
-45646864051, 45648688561 and 45751719204 retain original inventories, failed
-aggregation and native timing evidence. START without END identifies the
-active test at expiry without proving a specific stall. Split only the exact
-remaining inventory into three deterministic least-loaded, class-preserving shards
-and keep canonical order within each shard. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12171-L12184)
+The retired feature #362/Tk partition layouts preserve their exact original
+inventories, class assignments, run IDs and observed failures in the
+[original allocation and timing record](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/TESTING.md#L11806-L11853). Missing END identifies the
+active case at expiry, without proving a specific stall. Do not copy the old
+test list or infer PASS for failed/incomplete reports. Current
+[WinApp diagnostics](#winapp-diagnostics) and
+[gallery partitions](#winapp-gallery-controls) own the active plan.
 
-The comparator uses measured class weights for those owners and test counts
-for the rest. Windows Tk-only run 45932615592 recorded 17.48 seconds across
-16 recovery cases, 12.88 seconds in queue tests, and 18.88 seconds in native
-localization. Those costs inform remainder placement alongside the longest
-observed retry progress case and the native Qt cohorts. Each child runs
-serially in a separate Python process under the existing 90-second cap;
-the coordinator retains its 480-second outer bound for child execution plus
-inventory and report handling. It retains each original schema-1 child report
-and log. Selected-ID children flush
-each test's START, END, status and duration to the retained log so a timeout
-identifies the active case. The END record is followed immediately by the full
-FAIL/ERROR traceback, preserving its reason if a later child timeout prevents
-JSON report serialization.
-`test_audit_reporting.py` suppresses unittest's trailing traceback summary to
-verify this progress evidence itself.
-Report verbosity, schema, child limits and selection remain unchanged. The
-coordinator checks runtime identity and report
-counts, and requires the exact disjoint test-ID union across all children
-before merging the real outcomes. Missing, timed-out, malformed, duplicate,
-incomplete or unsuccessful child evidence fails. The ordinary `winapp` suite
-and its 90-second full-process behavior remain unchanged; earlier full-process
-and two-, three- and four-partition timeouts remain failed historical runs and
-are not converted into passes by partitioned execution.
-
-The audit owner installs both WinApp source and test import roots explicitly;
-selected children cannot depend on another module alphabetically bootstrapping
-`uploader` imports. The dense-return class shares the native viewer setup and
-retains its cache, transport and measurement assertions.
-Historical Windows viewer/restart splits and runs 46875760768, 46877731130,
-46882130908, 46786222307 and 46889997728 retain their original inventory,
-timings, failures and old Tk/UI coverage. Their partial reports remain
-nonqualifying. Preserve class/fixture ownership, exact disjoint inventory and
-original per-child/coordinator limits under the current registered suite. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12213-L12241)
+Retain measured class costs for the planner's scoped owners and test counts
+for others, with deterministic least-loaded, class-preserving canonical order.
+Keep exact disjoint inventory, separate serial Python children, existing
+90-second child and 480-second aggregate limits including report/cleanup work,
+and original schema-1 child reports/logs where admitted. Retain flushed
+START/END/status/duration, with full FAIL/ERROR traceback immediately after END
+even if later serialization cannot run. `test_audit_reporting.py` proves that
+without unittest's trailing summary. Merge only with exact runtime identity,
+complete distinct IDs and coherent successful structured results; missing,
+malformed, incomplete, duplicate, failed or timed-out evidence fails. The
+ordinary `winapp` suite keeps its same 90-second full-process boundary.
 
 Only the coordinator performs complete canonical discovery. An explicitly
 selected child discovers the exact local `test_` modules represented in its ID

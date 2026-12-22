@@ -239,30 +239,27 @@ covered reconciliation.
 
 ## Queue transition and recovery-action summary
 
-This table maps persisted item states and owner phases to their normal next
-step and safe operator action. It summarizes current source behavior; it does
-not assert that every transition has a separate fixture or that later feature
-source is hosted-qualified.
+Use the [queue owner](UPLOADER_QUEUE.md#head-only-transfer-contract) for
+durable behavior and [review](UPLOADER_QUEUE.md#explicit-uncertain-head-review).
+This is a state/action summary. It claims no per-transition or later-SHA PASS.
 
 | State or phase | Normal transition and evidence required | Safe operator action and refusal boundary |
 | --- | --- | --- |
-| `observed` → `stabilizing` → `preparing` → `inventory` | These are the four pre-dispatch `WATCH_QUEUE_STATES` stages after producer admission. Stability verifies the current source generation; preparation can fail locally before any request; inventory obtains target-bound duplicate evidence. A transient pre-dispatch error becomes `retry_wait`; incomplete discovery is a separate producer barrier, not a head success. | Keep FIFO order. Refresh/retry the same retained generation and verified target. Explicit skip is available only for eligible source, stability or preparation failure and still requires current-head/source checks. `test_uploader_fifo.UploaderFifoTests.test_thumbnail_failure_is_retryable_without_any_upload`, `.test_safe_retry_trace_is_a_a_b_c`, `.test_unstable_head_prevents_every_later_request`. |
-| `dispatching` and transport phases | Linked transport publishes slot/setup, DNS, connect, TLS, request, headers and body observations; `slot` alone is not physical entry. Legacy HTTP retains the same queue head/physical owner and durable result classes, but does not publish every linked subphase. | A known pre-dispatch failure retries only after physical owner exit. Positive rejection uses its exact rejection policy; 429 persists Retry-After. A post-dispatch lost/opaque response remains `uncertain`; timeout never authorizes replay. `test_app_linking.LinkingTransportTests.test_transport_observer_reports_live_phase_and_completion_event`, `.test_json_header_timeout_keeps_its_observed_transport_step`, `test_uploader_fifo.UploaderFifoTests.test_lost_upload_reply_blocks_resend_and_b_even_after_force`. |
-| `retry_wait` | Durable `next_retry_at` gates the ordinary head. Backoff is 5, 10, 20, 40, 80, 160, then 300 seconds; a valid positive `Retry-After` can extend it and survives restart. Invalid or absent server timing does not erase the local retry schedule. | Review exposes retained Skip only for local pre-dispatch source, stability, or preparation retry (including a stabilizing head), after rechecking exact session/head/source generation/target and confirming no physical request, saved intent, or earlier unresolved marker. A rate-limited head keeps its durable deadline and same-head retry; Skip cannot bypass the wait. `test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_retry_after_validation_survives_queue_restart`, `test_watch_recovery.WatchRecoveryTests.test_rate_limited_upload_cannot_be_skipped`. |
-| `auth_required` | A positively rejected linked bearer is expired without replaying the rejected request; only an exact no-store invalid-token response proves that rejection. Opaque/post-dispatch outcomes remain unknown. Legacy API-key work stays under its profile fence and cannot be refreshed by linked authorization. | Reconnect explicitly to the saved linked identity/target, or restore the same legacy credential through its own authorization path. If authorization is unavailable, retain/review; never switch gallery or mode silently. `test_app_linking.LinkingTransportTests.test_only_exact_refresh_error_is_a_definite_rejection`, `test_watcher_continuation.WatcherContinuationTests.test_linked_resume_does_not_retry_revoked_gallery_authority`, `test_mode_windows_native.GuiModeOwnerTests.test_gui_mode_owner_restart_needs_explicit_same_gallery_reconnect`. |
-| `uncertain` | A post-dispatch result without exact receipt stays unresolved. Confirmation requires exact remote evidence; one-photo approval rechecks source generation and binding and is consumed at dispatch. | Review the exact receipt or make the explicit one-photo approval. Never retry automatically, delete the original, or waive a prior unresolved marker. `test_watch_recovery.WatchRecoveryTests.test_missing_receipt_live_transport_and_target_mismatch_block`, `test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_exact_receipt_mismatch_and_live_transport_refuse_confirmation`, `test_uploader_fifo.UploaderFifoTests.test_lost_upload_reply_blocks_resend_and_b_even_after_force`. |
-| `blocked` | A definitive source/identity/permission or policy failure remains on the FIFO head. A pre-dispatch thumbnail/local error can retry; a missing-source retry can be explicitly skipped; a rate limit and live/ambiguous request cannot. | Inspect the fixed reason and available actions. Retained Skip revalidates exact session/head/source generation/target and is unavailable while a physical request, saved recovery intent, or earlier unresolved marker remains. Otherwise retain and resolve. `test_watch_recovery.WatchRecoveryTests.test_missing_source_retry_can_be_explicitly_skipped`, `.test_stabilizing_source_can_be_skipped_only_without_live_transport`, `.test_rate_limited_upload_cannot_be_skipped`. |
-| `acknowledged` / `skipped` | Acknowledgement follows exact confirmed receipt and durable publication; skip is a durable disposition, not an upload receipt. | Source deletion follows only confirmed acknowledgement and configured deletion policy. Skipped source remains retained; a later generation at the same path is a new item. `test_watch_recovery.WatchRecoveryTests.test_81_items_skip_retains_source_and_advances_only_head`, `.test_new_generation_at_skipped_path_is_admitted_after_old_skip`, `test_watch_queue.WatchQueueTests.test_order_survives_rescan_metadata_change_and_restart`. |
-| `retained_stop`, `finish`, `force_finished`, update pause, recovery intent | Session intent is separate from the eleven item states. Retained Stop resumes only by explicit action; Finish requires complete cutoff scan; Force Finish is terminal; update continuation uses exact nonce and readback. Multi-document recovery intent is repaired idempotently before producer admission. | Do not infer completion from caller timeout or UI disappearance. Retain sources/leases until exact durable readback and physical exit. Malformed/unreconstructable intent stays review-only. `test_watch_queue.WatchQueueTests.test_finish_waits_for_last_writer_and_fresh_reconciliation`, `.test_stop_and_retain_survives_restore_until_explicit_resume`, `.test_force_finish_is_durable_idempotent_and_retains_pending_evidence`, `test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_unresolved_intent_shows_retained_status_without_impossible_actions`. |
-| Prior linked unknown marker | `prior_upload_review` blocks cross-item progression without reordering. Durable dispatch evidence, not attempt count alone, distinguishes possibly sent work from safe local retries. | Review that exact prior marker. A never-dispatched later head resumes in original sequence only after safe review; a possibly committed write is never automatically waived. `test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_earlier_unknown_blocks_then_reviews_and_sends_same_head_once`, `.test_multiple_unknown_markers_review_distinctly_and_keep_source_blocked`, `test_uploader_fifo.UploaderFifoTests.test_prior_linked_uncertainty_review_resumes_same_never_sent_head`. |
+| `observed` → `stabilizing` → `preparing` → `inventory` | These are the four pre-dispatch `WATCH_QUEUE_STATES` stages after producer admission. Stability verifies the current source generation; preparation can fail locally before any request; inventory obtains target-bound duplicate evidence. A transient pre-dispatch error becomes `retry_wait`; incomplete discovery is a separate producer barrier, not a head success. | Keep FIFO order. Refresh/retry the same retained generation and verified target. Explicit skip is available only for eligible source, stability or preparation failure and still requires current-head/source checks. |
+| `dispatching` and transport phases | Linked transport publishes slot/setup, DNS, connect, TLS, request, headers and body observations; `slot` alone is not physical entry. Legacy HTTP retains the same queue head/physical owner and durable result classes, but does not publish every linked subphase. | A known pre-dispatch failure retries only after physical owner exit. Positive rejection uses its exact rejection policy; 429 persists Retry-After. A post-dispatch lost/opaque response remains `uncertain`; timeout never authorizes replay. |
+| `retry_wait` | Durable `next_retry_at` gates the ordinary head. Backoff is 5, 10, 20, 40, 80, 160, then 300 seconds; a valid positive `Retry-After` can extend it and survives restart. Invalid or absent server timing does not erase the local retry schedule. | Review exposes retained Skip only for local pre-dispatch source, stability, or preparation retry (including a stabilizing head), after rechecking exact session/head/source generation/target and confirming no physical request, saved intent, or earlier unresolved marker. A rate-limited head keeps its durable deadline and same-head retry; Skip cannot bypass the wait. |
+| `auth_required` | A positively rejected linked bearer is expired without replaying the rejected request; only an exact no-store invalid-token response proves that rejection. Opaque/post-dispatch outcomes remain unknown. Legacy API-key work stays under its profile fence and cannot be refreshed by linked authorization. | Reconnect explicitly to the saved linked identity/target, or restore the same legacy credential through its own authorization path. If authorization is unavailable, retain/review; never switch gallery or mode silently. |
+| `uncertain` | A post-dispatch result without exact receipt stays unresolved. Confirmation requires exact remote evidence; one-photo approval rechecks source generation and binding and is consumed at dispatch. | Review the exact receipt or make the explicit one-photo approval. Never retry automatically, delete the original, or waive a prior unresolved marker. |
+| `blocked` | A definitive source/identity/permission or policy failure remains on the FIFO head. A pre-dispatch thumbnail/local error can retry; a missing-source retry can be explicitly skipped; a rate limit and live/ambiguous request cannot. | Inspect the fixed reason and available actions. Retained Skip revalidates exact session/head/source generation/target and is unavailable while a physical request, saved recovery intent, or earlier unresolved marker remains. Otherwise retain and resolve. |
+| `acknowledged` / `skipped` | Acknowledgement follows exact confirmed receipt and durable publication; skip is a durable disposition, not an upload receipt. | Source deletion follows only confirmed acknowledgement and configured deletion policy. Skipped source remains retained; a later generation at the same path is a new item. |
+| `retained_stop`, `finish`, `force_finished`, update pause, recovery intent | Session intent is separate from the eleven item states. Retained Stop resumes only by explicit action; Finish requires complete cutoff scan; Force Finish is terminal; update continuation uses exact nonce and readback. Multi-document recovery intent is repaired idempotently before producer admission. | Do not infer completion from caller timeout or UI disappearance. Retain sources/leases until exact durable readback and physical exit. Malformed/unreconstructable intent stays review-only. |
+| Prior linked unknown marker | `prior_upload_review` blocks cross-item progression without reordering. Durable dispatch evidence, not attempt count alone, distinguishes possibly sent work from safe local retries. | Review that exact prior marker. A never-dispatched later head resumes in original sequence only after safe review; a possibly committed write is never automatically waived. |
 
-Named behavior owners include `test_watch_recovery.WatchRecoveryTests` for
-receipt confirmation, interrupted publication, prior uncertainty, stale
-snapshots, local-source skip and retained resume; `test_uploader_fifo` for
-never-sent later-head recovery; and `test_watch_recovery_ui` for actionable
-state projection. Legacy/linked server identity remains asymmetric: linked
-receipts are bound to issuer/account/gallery and live scope, while legacy
-destination identity is conservatively protected by profile-wide ownership.
+Linked receipts bind issuer, account, gallery and live scope. The legacy
+profile-wide fence conservatively protects destination identity.
+The [original transition-to-test mapping](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WATCHER_LIVENESS.md#queue-transition-and-recovery-action-summary)
+retains exact test IDs and observations. See the [reconciliation ledger](WATCHER_LIVENESS_RECONCILIATION.md)
+for per-case disposition and limitations.
 
 ## Integrated A0 wait inventory
 
@@ -300,49 +297,13 @@ synthetic, installed and physical provider evidence remain distinct.
 
 ## Existing regression coverage
 
-- `winapp/tests/test_watch_recovery_integration.py` constructs the real linked
-  Watcher, linked state, queue, recovery coordinator and leases with synthetic
-  credentials/transport. It covers FIFO preservation, uncertainty, receipts,
-  target replacement and decision fences. A new bounded regression holds the
-  real consumer recovery gate and observes whether passive `snapshot()` can
-  finish.
-- `winapp/tests/test_flight_watch_drain.py` loads the `.pyw` owner without
-  opening Tk and uses durable per-test queue/session files. It covers accepted
-  work, update continuation, cutoff, source retention and restart. A new
-  regression injects producer discovery failure after work is accepted and
-  requires the real consumer drain to acknowledge that accepted item. A held
-  optional SimConnect owner must not block screenshot upload, and a retired UTC
-  worker must not block photo/report drain. Report-enabled finalization also
-  requires a matching live recorder's terminal checkpoint readback; photos-only
-  plans do not wait for report checkpoint proof.
-- `winapp/tests/test_flight_ui.py` exercises the Tk finalization callback that
-  writes the captured Watcher cutoff off the UI thread. Its held-cutoff fixture
-  verifies requested versus durable progress without releasing the finalizer.
-- `winapp/tests/test_redesign.py` holds the AI heartbeat after its first bounded
-  observation and verifies that failed GUI notification does not release the
-  active mode owner before physical request completion.
-- `winapp/tests/test_simconnect_flight.py` holds one synthetic native owner past
-  the bounded caller wait, then proves a second request cannot take the process
-  slot or receive late coordinates.
-- `winapp/tests/test_watcher_continuation.py`,
-  `test_watch_recovery.py`, and `test_watch_recovery_ui.py` cover continuation,
-  recovery policy and UI projections; focused coverage does not by itself prove
-  the complete A0 lock/wait inventory or native installed behavior.
-- `winapp/tests/test_watch_health.py` covers distinct owner and progress ages,
-  simultaneous conditions, transport/receipt state, truthful working-versus-
-  stalled classification and the localized Tk/Qt summary/detail formatter.
-- `winapp/tests/test_watcher_inspection_integration.py` holds startup filesystem
-  inspection with Events and checks cancellation, durable receipt, cold binding
-  and that no stale result starts a Watcher.
-- `winapp/tests/test_watch_queue.py` checks physical-root capacity markers,
-  overlapping scope, unreadable registry refusal and session-fallback closure
-  until the matching profile marker reads back.
-
-No local test or desktop execution was performed. Exact hosted pre-fix workflow
-runs: A0 baseline fixtures on `709fe2a739e43e49827136831b01c61f038554b6`
-[46444765806](https://github.com/klusik/PHP_gallery/actions/runs/46444765806),
-and A10 fixture on `72a94e0d769ded0585bbdfe72db3df962a9d31c6`
-[46446400382](https://github.com/klusik/PHP_gallery/actions/runs/46446400382).
+Use the [current Qt regression guide](#regression-coverage) and the
+[77-case reconciliation](WATCHER_LIVENESS_RECONCILIATION.md) for admission,
+FIFO, native and cross-cutting coverage. The
+[original owner/test mapping](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WATCHER_LIVENESS.md#existing-regression-coverage)
+retains exact shared and retired Tk fixture details, pre-fix run IDs and the
+absence of local test or desktop execution at that checkpoint. Do not reuse
+a retired GUI route or infer whole-inventory/installed coverage.
 
 ## Interim hosted evidence
 

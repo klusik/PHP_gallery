@@ -38,33 +38,36 @@ not a substitute for exact-SHA behavioral CI.
 
 ## Findings and wait/release edges
 
-All baseline source links below are pinned to `9779d8a8`. The call/release
-column records the source-observable boundary; none of these alone establishes
-a deadlock or an occurrence in production.
+Baseline source observations at `9779d8a8`. Each link preserves its exact
+source lines, direction, release owner, status and residual evidence. These
+observations alone establish neither production occurrence nor deadlock.
+Use the [wait/owner map](#current-source-wait-for-and-publication-map) and
+[finding-to-test crosswalk](#finding-to-test-crosswalk) for the later reviewed
+boundaries. Retired Tk paths are historical.
 
-| Finding | Baseline source and directional edge | Release/owner and status at `84d52c41` | Evidence and residual |
-|---|---|---|---|
-| WLA-001 (P0) | [`simconnect_time.py:569-656`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/simconnect_time.py#L569-L656): GUI stop -> `UtcSyncWorker.stop` -> `write_lock`, also held over native transmit. Tk/Qt call paths: [`watcher.py:2036-2081`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/ui/watcher.py#L2036-L2081), [`qt_capture.py:2879-2883`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/qt_capture.py#L2879-L2883), [`desktop.py:2143-2157`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/desktop.py#L2143-L2157). | Source-confirmed synchronous wait; native transmit return releases the lock. UTC changes are not in this feature diff. | Requires held-transmit GUI heartbeat reproduction in Tk and Qt, then verify stop intent fences future writes while the actual writer remains owned. Real SimConnect stall is not reproduced. |
-| WLA-002 (P1) | [`simconnect_time.py:855-901`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/simconnect_time.py#L855-L901): cancelled worker remains retained for drain, but manager can admit another start. | Existing test `test_manager_retains_cancelled_workers_for_update_drain` explicitly expects two alive workers after off/on; historical expectation, not proof this is safe. UTC contract is proposed only. | Need intentionally replace with held open/transmit/close, 100 toggle, single physical owner, coalesced latest intent, failed start and actual-exit automatic resumption checks. |
-| WLA-003 (P1) | [`linking/core.py:550-644`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/linking/core.py#L550-L644) -> [`transport.py:751-963`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/linking/transport.py#L751-L963): ticket/global physical slot and DNS may outlive caller deadline. | Batch 02 changes worker-entry admission only. A start exception after target admission now retains worker/slot ownership; source+fixture in `test_app_linking.py` around `test_transport_start_exception_retains_admitted_worker`. | Authored, execution unconfirmed. DNS, HTTP deadline, retry, and uncertain mutation outcomes remain unqualified; no physical DNS cancel is claimed. |
-| WLA-004 (P1) | [`qt_read_lane.py:106-286`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/qt_read_lane.py#L106-L286): one active physical read and one pending; a nonreturning predecessor blocks that lane. | Batch 02 tightens construction/start admission and retains an admitted terminal result. | New construction/start failure tests in `test_qt_backend.py`; exact runtime result not yet observed. A genuinely stuck read still occupies its lane. |
-| WLA-005 (P1) | [`gallery_media_cache.py:907-1016`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/gallery_media_cache.py#L907-L1016), [`1122-1295`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/gallery_media_cache.py#L1122-L1295): process-wide RLock spans filesystem work. | No cache-lock change in feature diff. | Source-confirmed serialization only; held fsync and independent pool/read behavior require deterministic fixture and physical owner proof. Do not label deadlock. |
-| WLA-006 (P0) | [`mode_coordinator.py:414-549`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/mode_coordinator.py#L414-L549), [`928-1013`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/mode_coordinator.py#L928-L1013), [`config_snapshot.py:376-431`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/config_snapshot.py#L376-L431): mode owner lock/gate -> vault/config transaction, save/readback. Tk settings [`preferences.py:634-666`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/ui/settings/preferences.py#L634-L666); Qt [`qt_settings.py:1335-1381`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/qt_settings.py#L1335-L1381). | Synchronous authoritative save path. `presentation_view` is lock-free and display-only. No branch change. | Inverse lock acquisition and held filesystem/vault operation must be checked before alleging a cycle. Need actual UI heartbeat and unrelated safe action while held. |
-| WLA-007 (P1) | [`http_transport.py:319-433`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/http_transport.py#L319-L433), [`536-568`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/http_transport.py#L536-L568): legacy socket timeout/read behavior includes an unbounded response-read path. | No legacy HTTP implementation change. | Held/slow-drip/oversized response fixtures and actual response-size protocol budgets outstanding; provider-specific physical abort remains unknown. |
-| WLA-008 (P1) | [`ai/worker.py:301-385`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/ai/worker.py#L301-L385), [`qt_application.py:2089-2117`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/qt_application.py#L2089-L2117), [`qt_ai.py:585-634`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/qt_ai.py#L585-L634): heartbeat teardown and Qt exit dependency. | No AI lifecycle change in feature diff. | Need held heartbeat, claim/receipt reconciliation and stale-result proof; server expiry/rejection is external and must be verified before resume. |
-| WLA-009 (P1) | [`flight_simbrief.py:348-368`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/flight_simbrief.py#L348-L368): SimBrief transport; exact wider call path still needs inventory. | No change. | Source location only; timeout, retry, response bound and provider-stall behavior require adjacent-path audit and fixtures. |
-| WLA-010 (P1) | [`flight_delivery.py:205-310`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/flight_delivery.py#L205-L310): report delivery transport and outcome boundary. | No change. | Keep delivery identity, exact receipt and ambiguous-commit safety; no automatic replay without authoritative non-commit/idempotency evidence. |
-| WLA-011 (P1) | [`state_store.py:463-503`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/state_store.py#L463-L503), [`934-1022`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/state_store.py#L934-L1022), [`1232-1358`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/state_store.py#L1232-L1358): accepted-work state and Activity share persistence/lock paths. | Existing physical file/lease owner, atomic replacement/readback are safety barriers. No change. | Need inverse lock-order inventory and held Activity write test; cannot infer accepted-work loss. Preserve bounded read envelope and receipts. |
-| WLA-012 (P1) | [`manual_upload.py:265-285`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/imports/manual_upload.py#L265-L285) -> `JobStateStore.save_job`; bounded state read [`state_store.py:588-604`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/state_store.py#L588-L604). | Full-job durable persistence and size/identity refusal are existing ownership contracts. No change. | Growth/compaction is investigation only; no threshold breach or unsafe recovery is reproduced. Need crash/publication-boundary and restart fixtures before any storage redesign. |
-| WLA-013 (P1) | [`photos/tk/viewer/queue.py:148-252`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/photos/tk/viewer/queue.py#L148-L252), [`1538-1616`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/photos/tk/viewer/queue.py#L1538-L1616), [`catalogue.py:1964-2061`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/photos/tk/workspace/catalogue.py#L1964-L2061): Tk worker start/delivery paths. | Start exception and stale/closed-view behavior require owner-by-owner audit. No Tk Photos change in feature diff. | Tests must cover construction, start-before-entry, admitted start-then-raise, callback failure and disposal; current UI selector coverage is broader but does not prove each injected edge absent an authored fixture. |
-| WLA-014 (P1) | [`gallery_media_cache.py:907-1016`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/gallery_media_cache.py#L907-L1016) plus Tk/Qt consumers. | Optional cache lock spans filesystem work; cache is display metadata, not accepted upload state. No change. | Investigate lock-held I/O and exact pool sharing. Keep cache-miss authorization, pinning, eviction and publication semantics; do not delete data to pass a fixture. |
-| WLA-015 (P1) | [`gallery_catalogue_cache.py:551-617`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/gallery_catalogue_cache.py#L551-L617): optional cache writer is non-daemon. | No bounded shutdown policy change. | Held write/exit test outstanding. Need actual thread exit/atomic publication proof; cannot equate timeout with cancellation. |
-| WLA-016 (P0) | [`shutdown.py:191-272`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/ui/settings/shutdown.py#L191-L272) -> [`updates.py:1076-1151`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/ui/settings/updates.py#L1076-L1151): GUI close/restart synchronously prepares checkpoint/stop before bounded joins. Qt updater [`qt_update.py:224-268`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/qt_update.py#L224-L268) also captures checkpoint before gate begin. | Batch 01/03 improve worker admission only; synchronous preparation has not been moved. | Held lease/file/vault/continuation barriers with GUI loop and no installer launch remain open. No restart-responsiveness claim. |
-| WLA-017 (P1) | [`self_update.py:1165-1260`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/self_update.py#L1165-L1260): updater download/handoff path. | Tk worker-entry fence implemented narrowly; download/cancel ownership unchanged. | Exact `.part` writer remains owner through physical completion; test held flush/cancel, hash/size/URL and no incomplete launch. Installed predecessor scenarios are not established by branch BASIC. |
-| WLA-018 (P1) | [`update_ui.py:519-576`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/update_ui.py#L519-L576): baseline busy flag preceded worker construction/start; lost pre-admission failure could strand UI/gate. | Narrow Tk updater and linked transport/Qt read-lane admission fixes in feature source. | `test_update_ui.py` construction/pre-start/post-admission cases and Qt/link transport cases are authored. Batch BASIC passed exact SHAs; no runtime qualification. Do not generalize to every Tk worker. |
-| WLA-019 (P1) | [`flight_recorder.py:967-995`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/flight_recorder.py#L967-L995), [`simconnect_flight.py:1153-1192`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/simconnect_flight.py#L1153-L1192): terminal checkpoint waits for native close. | Existing exact report dependency is intentional; photo-only drain is separate. No native change. | Test held close with UI heartbeat and report dependency; retain report barrier until verified terminal checkpoint or supported incomplete recovery. Real SimConnect close stall unknown. |
-| R-001 (investigation) | [`linking/core.py:575-632`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/linking/core.py#L575-L632): repeated timed acquisition may create new tickets; worker finally releases physical slot. | No FIFO violation currently established. Batch 02 concerns worker admission, not fairness. | Sustained preload/read backlog fairness test is still needed. Do not claim starvation or change ticket policy absent reproduced unfairness. |
-| R-002 (investigation) | [`watcher/ui/app.py:194-203`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/ui/app.py#L194-L203): Tk event queue appears unbounded. | Potential growth only; no observed production backlog and no queue policy change. | Virtual sustained producer/consumer imbalance must prove growth and preserve all terminal events/receipts if coalescing replaceable progress. |
+| Finding | Investigated boundary | Original evidence |
+| --- | --- | --- |
+| WLA-001 (P0) | Stop dispatch vs native UTC transmit | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L47) |
+| WLA-002 (P1) | One physical UTC owner through close | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L48) |
+| WLA-003 (P1) | Linked transport start failure and retained slot | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L49) |
+| WLA-004 (P1) | Qt read-lane admission and terminal delivery | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L50) |
+| WLA-005 (P1) | Cache lock and independent foreground reads | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L51) |
+| WLA-006 (P0) | Configuration/vault ownership and off-GUI save | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L52) |
+| WLA-007 (P1) | Legacy body/inactivity and ambiguous responses | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L53) |
+| WLA-008 (P1) | AI heartbeat ownership and teardown | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L54) |
+| WLA-009 (P1) | Bounded SimBrief provider requests | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L55) |
+| WLA-010 (P1) | Report transport and receipt reconciliation | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L56) |
+| WLA-011 (P1) | Activity persistence vs accepted work | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L57) |
+| WLA-012 (P1) | Bounded full-job publication and identity checks | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L58) |
+| WLA-013 (P1) | Photos construction/start/disposal boundaries | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L59) |
+| WLA-014 (P1) | Optional cache contention and authorization | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L60) |
+| WLA-015 (P1) | Catalogue writer and process exit | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L61) |
+| WLA-016 (P0) | Off-GUI updater/ordinary-close preparation | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L62) |
+| WLA-017 (P1) | Download partial-file writer and verified handoff | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L63) |
+| WLA-018 (P1) | Worker start refusal vs admitted live owner | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L64) |
+| WLA-019 (P1) | Recorder close and exact terminal checkpoint | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L65) |
+| R-001 (investigation) | Stable fair-gate ticket across polls | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L66) |
+| R-002 (investigation) | Replaceable capture projections vs lossless events | [Pinned finding](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#L67) |
 
 ## Current-source wait-for and publication map
 
@@ -803,119 +806,66 @@ qualification evidence, not user-facing operation or architecture guidance.
 
 ## Hosted checkpoints
 
-The historical comparison base is `9779d8a8e44a810109eab6fc78568d571bddfce6`.
-[Exact run, attempt, source, selector and artifact ledger](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/WINAPP_STABILIZATION.md#hosted-checkpoints)
-retains original successes, failures, retries, sample/fixture measurements and
-the status of each WinApp 2.0.8 checkpoint. In particular:
+The [complete checkpoint ledger](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#hosted-checkpoints)
+preserves every original SHA, run/attempt, artifact, case set, failure, retry
+and boundary. These historical checkpoints use comparison base
+`9779d8a8e44a810109eab6fc78568d571bddfce6`. Evidence is exact-candidate only.
 
-- `83ea6072`: 167/168 focused; Windows and Linux shared four fixture findings.
-- `fd10f2d0`: 187 native callbacks; rejected selector order and source findings.
+- `83ea6072`: 167/168 focused and four common broad fixture findings.
+- `fd10f2d0`: 187 native callbacks but rejected order and source findings.
 - `1c8909935`: 190/194 focused; installed profile comparison failed at the Activity sidecar.
-- `36c58a30`: 195/197 focused; 18/18 installed predecessor journeys passed.
-- `dc956c2a`: 201/202 focused; complete Linux broad, incomplete Windows broad.
-- `d1690369`: 203/203 focused; not a complete Windows partition report.
+- `36c58a30`: 195/197 focused and 18/18 installed predecessor journeys.
+- `dc956c2a`: 201/202 focused, complete Linux broad, incomplete Windows broad.
+- `d1690369`: 203/203 focused; broad Windows report separate.
 - `29e53afd`: 204/204 focused; one Windows broad assertion failure.
-- `f59498d0`: 205/205 focused after same-SHA retry, completed broad partitions
-  for both OSes and 18/18 installed predecessor journeys.
-- `552c2726`: 209/209 focused; Linux broad identified missing translations.
-  Its opt-in capacity diagnostic is separate and scoped to synthetic workloads.
+- `f59498d0`: 205/205 after same-SHA retry, completed broad on both OSes,
+  and 18/18 installed predecessor journeys.
+- `552c2726`: 209/209 focused; Linux broad found untranslated messages.
+  The separate synthetic capacity run measured 19,900 source
+  generations at 17,747,062 bytes. Restore took 5.96 s and replacement with
+  strict readback took 3.00 s. The longest observed Tk timer gap was 635 ms.
+- `71d0239d` and `6653db3d`: passing individual native checks alongside
+  incomplete runs. `dbced1e1`: 268 native callbacks but the parent rejected
+  selector order. `0c3e1e99`: four restart journeys and 217/218 native selections.
+- `d34a7cdb`: BASIC, recovery source and both PHP DB lanes passed.
+  Same-SHA [focused retry](https://github.com/klusik/PHP_gallery/actions/runs/46811774270/attempts/2)
+  retained all 363 canonical IDs with zero skips, failures or errors after an
+  interpreter-finalization crash. The
+  [broad report](https://github.com/klusik/PHP_gallery/actions/runs/46811776730)
+  covered all 2,134 IDs across eleven children on both OSes. The frozen
+  [installer](https://github.com/klusik/PHP_gallery/actions/runs/46811775622)
+  passed all 18 applicable predecessor journeys. The
+  [restart artifact](https://github.com/klusik/PHP_gallery/actions/runs/46811774270/artifacts/15572135356)
+  verifies the original bytes, damaged pending projection repair under a held
+  Activity writer, receipt identities and separate unknown-original retention.
 
-UTC Stop closes setter admission at the worker fence. A setter admitted before
-Stop may still reach the native call while draining. No later setter or
-competing physical writer may enter. The Qt fixture observes the command
-worker's Stop after the UI click. In held-response receipt tests, release the
-response after retained Stop and lease assertions, or during cleanup. Keep
-individual event-loop watchdogs and production transport deadlines.
+UTC Stop closes setter admission at the worker fence. An already admitted
+setter can reach the native call while draining. No later setter or competing
+physical writer can enter. The Qt fixture observes the command worker's Stop
+after the click. In held-response receipt tests, release the response after
+retained Stop and lease assertions, or during cleanup. Keep individual event
+loop watchdogs and production transport deadlines.
 
-Watcher's snapshot burst is verified against the paused Tk consumer. Lossless
-control backlog remains unbounded. The existing tuple stream combines
-terminal, upload, receipt, refresh and Activity messages across producers.
-`EventDeliveryMixin` uses these tuples for both Activity history and control
-presentation. Further bounds require explicit producer classification before
-the events reach Tk, followed by pressure tests for both delivery policies.
-Live provider and native host behavior, installed 2.0.8-to-2.0.9 migration, and
-protected FULL require separate measurements.
+Historical paused Tk measurements verified replaceable Watcher snapshots
+only. The shared tuple stream's terminal, upload, receipt, refresh and Activity
+control backlog was unbounded. Any future bound requires producer
+classification before delivery and pressure coverage for both policies.
 
-Robert reported successful use of WinApp 2.0.7 with MSFS 2020. His complete
-flight export was outside the analyzed archive. The maintainer used WinApp
-2.0.7 with MSFS 2024. The maintainer's export review recorded 8,665 valid
-telemetry samples, 148 of 148 confirmed photographs in the journal, a completed
-session, and four valid language editions of the PDF report. All four PDF
-hashes matched their manifests and receipts. These are reference results for
-WinApp 2.0.7. A later support report captured by installed 2.0.8 in Qt contains
-a retained log entry with the same 8,665 samples and adjacent SimConnect
-dispatch and open errors. The retained tail has no per-flight WinApp version
-marker. Physical simulator acceptance for installed WinApp 2.0.8 and the
-WinApp 2.0.9 #458 candidate remains open.
+### Retained acceptance limits
 
-Hosted installed qualification now admits the published WinApp 2.0.8 common
-onedir setup from Gallery release `v_1.8.8` as an authenticated predecessor for
-a higher tracked target. Its two helper journeys use independent Tk and Qt
-profiles, active capture, the exact frozen target, and retained profile and
-setup readback. At that report, the tracked target was 2.0.8, so it recorded
-`NOT_APPLICABLE` for this migration. The current 2.0.9 candidate requires a
-new exact 2.0.8-to-2.0.9 run.
-
-At `71d0239d97771aa6ff4817c026af6fa484a3c2bf`, both PHP database jobs and
-BASIC passed. The native log recorded individual Tk and Qt updater indicator
-passes and the Tk context owner pass. The native run reported catalogue and
-recorder fixture failures, a Tcl teardown error, and the unchanged process timeout.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46756445182),
-[database](https://github.com/klusik/PHP_gallery/actions/runs/46756487508),
-and [native diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/46756492320).
-
-At `6653db3d5ee0fbc0957269d423f716b4b812d97c`, BASIC and Recovery source
-contracts passed. The shared thumbnail retry, both Tk tests, and the Qt
-partial-viewport retry passed individually. The grouped native run remained
-incomplete after a Qt held-recorder fixture and the owner deadline. The
-repeated Import fixture preserved three jobs of 1,000 items. It published 14
-snapshots totaling 21,709,904 bytes and ended with a 1,923,968-byte ledger
-within the existing 256 MiB envelope. All three target bindings survived.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46762180984),
-[Recovery source contracts](https://github.com/klusik/PHP_gallery/actions/runs/46762204310/job/143053473777),
-and [native evidence](https://github.com/klusik/PHP_gallery/actions/runs/46762204310/artifacts/15547852859).
-
-At `dbced1e1b0b01dd5f649aacfe3a03c093e2ff0f5`, the native child reported
-268 passes with no skips or failures. The parent rejected the order of three
-Offline Linking selectors. Both zero-interaction restart journeys produced
-their full result, and the Tk support reader, Tk Settings wait and Qt held
-recorder cases passed individually. BASIC, Recovery source contracts and
-both PHP database jobs passed. [Native evidence](https://github.com/klusik/PHP_gallery/actions/runs/46763864164/artifacts/15548372407),
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46763831695), and
-[database](https://github.com/klusik/PHP_gallery/actions/runs/46763862897).
-
-On `0c3e1e994bb4d4cb3b9df189747727592019007e`, all four process restart
-journeys passed. Both safe retries confirmed two receipts with zero actions
-after restart. Both lost replies retained one original and confirmed the
-next receipt after explicit Skip. Tk used no confirmation prompt. Qt used one
-confirmation for Skip. No unexpected prompts or duplicate commits were
-recorded. Both backends verified the same finalizer and recovered the
-injected startup permission failure. All four journeys verified the source
-hashes and the terminal session plan. The native suite reported 217 passes
-in 218 selections. The one failure passed a Boolean in place of a predicate
-to the Qt AI settings fixture. [Native process evidence](https://github.com/klusik/PHP_gallery/actions/runs/46715207703).
-
-At `d34a7cdbc86c913bfda146611bcfbd27fb9ce7b1`, BASIC, Recovery source
-contracts and both database profiles passed. The focused run retained all
-363 unique canonical IDs in order, with zero skips, failures or errors after
-repeating one Windows Qt group on the same SHA. The earlier attempt recorded
-an access violation during interpreter finalization. The broad regression
-proved the complete eleven-child union of 2,134 IDs on both platforms.
-Windows reported 1,983 passes and 151 environment skips. Linux reported 1,787
-passes and 347 environment skips. The frozen installer passed all 18
-predecessor journeys in its applicable matrix. The 2.0.8 common-onedir
-migration remained inapplicable because the tracked target is still 2.0.8.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46811750772),
-[focused](https://github.com/klusik/PHP_gallery/actions/runs/46811774270/attempts/2),
-[broad](https://github.com/klusik/PHP_gallery/actions/runs/46811776730),
-[database](https://github.com/klusik/PHP_gallery/actions/runs/46811775517),
-[installed](https://github.com/klusik/PHP_gallery/actions/runs/46811775622).
-
-On that SHA Tk and Qt each verified all three original photographs, restored
-the damaged pending projection under an exact byte-for-byte witness while
-Activity remained held, and completed the same saved Finish with three
-receipts. Each backend observed a dropped inventory reply followed by a
-successful response. Both recorded zero retained items, duplicate commits,
-additional actions, confirmations or unexpected prompts. The ambiguous
-upload-response case separately retained one exact original in each backend.
-[Restart artifact](https://github.com/klusik/PHP_gallery/actions/runs/46811774270/artifacts/15572135356).
+- An authenticated WinApp 2.0.8 common-onedir predecessor from Gallery release
+  `v_1.8.8` was admitted for a higher tracked target. The two helper journeys
+  use independent predecessor Tk and Qt profiles, active capture, the exact
+  frozen target and profile/setup readback. The historical matrix recorded
+  `NOT_APPLICABLE` because its tracked target was still 2.0.8. Exact
+  2.0.8-to-2.0.9 migration evidence and protected FULL remain separate.
+- Installed 2.0.7 reports concern MSFS 2020 and 2024 only. The maintainer's
+  export recorded 8,665 valid samples, 148/148 confirmed photographs,
+  completed session and four PDF editions matching manifests and receipts.
+  The 2020 export was unavailable to the audit. A 2.0.8 support report's
+  matching sample count and adjacent SimConnect errors carry no per-flight
+  version. They do not prove physical simulator acceptance for 2.0.8 or the
+  2.0.9 #458 candidate.
+- Synthetic capacity, restart and installed fixture observations do not cover
+  live provider throughput, prolonged Import history, application rendering
+  or native host/provider stalls. Preserve exact owner and candidate scopes.

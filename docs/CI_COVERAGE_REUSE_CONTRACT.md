@@ -2,50 +2,23 @@
 
 ## Current operational contract
 
-Feature pushes and the final source squash receive hosted BASIC syntax and named
-declaration checks. The same fail-fast audit step first runs the complete
-`python-import-policy` suite, including Qt-only enforcement, and retains its
-separate JSON evidence. The historical central BASIC profile/task list stays
-unchanged for inherited evidence readers. Failure or incomplete coverage in
-either command fails the hosted BASIC job. `scripts/audit.php` and its registries
-remain the sole test orchestrator. BASIC checks complete changed PHP/JS/MJS files
-against the frozen ancestor base and reports separate language counts. It reports
-a reason for whole-tree fallback on evaluator/parser/configuration changes.
-Missing baseline evidence blocks; FULL keeps whole-tree syntax and all required
-owners. An ordinary push may also match a scoped trigger such as website
-preview. Bot writes do not recursively qualify: the caller invokes the
-reusable matrix.
+Start with the exact source at each boundary:
 
-Use the [working push procedure](../TESTING.md#remote-work-checkpoints) to save
-reviewed batches and run targeted workspace checks where useful. Protected
-integration runs the canonical [authoring and local-integration profiles](../TESTING.md#agent-execution-rule)
-on its standard read-only Actions runner for the exact prepared SHA before FULL.
-It retains the complete profile reports in `develop-integration-hosted-qualification`.
-Neither the profiles nor the hosted BASIC/FULL evidence are optional.
-This interim procedure uses the existing registries pending #606.
+| Boundary | Required evidence |
+| --- | --- |
+| Feature push or final squash | Hosted BASIC first runs full `python-import-policy` (including Qt-only checks) and keeps separate JSON, then changed PHP/JS/MJS syntax and named declarations against the frozen ancestor. Count each language separately, record evaluator/parser/config-triggered whole-tree fallback and block on missing baseline or any failure/incomplete input. Keep historical BASIC task lists unchanged for inherited readers. |
+| Prepared candidate | Authenticate newest authorized run for exact branch and prepared SHA, including queued/running/successful states. Terminal failure/cancel blocks. After ambiguous dispatch, reconcile workflow path, event, branch, SHA, actor and attempt through bounded reads. Never repeat the write blindly. Unresolved provider visibility blocks with a specific diagnostic. Changed prepared SHA requires fresh BASIC. |
+| Before FULL | Read-only `candidate-preflight` checks exact checkout, generated freshness, workflow integrity and immutable-base changed native headers. The shared source owner still evaluates full source/header/declaration/inventory/policy; early success never narrows it. |
+| Exact complete qualification | After fresh BASIC, the owner-authorized workflow runs authoring and disposable local integration on standard read-only GitHub Actions for the final prepared SHA before FULL. It retains source-bound local profile reports in `develop-integration-hosted-qualification`. Use the [execution rule](../TESTING.md#agent-execution-rule) for ordered admission. |
 
-Focused local qualification uses reviewed leaf consumers and checks generated state before functional work. Shared or unknown inputs use the complete local profile. Neither report replaces hosted evidence. The native Linux diagnostic and the local WinApp owner share
-the Xvfb, font, dependency and process-isolation preflight. The ordinary hosted
-portable owner remains responsible for its own core-runtime evidence.
-[Inventory and timing evidence](CI_LOCAL_QUALIFICATION_567.md).
-
-Before the reusable ordinary matrix starts, read-only `candidate-preflight`
-checks the exact checkout, generated-state freshness, workflow integrity and
-the cheap immutable-base changed-source native-header contract. That early
-header check is a narrow blocker; the shared `source-contracts` owner still
-runs the full source/header, declaration, inventory and policy contracts on
-the candidate. Do not remove or narrow shared coverage because the preflight
-found the same path.
-
-The prepared-BASIC dispatcher first adopts the newest authorized run for the
-exact feature branch and prepared SHA, whether it is queued, active or
-successful. A terminal failed/cancelled run blocks; it is not silently
-redispatched. After an ambiguous dispatch reply, reconcile the workflow-run
-index against branch, SHA, workflow path, event, owner/bot actor and attempt;
-bounded transient reads are allowed, but a second mutating dispatch is not.
-Provider visibility that cannot be reconciled blocks with a specific
-diagnostic. Once preparation changes the candidate SHA, only fresh BASIC for
-that final SHA can qualify it.
+Use the [working push procedure](../TESTING.md#remote-work-checkpoints).
+Ordinary pushes may trigger separate website preview checks. Bot writes
+delegate the reusable matrix rather than qualifying recursively. The central
+audit and registries are sole owners pending #606. FULL retains whole-tree
+syntax and required owners; local leaf-focused preflight with generated-state
+checks is diagnostic and shared/unknown inputs use the complete local profile.
+The local and native Linux Qt owners share Xvfb, font, dependency and
+isolation preflight; portable has independent core evidence. See [#567](CI_LOCAL_QUALIFICATION_567.md).
 
 ## Owner-requested Admin log capacity
 
@@ -177,22 +150,8 @@ checks. If obsolete Tk invocations or selectors are discovered, remove
 them in the same change; preserve useful assertions in Qt/shared tests.
 See the [Qt-only policy](WINAPP_GUI_BACKENDS.md).
 
-Contract 4 dispatches macOS packaging independently from the selected feature
-workflow after preparation, with the same exact candidate A and immutable base
-P. Its central `production-package` suite retains actual outcomes and diagnostics
-in a separate Actions run. Runner queues, timeout, cancellation, failure or a
-dispatch refusal never delay or fail required integration. The advisory run
-cannot emit the protected required-check context or cancel required FULL through
-concurrency. Required Linux/Windows packaging and every functional owner remain
-mandatory. Historical contracts 1–3 retain their original required macOS owner;
-verified immutable workflow bytes decide the contract, never a missing job.
-
-Before dispatch, it searches the exact branch/SHA for a matching workflow
-identity, immutable source base, provider actor/title and single advisory job.
-One authenticated queued/running job or successful completed job is adopted;
-failed/cancelled runs are not reused. Multiple or incomplete matching records
-produce a bounded nonblocking refusal. `fresh_advisory_macos` deliberately
-bypasses reuse and requests a new advisory run.
+For independent advisory macOS admission and reuse by exact A/P,
+follow the [platform and owner map](#platform-and-owner-map).
 
 The owner-selected feature dispatcher may publish the protected non-force FF
 after that complete qualification. A feature push or an unselected pull request
@@ -223,26 +182,25 @@ final one-commit candidate that integration will fast-forward.
 
 ## Platform and owner map
 
-- Current contract 5 requires Linux/Windows packaging among 18 native FULL
-  owners. Three shared-fixture database jobs each retain one complete central
-  regression/runtime report; the aggregate proves their exact four-way logical
-  test assignment, preserving exactly 27 logical result rows without relabeling
-  them as native jobs. Contract 4 and earlier retain their historical owner
-  maps. Dispatch advisory macOS from the selected feature workflow on the exact
-  prepared SHA/base in a separate run. Unless `fresh_advisory_macos` is
-  explicitly selected, adopt one matching authenticated active or successful
-  run. Failed/cancelled runs are not reusable; an ambiguous matching history
-  returns a nonblocking refusal, and explicit fresh dispatch remains available.
-  Preserve its real result; runner waits, failure, timeout or
-  dispatch refusal cannot block integration or share the protected aggregate
-  context/concurrency. Historical contracts 1–3 retain mandatory macOS through
-  authenticated immutable workflow bytes.
-- Bind delegated suites and every PHP shard to the same exact candidate. Require
-  all native owners in aggregates and authenticated readers. For contract 5,
-  authenticate the database service image against its engine axis and prove
-  each derived row matches the exact modulo-four assignment from its complete
-  raw report. Preserve exclusive barriers and private resources.
-  Distinguish separate runner jobs from processes sharing one runner.
+- Contract 5 has 18 mandatory native owners, including Linux/Windows
+  packaging. Three database lanes retain complete central runtime/regression
+  reports. Authenticate each service image against its engine axis and prove
+  every derived modulo-four row from that exact report. Keep 27 logical results
+  distinct from native jobs. Bind each suite/shard and mandatory aggregate
+  member to the exact candidate. Keep private resources and exclusive barriers;
+  independent runners differ from local concurrent processes.
+- Contract 4 split advisory macOS packaging into the separate central
+  `production-package` run on exact prepared A/P. Contract 5 retains that
+  boundary. Use the selected feature workflow. Search exact branch/SHA, base,
+  workflow identity, provider actor/title and one advisory job. Adopt exactly
+  one authenticated active or successful run; never reuse failed/cancelled
+  work. Ambiguous/incomplete history gives a bounded nonblocking refusal.
+  `fresh_advisory_macos` requests fresh dispatch. Preserve actual outcomes and
+  diagnostics; queue, timeout, cancellation, failure or refusal never gate
+  integration or share protected check context/concurrency.
+- Verify immutable original workflow bytes for historical owner maps.
+  Contracts 1–3 require their own macOS coverage; a missing job cannot
+  reinterpret the policy.
 
 ## Seal execution before publication
 
@@ -289,19 +247,14 @@ cannot publish to develop or repeat FULL work. A cleanup failure does
 not undo the completed integration or its retained evidence; a moved source
 branch remains intact.
 
-The publisher exposes that verified FULL through both Checks and Commit
-Statuses.
-GitHub can omit dispatch-suite Checks from its branch-rule rollup despite their
-successful REST response. Only the privileged publisher has `statuses: write`;
-it creates the required context once, then reconciles the combined status and
-the bounded immutable status history to authenticate the Actions bot creator,
-exact SHA, state and workflow URL. It never blindly repeats a status POST after
-an ambiguous reply. Before every FF it rechecks that immutable status ID and
-provenance, retaining `matrix_status_id` and `matrix_status_target_url` in the
-record. Both Checks and Commit Statuses represent the same real FULL.
-After creation, the publisher reads each Check's exact external ID and the
-Commit Status rollup and history within bounded windows. If GitHub temporarily
-omits a record, it waits for the exact ID using read-only requests.
+The verified publisher alone has `statuses: write`. Publish both exact-A
+Checks and Commit Status for the same real FULL: GitHub's branch rollup may
+omit successful dispatch-suite Checks. Create the required status once and
+read back rollup and bounded immutable status history. Authenticate creator,
+workflow URL, exact SHA/state and each exact Check external ID. On temporary
+omission, wait read-only for the exact identity. Reconcile ambiguous replies;
+never repeat a blind status POST. Before each FF recheck status provenance and
+record `matrix_status_id` and `matrix_status_target_url`.
 
 `qualified_run` performs publish-only recovery. It skips generation and FULL,
 revalidates exact candidate and source/develop leases, and rejects invalid seal
@@ -354,15 +307,12 @@ the 30-item timing helper alone do not prove this acceptance criterion.
 Until 30 comparable natural runs exist, leave the observation item open and
 make no claim that the elapsed-time goals have been met.
 
-The eight PHP source jobs use a depth-two checkout for an explicitly pinned
-ordinary develop integration. The job verifies A, its sole parent P and
-ancestry before the existing audit. It fetches full history if the available
-shallow objects cannot establish P, then checks the exact identities again.
-Other callers use full history. The matched diagnostic found checkout changes
-of 15.46s to 4.38s on PHP 8.1 Unicode and 11.53s to 3.46s on PHP 8.5 ASCII.
-Each pair used the same A/P/W and preserved all 114 selected child identities,
-invocations and expected skips in shard 1 of 4. These are sample checkout
-durations for two representative lanes. [Matched diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/48758035254)
+For the eight PHP source jobs, depth two applies only to pinned ordinary
+integration. Prove exact A, sole parent P and ancestry; fetch full history
+and repeat proof if shallow objects are insufficient. Other callers use full
+history. The historical matched diagnostic held A/P/W fixed, verified all 114
+selected shard-1-of-4 children, arguments and expected skips, and retained
+checkout times for two representative lanes. [Matched diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/48758035254).
 
 ## Develop integration concurrency
 

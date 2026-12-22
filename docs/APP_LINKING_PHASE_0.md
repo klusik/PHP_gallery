@@ -17,21 +17,15 @@ Exact committed SHA and run results are retained in issue #345.
 | M5 media/presentation | Disposable HTTPS protocol and native Tk passed; source gates enabled | Windows audio output and installed click-through |
 | M6 final qualification | Exact-source diagnostics and installer smoke configured | Protected FULL and installed Windows acceptance |
 
-M0 at `da951ba8` passed BASIC (`42093436058`) and WinApp Ubuntu
-(`42093436030`: 718 pass, 12 skip) and Windows (728 pass, 2 skip).
-It classifies nine original failing/error test identities as outdated fixtures:
-binding without persisted job history, recreating dispatched state, omitted
-watcher merge baseline, the retired launcher cleanup export, and expectations
-that age/entry rejection permits ZIP staging deletion. Those tests now model
-the actual persistence owner and retain target-mismatch, corrupt-history and
-source-retention assertions. The tenth identity revealed a production defect:
-the monotone job guard rejected a current successful linked reply because its
-write-ahead row was marked uncertain. Completion now requires the same positive
-attempt, unchanged source/hash, no prior response and a validated live reply.
-Empty/hash/inventory-only or malformed replies and a different attempt cannot
-clear that evidence. This does not add retry, cleanup or exactly-once claims.
-All 17 reported declaration documentation findings are addressed. Readiness
-gates outside M4 remain false pending their separate acceptance criteria.
+The [original stabilization checkpoint](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/APP_LINKING_PHASE_0.md#completion-milestones-2026-11-05)
+records the nine corrected fixtures, tenth production defect and 17 resolved
+declaration findings. The monotone job guard accepts only a validated live
+reply for the same positive attempt, unchanged source/hash and no prior
+response. Empty, hash/inventory-only, malformed or different-attempt replies
+cannot clear uncertain dispatch. Preserve target mismatch, corrupt-history
+and original-retention assertions. This checkpoint claimed no new retry,
+cleanup or exactly-once behavior. Other readiness gates required their own
+acceptance.
 
 ### Current M2 unknown-upload review
 
@@ -42,17 +36,11 @@ No. Review preserves the uncertainty marker, original file and ZIP, and the
 same source path or bytes remain blocked after restart. Other eligible sources
 can continue. Review never resends or deletes the unknown source.
 
-A disposable HTTPS protocol fixture exercised two manual Import items and one
-Watcher item through the actual PHP/MySQL 8.0.44 upload pipeline. One upload
-was stored by the server before its reply was lost. Matching inventory did not
-confirm that uncertain request, trigger a resend or remove its source; the
-originals remained retained. After review, a new Import excluded a copy of the
-unknown bytes and uploaded a different original to the same gallery. Review
-does not reassign pending imports to another target. BASIC `42103334038` and
-WinApp `42103333699` passed at `4fcdd4b5`. Windows passed all native mode,
-Credential Manager, mutex and junction cases (740 pass, 2 skip); Ubuntu had
-727 pass, 15 skip. This qualifies the local-profile admission boundary for
-ordinary selection. Created-target activation remains separate.
+The [exact M2 evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/APP_LINKING_PHASE_0.md#current-m2-unknown-upload-review)
+records disposable HTTPS PHP/MySQL 8.0.44, Import and Watcher observations,
+BASIC `42103334038` and WinApp `42103333699` at `4fcdd4b5`. It qualifies
+ordinary local-profile selection only. It does not claim installed
+click-through or created-target activation.
 
 Current Watcher recovery keeps the original target binding when its grant
 expires or the app restarts. Explicit local closure preserves queued sources
@@ -76,16 +64,13 @@ sequence. It uses synthetic `pgu_` keys and disposable loopback HTTP servers.
 
 ### Current M3 creation handoff
 
-On the disposable HTTPS server, the WinApp journal created an unpublished child.
-Withholding the completed reply left the original intent on disk. A fresh
-process recovered the exact receipt using status; the same-key request did
-not create a second row. The verified child accepted an image. A separate
-no-dispatch attempt required explicit resume with the same key.
-
-Windows native receipt/target publication passed at `9eaa718a` in WinApp
-`42104404568` (741 pass, 2 skip; Ubuntu 727 pass, 16 skip). BASIC `42104404501`
-also passed. The shortcut requires both target readiness and the current receipt
-lease; the saved key and receipt are independent of target publication.
+The [M3 creation evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/APP_LINKING_PHASE_0.md#current-m3-creation-handoff)
+records disposable HTTPS recovery and Windows native receipt/target
+publication at `9eaa718a`. A lost creation reply preserves the original
+intent and requires exact status receipt; an unstarted request resumes only
+explicitly with the same key. The shortcut requires both target readiness
+and the current receipt lease. Saved key and receipt remain independent of
+target publication. Installed click-through remains separate.
 
 ### Current M4 visibility recovery
 

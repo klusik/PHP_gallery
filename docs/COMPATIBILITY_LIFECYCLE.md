@@ -1923,93 +1923,12 @@ rechecked at the new cut, with no ramp allowance. A gradual brightness ramp,
 an excessive width difference or a nonblack intermediate line cannot authorize
 this refinement. Independently proven asymmetric edges remain supported.
 
-Regression sources cover synthetic noise, dark/black/transparent frames,
-asymmetric/four-sided mattes and subtitle contamination, with a browser JPEG
-fixture for fitting/override/zoom/fullscreen/cache and pixel refusal. The
-reported
-concert screenshot originally failed because the lower content edge had about
-20% bright pixels, a downsampled mixed boundary line, and dim side gradients.
-The corrected detector was inspected on that exact authorized image in normal,
-2560x1080 fullscreen and a 390x844 viewport: both horizontal bands fit, full
-image width and natural side gradients remain, and analysis was about 1.8 ms on
-the authoring machine. Synthetic
-desktop preview observed about 1.9--3.7 ms for the initial sample on the
-authoring
-machine; this is not a low-end-device or whole-slideshow guarantee. Real mobile
-performance, broader film/game corpora and assistive
-technology acceptance remain manual coverage. Cache retains at most 64
-rectangles, no pixels, and is discarded at setup teardown or page reload.
+### Detector evidence and verification
 
-The reported Mass Effect screenshots 0078/0079 exposed matching black pillars
-beside dim content: neither edge of 0078 passed the bright test, while only
-the right edge of 0079 did. The paired rule now recognizes both boundaries
-without requiring an independently bright side. The Node/JPEG corpus covers
-both dim edges, a bright/dim pair, both axes, unequal dim bands and unchanged
-uniform dark frames; the actual public image samples remain local diagnostic
-inputs rather than shipped photographs. Broader game-scene false positives
-and real-phone performance remain unknown; original-frame support is permanent.
-Local production-viewer diagnosis fitted both reported samples to 16:9 with
-both pillars removed at desktop and 390x844 sizes. Initial canvas analysis was
-about 8--21 ms on the authoring machine, including raster sampling; this is not
-a low-end-device guarantee. Simbrieftest navigation and fullscreen slideshow
-were inspected with its soundtrack explicitly disabled. The compressed fixture
-passed at both sizes, including crop/override/cache/zoom and both-layer fades.
-
-The additional Mass Effect samples 0003/0004 expose two distinct transition
-limits: the first has too few level-24 pixels on one content edge for all four
-lines; the second meets a nearly flat dim wall whose range is below 12.
-The paired mean-step rule addresses those edges using independently qualified
-content beside the opposite matte. Synthetic vectors cover both axes and
-orientations, retained gradual boundaries and unqualified flat pairs; compressed
-browser patterns cover sparse illumination and a flat wall. Actual screenshots
-remain local diagnostic inputs. Broader dark-scene false positives and
-real-phone
-performance remain unknown; the original-frame override remains permanent.
-Local Chromium inspection of their authorized 1600-pixel previews with the
-worktree viewer fitted both to the exact horizontal interval [0.125, 0.875]
-with full height at 1440x900 and 390x844. Rendered image identities and
-screenshots confirmed both scenes and subtitles remain visible. The inspection
-replayed captured production HTML because the local server had begun returning
-503; it does not establish live-installation or hosted FULL qualification.
-
-Samples 0051--0053 expose the remaining near-black cases: a starfield whose
-dark edge has too little mean rise for the ordinary rule, a scene whose left
-content is partly absorbed by the ordinary scan, and a mostly flat near-black
-edge opposite a sparsely lit textured edge. The stricter symmetric-pair path
-requires measured black bands, immediate steps on both sides and persistent
-texture on at least one. Synthetic regressions cover both axes/orientations,
-compression-like noise, absent/unequal bands, uniform fades, isolated points
-and gradual boundaries; browser JPEG patterns cover the starfield and dark
-interior. Real screenshots remain local diagnostic inputs. Broader dark-scene
-false positives and real-phone performance remain unknown.
-Live Chromium inspection fitted all three reported previews and originals to
-[0.125, 0.875] horizontally with full height. At 1440x900 and 390x844, all three
-retained their scene and subtitles through original-frame override, full-source
-zoom and fullscreen. The prior 0003/0004 cases still fitted both pillars.
-Initial
-analysis was about 9--13 ms on the authoring machine; this does not establish
-low-end-device performance or hosted FULL qualification. A captured production
-Canvas sample also exposed a level-9 compression speck on the outer boundary;
-the stricter mean preserves the real cut while retaining the channel/noise caps.
-
-The public and local 0059 pages supplied byte-identical originals and detector
-modules but different 1600-pixel WebP previews. At the public sampled exterior
-column, mean 5.49 exceeded the stricter mean limit 4; the local mean was 1.87.
-The public stricter scan stopped one line early, so its immediate six-level
-step failed and only the independently bright right edge fitted. The shared-cut
-retry uses the ordinary scan's already verified black line and rechecks the
-true content transition. Both observed previews remain local diagnostic inputs;
-synthetic vectors cover their means on both axes/orientations, one/two blended
-lines, excessive depth, nonblack contamination and gradual transitions. The
-browser corpus additionally uses two lossy WebP variants of a synthetic scene.
-Broader encoder/device coverage remains unknown; original-frame support and
-the existing sample/cache/trim budgets remain permanent.
-Local Chromium inspection with the candidate model returned [0.125, 0.875]
-and full height for both actual previews and their identical original, at
-1440x900 and 390x844. Original-frame override, full-source zoom and fullscreen
-retained the measured scene. The public page used a temporary browser-only
-model substitution; production files were unchanged. Real-device and broader
-encoder acceptance remain manual coverage, not proof from these observations.
+- Keep the 64-rectangle cache free of pixels. Clear it on setup teardown or reload.
+- Retain model cases across both axes/orientations: dark/black/transparent and uniform frames, asymmetric and four-sided mattes, subtitles, bright/dim and flat pairs, sparse illumination, compression noise, absent/unequal bands, isolated points and gradual transitions. Keep the 0059 public/local WebP boundary pair, one/two blended lines, excessive depth and nonblack contamination.
+- Retain compressed browser fixtures for JPEG and the two synthetic lossy WebP encodings. Exercise fitting/override/zoom/fullscreen/cache and refused pixel reads, including both-layer fades, starfield and flat dark interior.
+- [Exact concert and Mass Effect 0078/0079, 0003/0004, 0051–0053 and 0059 observations](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/COMPATIBILITY_LIFECYCLE.md#L1925-L2013) retain preview/original distinctions, crop geometry, timing, media provenance and the captured-HTML/model-substitution limitations. Actual samples remain local diagnostics. No live-installation, hosted FULL, broad dark-scene/encoder, real-phone/low-end, or assistive-technology acceptance follows. Original-frame support remains permanent.
 
 Manual and slideshow transitions retain outgoing crop geometry during loading.
 Target geometry is prepared without a visible full-frame intermediate. The
@@ -4016,6 +3935,23 @@ existing product metric actually observes adoption.
 
 ## Policy
 
+Compatibility is a supported behavior when users, installed data, older
+clients, host configurations, or documented no-JavaScript flows rely on it.
+Keep such behavior until its owner demonstrates the retirement condition below.
+An unsupported platform policy may be a retirement candidate without implying
+that a corresponding production branch exists.
+
+When adding or materially changing a fallback or compatibility branch, record
+in the pull request: its reason, the concrete old behavior/version/environment
+it protects, its component owner, and the earliest safe retirement condition.
+For high-cost or cross-cutting behavior, add or update a record here. State
+“unknown” for unmeasured usage or uncertain introduction dates; do not infer
+adoption from a code path, log event, or earliest Git path alone. Removal must
+include migration and release-note implications where applicable, and a
+regression/acceptance proof for the retired scenario. This is review metadata,
+not a source parser or a commitment to remove anything on a calendar date.
+
+
 ### CI recovery — retained integration artifact protocol
 
 - **Reason / protected behavior:** Existing immutable release origins may select
@@ -4070,22 +4006,6 @@ existing product metric actually observes adoption.
 - **Usage / introduction:** Local recovery usage is unknown; this policy
   transition
   was authored for #100/#124 on 2026-10-08, without inferring older adoption.
-
-Compatibility is a supported behavior when users, installed data, older
-clients, host configurations, or documented no-JavaScript flows rely on it.
-Keep such behavior until its owner demonstrates the retirement condition below.
-An unsupported platform policy may be a retirement candidate without implying
-that a corresponding production branch exists.
-
-When adding or materially changing a fallback or compatibility branch, record
-in the pull request: its reason, the concrete old behavior/version/environment
-it protects, its component owner, and the earliest safe retirement condition.
-For high-cost or cross-cutting behavior, add or update a record here. State
-“unknown” for unmeasured usage or uncertain introduction dates; do not infer
-adoption from a code path, log event, or earliest Git path alone. Removal must
-include migration and release-note implications where applicable, and a
-regression/acceptance proof for the retired scenario. This is review metadata,
-not a source parser or a commitment to remove anything on a calendar date.
 
 ### UI-3 — Clipboard exposure and writable FileList availability
 
@@ -4312,23 +4232,13 @@ and absence of secrets; actual hosting PHP-log delivery remains unverified.
 
 ### DB-4 — Unsupported database-floor and former query-workaround rationale
 
-- **Reason / protected scenario:** Historical support notes explain old server
-  floors and a former Smart Gallery window-function-avoidance rationale. The
-  current support policy lists MySQL 8.4 and MariaDB 10.11/11.4 as required
-  maintained workflow representatives; no runtime branch based on server
-  version was found.
-- **Era / owner:** Policy review is current in `docs/DATABASE_SUPPORT.md`;
-  query/index rationale predates this review. Owner: database support policy
-  and Smart Gallery query/index owners.
-- **Evidence / tests:** `docs/DATABASE_SUPPORT.md`,
-  `tests/database_engine_contract_test.php`, direct database workflow.
-- **Usage:** Unsupported-version installations are unknown; CI measures only
-  the required representative engine tuples.
-- **Retirement status:** Explicit policy/documentation candidate, not a proven
-  removable runtime branch. Revisit the unsupported floor and former query
-  rationale only after correctness, performance, and safety review of the
-  query and digest index. Keep current query and index behavior until that
-  review supports a change.
+Use the [database support and retirement contract](DATABASE_SUPPORT.md#compatibility-retirement-handoff) and
+`tests/database_engine_contract_test.php` for current MySQL 8.4 and MariaDB
+10.11/11.4 workflow representatives. Unsupported-version deployment is unknown.
+The [former window-function rationale and floor evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/COMPATIBILITY_LIFECYCLE.md#db-4--unsupported-database-floor-and-former-query-workaround-rationale)
+describe policy, with no confirmed version-specific runtime branch. Keep Smart
+Gallery query and digest index behavior until correctness, performance and
+safety review proves a change.
 
 ## Transport compatibility
 
@@ -5496,42 +5406,10 @@ contract.
   production trigger remains unverified until deployment is checked.
 # Historical integration digest bootstrap evidence (superseded for new installs)
 
-The earlier owner-only integration bootstrap preserved release-path evidence
-while the exact
-installed main `7dcfadf153b1c941fd81edee43272f8accb475a1` rejects bare
-upload-action
-digests (observed run 38218271690). Its owner is the release lifecycle, not the
-normal integration selector. It accepts a narrowly scoped repair feature and
-uses actual develop -> immutable origin -> exact source overlay ancestry. For
-unpublished `0.127.3` it retains the exact original `d4f9abd7` origin and
-metadata
-bytes, with independently checked unchanged main/predecessor pins; it never
-reinitializes that version after a branch deletion.
-Existing schema-2 release qualification consumers retain their native job names,
-require fresh complete FULL/release owners and ignore only the additive recovery
-provenance field. No schema-3 inherited integration coverage is claimed.
-
-Regression evidence: `develop_integration_test.mjs` verifies real Git ancestry,
-tree preservation, absence of ref/index/worktree writes, changed marker and
-wrong
-authority/scope refusal; `hosted_release_policy_test.mjs` verifies old
-FULL-owner
-requirements including rejection of skipped Chromium. Live usage is **unknown**;
-feature fixtures and maintenance FULL do not prove production recovery
-acceptance.
-After a new main installation the exact-authority guard makes this path
-unusable.
-Retire executable preparation only after no pending recovery origin uses it;
-retain or migrate immutable marker/qualification readers before removing
-parsing.
-
-For the current CI-authority evaluator update, this release-before-develop
-bootstrap is superseded by the staged develop-first path in
-`docs/CI_COVERAGE_REUSE_CONTRACT.md`. Preserve the existing erroneous release 8
-origin and its complete evidence byte-for-byte; do not delete or rewrite it.
-Create any superseding release only after the optimized authority is on develop.
-The new route has its own pending live acceptance and does not inherit this
-bootstrap's recovery provenance, alter ordinary main guards, or enable bypass.
+- Preserve [the original bootstrap record and test evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/COMPATIBILITY_LIFECYCLE.md#L5497-L5535). Live usage is **unknown**. Fixtures and maintenance FULL do not establish production recovery acceptance.
+- The release lifecycle owns this owner-only repair for installed main `7dcfadf153b1c941fd81edee43272f8accb475a1`. Require actual develop → immutable origin → exact source overlay ancestry, narrow repair scope, and independently verified unchanged main/predecessor pins. Preserve the unpublished `0.127.3` origin `d4f9abd7` and metadata bytes across branch deletion. Never regenerate that origin.
+- Preserve native schema-2 job names and require fresh complete FULL/release owners. Readers ignore only additive recovery provenance. No inherited schema-3 coverage applies. The exact-authority guard disables the repair after new main installation. Remove executable preparation only after pending origins drain, and retain or migrate immutable marker/qualification readers before removing parsing.
+- Follow the [CI authority update contract](#staged-ci-authority-update-compatibility) for current develop-first staging. Keep erroneous release 8 and complete evidence byte-for-byte. Supersede it only after optimized authority reaches develop and obtain independent live acceptance. Preserve ordinary main guards and the separate recovery boundary. The develop-first path inherits neither the bootstrap provenance nor any bypass.
 
 ### Staged CI authority update compatibility
 

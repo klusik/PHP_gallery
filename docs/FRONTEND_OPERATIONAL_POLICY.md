@@ -224,23 +224,8 @@ JavaScript-disabled acceptance claim is made here.
 
 ## Changed paths in this frontend pass
 
-These are this worker's P12 changes, not the complete concurrent worktree diff:
-
-- `public/assets/gallery-modules/admin-interaction-policy.js` (new)
-- `public/assets/gallery-modules/admin-gallery-title-completion.js`
-- `public/assets/gallery-modules/admin-settings-search.js`
-- `public/assets/gallery-modules/admin-navdata-panel.js`
-- `public/assets/gallery-modules/admin-navdata-update.js`
-- `public/assets/gallery-modules/admin-operations.js` (navigation import only)
-- `public/assets/gallery.js` (owned import revisions only)
-- `tests/frontend_operational_policy_test.mjs` (new)
-- `tests/gallery_picker_parent_integration_browser_test.mjs` (policy asset route
-  only)
-- `docs/FRONTEND_OPERATIONAL_POLICY.md` (new)
-- `docs/GALLERY_PICKER.md` (registration status and policy-evidence distinction)
-
-The earlier picker PHP/browser refactor is described in GALLERY_PICKER.md; its
-files are not misattributed as new P12 edits.
+[Original P12 worker change list](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L226-L244). It excludes concurrent work and the
+earlier picker refactor, which has its own [picker record](GALLERY_PICKER.md).
 
 ## Follow-up bounded batch: gallery migration
 
@@ -290,100 +275,22 @@ after this additional asset and other agents' concurrent changes.
 
 ### Follow-up verification and changed paths
 
-Only these newly developed fixtures were executed for this follow-up:
-
-- `php tests/gallery_title_completion_policy_test.php` — PASS on disposable
-  SQLite: exact Core budgets, no duplicate service owner, browser cap parity,
-  bounded real model queries and sibling-first truncation.
-- `node tests/gallery_migration_policy_test.mjs` — PASS with disposable request
-  and timer seams: exact six values, range/fallback/parse behavior, deadline
-  cleanup, four-probe spacing, six total attempts, confirmed-receipt
-  suppression,
-  unknown-receipt refusal, cancellation, cache imports and fixture route
-  presence.
-
-The PHP test is automatically discoverable by the central PHP runner.
-Parent registration for the new Node test is
-`'gallery_migration_policy_test.mjs' => []`, not a Chromium entry.
-The already registered fourteen-value frontend fixture was not rerun here.
-The existing service regression test gained explicit Core imports and immutable
-value assertions, but was not independently executed. No central audit,
-Chromium run, benchmark run, real API transfer or live database/configuration
-access was performed by this follow-up.
-
-Exact follow-up paths, separate from the previous batch:
-
-- `app/policy_constants.php` — four documented Core definitions
-- `app/services/gallery_picker.php` — explicit imports and removal of local
-  definitions
-- `public/assets/gallery-modules/gallery-migration-policy.js` — new focused
-  browser owner
-- `public/assets/gallery-modules/admin-gallery-migration.js` — constant
-  consumers only
-- `public/assets/gallery.js` — migration cache import only
-- `scripts/benchmark_title_completion_browser.mjs` — allowlisted policy source
-  and provenance hash
-- `tests/admin_gallery_title_completion_browser_test.mjs` — policy asset route
-- `tests/gallery_title_completion_service_test.php` — Core ownership assertions
-- `tests/gallery_title_completion_policy_test.php` — new disposable PHP fixture
-- `tests/gallery_migration_policy_test.mjs` — new Node policy fixture
-- `docs/FRONTEND_OPERATIONAL_POLICY.md` — current status, inventory and
-  limitations
+[Original test and change ledger](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L292-L332). The SQLite title policy fixture
+checked the exact Core budgets, browser parity, bounded queries and sibling-first
+truncation. The plain Node migration fixture checked exact inputs, range and
+fallback parsing, deadlines, probe spacing, six attempts, confirmed versus
+unknown receipts, cancellation, import edges and policy asset-route presence.
+Preserve those existing test
+owners. The follow-up did not rerun the fourteen-value fixture, service regression,
+central audit, Chromium, real transfers or live DB/configuration.
 
 ## Changed-declaration gate and Quick5 follow-up
 
-Read-only `check_source_documentation.php --changed --json` inspection of 33
-selected picker/policy/integration paths reports 184 added declarations,
-40 changed declarations, zero doc regressions and no blocked coverage.
-After this worker repaired 123 findings, the sole remaining finding was in the
-browser agent's changed `view_render_admin_image_reorder_script()` declaration
-at `app/views/admin_gallery_edit_components.php`: its existing docblock needed
-`@return void` describing emitted inline reorder initialization. The parent then
-explicitly assigned that documentation fix to this worker. It is now fixed; the
-one-file changed-declaration gate passed with zero findings. The earlier
-combined
-33-path report was not rerun and is not a claimed central PASS.
-
-Repairs describe callback parameters, return values, request/event lifetimes,
-exact picker response fields, disposable fixture event/options shapes and the
-controller's consumed gallery identity. Existing useful comments and author
-headers were preserved. These repairs alter documentation/whitespace only.
-No baseline or scanner exception was added.
-
-The two reported Quick5 import failures were stale test expectations, not broken
-production edges. Both expected the earlier operations-facade revision while
-the entrypoint correctly references
-`20260920-panel-lifecycle-interaction-policy-v2`. Only the two assertions were
-updated; the browser agent's side-panel import revision was preserved.
-Both reported regressions were then run individually and passed:
-
-- `php tests/smart_gallery_high_priority_hardening_test.php`
-- `php tests/stage4_mutation_hardening_contract_test.php`
-
-No other normal regression, browser run or central audit was executed in this
-documentation/Quick5 follow-up. Parent central orchestration remains
-authoritative.
-
-Exact documentation/Quick5 paths changed by this worker:
-
-- `app/controllers/admin_galleries_edit_views.php` — owned bulk toolbar input
-  shape
-- `app/controllers/admin_gallery_picker_search.php` — parsed query input shape
-- `public/assets/gallery-modules/admin-gallery-title-completion.js`
-- `public/assets/gallery-modules/admin-navdata-update.js`
-- `public/assets/gallery-modules/admin-settings-search.js`
-- `public/assets/gallery-modules/searchable-gallery-picker.js`
-- `scripts/benchmark_title_completion_browser.mjs`
-- `tests/gallery_picker_search_test.php`
-- `tests/frontend_operational_policy_test.mjs`
-- `tests/gallery_migration_policy_test.mjs`
-- `tests/gallery_picker_browser_test.mjs`
-- `tests/fixtures/gallery_picker_parent_integration.js`
-- `tests/gallery_picker_parent_integration_browser_test.mjs`
-- `tests/smart_gallery_high_priority_hardening_test.php` — one revision
-  assertion
-- `tests/stage4_mutation_hardening_contract_test.php` — one revision assertion
-- `docs/FRONTEND_OPERATIONAL_POLICY.md` — evidence and ownership handoff
+[Quick5 diagnostics, repaired declarations, exact revision and changed paths](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L334-L387).
+The 33-path scan found one remaining inline-reorder declaration; its separate
+recheck passed after repair. Two stale import expectations passed their focused
+regressions after alignment. Neither evidence substitutes for a central PASS.
+Keep the [revisioned import and runtime requirements](../public/assets/AGENTS.md#imports-request-lifecycle-and-presentation).
 
 ## Follow-up bounded tranche: report requests
 
@@ -442,48 +349,11 @@ behavior was redesigned.
 
 ### Report cache edges and verification
 
-- `gallery.js` imports
-  `admin-gallery-report.js?v=20260920-admin-gallery-report-policy-v3`.
-- The report imports
-  `admin-interaction-policy.js?v=20260920-admin-interaction-policy-report-v2`.
-- The older four policy consumers keep their existing v1 imports: their fourteen
-  exports and behavior are unchanged, and the dependency-free asset's additive
-  exports do not require touching those other handlers.
-
-New `tests/gallery_report_policy_test.mjs` was developed and executed with
-`node tests/gallery_report_policy_test.mjs`: PASS. It exercises the actual
-report
-functions in isolated Node VM/request/timer seams, with synthetic Responses and
-in-memory FormData only. It covers exact seven values and documentation, frozen
-status membership, window edge cases, all six retryable statuses, seven
-immediate
-HTTP refusals, four-attempt exhaustion, ordered 750/1500/3000 ms waits,
-transport
-failure/success mixtures, final error identity, both actions' omitted batch
-field,
-preserved request fields and completed HTML/invalid-JSON response handling.
-
-Parent registry requirement: `'gallery_report_policy_test.mjs' => []` in the
-plain Node suite, not `browser => true`. The already registered
-`frontend_operational_policy_test.mjs` now expects exactly 21 documented
-exports,
-including the frozen report-status array. It was updated but not independently
-rerun; its title/Settings/navigation runtime seams remain unchanged.
-
-Read-only scoped changed-documentation gate: PASS, zero findings or blocked
-coverage across the five changed JS/test paths. Read-only strict policy
-inspection
-of the report consumer plus shared owner: 21 definitions, zero findings. These
-are bounded source results, not a whole-JavaScript or central-audit PASS.
-No existing PHP regression, Chromium fixture, authenticated report generation,
-live database/configuration access, benchmark or central audit was run for this
-tranche. Parent central orchestration remains the integration authority.
-
-Exact tranche paths:
-
-- `public/assets/gallery-modules/admin-gallery-report.js`
-- `public/assets/gallery-modules/admin-interaction-policy.js`
-- `public/assets/gallery.js` — report import only
-- `tests/gallery_report_policy_test.mjs` — new Node seam
-- `tests/frontend_operational_policy_test.mjs` — expanded owner inventory only
-- `docs/FRONTEND_OPERATIONAL_POLICY.md`
+Use the [revisioned import contract](../public/assets/AGENTS.md#imports-request-lifecycle-and-presentation).
+The plain Node report-policy owner covers seven report values, frozen statuses,
+request windows, six retryable statuses, seven immediate refusals, four attempts,
+750/1500/3000 ms waits, transport outcomes, final error identity, omitted batch
+fields, preserved CSRF/action/window fields and completed HTML/invalid-JSON replies. The shared policy fixture
+expects all 21 documented exports. [Original revision, paths, scope and exact
+results](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L444-L489) are historical Node/source evidence, without central,
+authenticated report, real database or browser qualification.

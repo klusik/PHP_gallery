@@ -281,39 +281,18 @@ uses `details`, a progress label that announces status, and a tab button can
 produce review markers for another family. Several source markers may belong
 to the same rendered element. A single producer may create many instances.
 
-| Finding | Disposition on the 1.14.8 baseline | Remaining scope on that baseline |
-| --- | --- | --- |
-| F01 | The Admin document palette and workspace surface and button roles shipped in 5A and #549. | Legacy aliases resolve against the active document palette. |
-| F02 | `admin_ui.php` retains historical design-spec helper symbols. Their only call relationship is the unused spec renderer calling its data helper. | The design contract and Component Library own current design guidance. |
-| F03 | 5A and #522 consolidated Admin shell and public asset rules, and #549 isolated the standalone Admin cascade. | Review residual feature declarations and preserve public Theme, Custom CSS and cached hooks. |
-| F04 | Settings, Theme, mounted Gallery and operational help use the shared question mark and production placement. | Review the remaining inline formatting help and public sort help. |
-| F05 | Settings, Features, Account and Gallery preferences use shared native switches. | Review the remaining map follow preference. Row and item selection retain native selection semantics. |
-| F06 | Mounted Presentation and sharing use the 26 × 14 px switch track and label target. | Check for new local track rules when migrating a preference. |
-| F07 | The narrow Settings fixture covers the shared help target and native actions. | Preserve touch geometry and reachable focus. |
-| F08 | `admin_chrome.php` and `admin-navigation.js` supply the responsive disclosure, local rail preference and focus. | 5A qualified the normal and storage-denied paths. |
-| F09 | Admin navigation and panel link treatments shipped in 5A and 5B. | Authored public content and public breadcrumb presets keep their link styling. |
-| F10 | `tag-suggestions.js` uses the chip owner for Create Gallery, Identity and inline Admin. | Preserve the separate public tag and tag-entry contracts. |
-| F11 | The shared date field and calendar retain locale, keyboard interaction and native submission. | Physical device Safari calendar coverage is separate. |
-| F12 | Overview uses the shared workspace and #575 adds the closed Configuration Audit summary with lazy details. | Preserve the audit toolbar and table geometry. Review ordinary actions in secondary dashboard tools. |
-| F13 | Features uses shared fields and switches, contextual help and the wide three-column workspace. | #549 qualified the narrow and wide layouts. |
-| F14 | Settings uses canonical fields, surfaces, discovery and the save receipt. | #549 qualified standalone isolation and native focus. |
-| F15 | Theme workspaces use the shared chrome and #549 isolates the authored public preview. | Language still has local disclosure summaries and table rules. Retain direct preview editing, authored style and the specialist full-workspace editor. |
-| F16 | 5B migrated the Identity, Display, Access, Media and Presentation surfaces in standalone and mounted Gallery editor contexts. | Review remaining generic controls in mounted sections and keep gallery-host Theme precedence. |
-| F17 | 5B migrated the common media tools, Organizer, migration and renamer layouts. | Review remaining generic search, row controls and disclosures. Preserve media layout and maintained workflows. |
-| F18 | The Admin Move wizard uses native selection and the 5B dialog and field presentation. | Public Picture Manager Copy has its own producer and still needs review. |
-| F19 | Gallery-tree access and visibility use shared actions and disclosure. | Keep hierarchy rails, selection, the legacy drag handle and drag geometry with the gallery tree. |
-| F20 | Smart rules use canonical fields, surfaces and buttons in PHP and JavaScript. | Preserve returned focus, nesting and native submission in standalone and mounted workspaces. |
-| F21 | API and SimBrief review chrome shipped in 5B, including the native consent dialog. | The PDF document canvas and playback controls keep their media-specific layout. |
-| F22 | Account, authentication, Support and Mobile WebDAV use shared form presentation. #549 qualified independent Admin appearance and sign-in recovery. | Viewer collections and share tools retain separate public UI consumers. |
-| F23 | Updates and Patch Notes use shared workspace, task progress and scoped presentation. | Job state and generated update evidence stay with the existing owners. |
-| F24 | Logs and Telemetry use shared tabs, tables and the copy dialog. | Archive Policy editor, diagnostics, evidence and segment picker, and the Logs pager remain. |
-| F25 | Maintenance Center, Trash, storage/database and the interactive diagnostics use the migrated chrome. Cron uses the shared 3 px progress track. | Preserve the separate chart, report, print/export and cache/update scope. Review residual generic controls. |
-| F26 | The Admin Tags catalog, use lists and help use the shared owners. | Public tags retain their Theme and Live Visual CSS Editor contract under #184. |
-| F27 | Installed Setup and packaged `install.php` use shared form presentation. | `setup-gallery.php` owns the pre-asset bootstrap surface. |
-| F28 | Admin widget controls use canonical fields, actions and surfaces. The Save/Preview group is a plain form action group at baseline. | Review public widget dismiss targets. Authored widget content and placement guides are specialist. |
-| F29 | Public map outer chrome uses Theme roles. | Review application-owned zoom, Reset, follow and coarse-pointer geometry in the loaded map. Keep tile/projection and provider attribution specialist. |
-| F30 | Download dialog and date sort are migrated. Preview uses the public header action. | Review Viewer collections, public tools and media overlay producers. Keep media lifecycle and authored appearance in their existing scopes. |
-| F31 | Duplicate review uses the shared toolbar and progress while preserving the ledger. | The images and confidence evidence belong to the comparison workspace. |
+The [original F01–F31 census](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/UI_COMPONENT_CATALOG.md#L284-L317)
+records the migration and remaining scope at 1.14.8. The sections below report
+subsequent evidence. Carry forward each open surface until its owner verifies
+it; the source census alone does not close browser or device acceptance.
+
+| Findings | Follow-up and boundaries |
+| --- | --- |
+| F01–F09 | Preserve active document palette, Public Theme and Custom CSS, cached hooks, native selection, author-scoped public link styles and coarse-pointer focus/geometry. Review residual CSS, inline formatting and sort help, map follow and any local switch-track rules. Keep the nav rail and storage-denied paths. |
+| F10–F15 | Maintain independent public tags and tag entry, localized native dates, keyboard behavior and separate physical Safari proof. Retain Configuration Audit toolbar/table geometry; review secondary Dashboard tools and Language disclosure/table presentation. Preserve authored and direct Theme previews and the specialist full-workspace editor. |
+| F16–F21 | Review generic controls/search/rows/disclosures in mounted Gallery, organizer, migration and renamer. Retain gallery-host Theme, scope/authorization and native form/focus. Review Picture Manager Copy separately from Admin Move. Keep tree rails, selection and cached drag geometry. Keep PDF canvas/playback specialist. |
+| F22–F27 | Viewer collections and share tools remain distinct public consumers. Preserve update/job evidence and Logs archive editors, diagnostics, picker and pager. Review residual generic controls while retaining chart, report, print/export, cache/update and public tag scopes. Pre-asset Setup owns its embedded bootstrap. |
+| F28–F31 | Review widget dismiss targets and app map zoom/Reset/follow/touch after loading. Retain authored widget specimens, map projection and attribution, media lifecycles and authored presentation. Review public tools and media overlays. Duplicate review retains protected ledger, images and confidence evidence. |
 
 ### Shared Admin foundation
 

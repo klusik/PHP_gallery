@@ -6,6 +6,14 @@ validated chain. Use the [engine contract](#database-engine),
 [schema safety policy](docs/AGENT_SCHEMA_POLICY.md), and
 [persistence ownership](#mvc-persistence-ownership).
 
+| Task | Canonical contract |
+| --- | --- |
+| Store new data or migrate an existing installation | [Database support](docs/DATABASE_SUPPORT.md), [authoring](#migration-authoring-guidelines), [upgrade and replay](#migration-system) |
+| Route queries and transactional writes | [Persistence ownership](#mvc-persistence-ownership), [entity relationships](#entity-relationship-overview), [integrity rules](#data-integrity-rules) |
+| Admit protected writes or legacy schema | [Inspection and refusal](docs/AGENT_SCHEMA_POLICY.md), [security capabilities](#phase-9-securityauthentication-schema-capabilities) |
+| Work on specialized data | [Viewer security](docs/VIEWER_SECURITY_FOUNDATIONS.md#database-model), [music](docs/GALLERY_MUSIC.md), [Cooperative galleries](docs/COOPERATIVE_GALLERIES.md#ownership-and-entry-points), [retention and cache](docs/CACHE_MAINTENANCE.md) |
+| Recover interrupted writes and run maintenance | [Audit and cleanup](#administrator-database-audit-and-cleanup-policy), [operation keys](docs/ADMIN_OPERATION_KEYS.md), [test routing](TESTING.md#start-here) |
+
 ## Admin rename catalogue revision
 
 The Admin media renamer uses `app_settings.gallery_writer_catalogue_revision`
@@ -256,234 +264,112 @@ or additional server-side authorization scope.
 
 ## Gallery music storage
 
-Physical-gallery presentation defaults use nullable
-`galleries.presentation_json`,
-added by `202610170001_gallery_presentation_settings.php`. Its version-1 object
-contains launcher visibility, default-ON autoplay, presentation music and the
-slow/medium/fast interval
-and transition presets. Missing, malformed or unknown versions render the prior
-enabled/music/medium defaults. Public reads consume the fetched gallery row
-without
-new schema probes. Explicit writes require verified column readiness before any
-editor filesystem effects and advance the existing edit revision in the same
-gallery update. Older forms omit the marker and preserve stored settings.
-Gallery sidecars, folder import, Organizer-created children and Trash
-restoration
-retain the supported preferences. The migration uses ordinary ALTER TABLE only;
-duplicate-column recovery remains owned by the existing migration runner.
-The lazy `presentation_gallery_settings` health resolver shares the same schema
-authority and lightbox capability gate. Link-only fullscreen/exclusive choices
-are independent of gallery defaults.
+See [attachment and presentation ownership](ARCHITECTURE.md#gallery-music-ownership)
+and the [music contract](docs/GALLERY_MUSIC.md) for admission, playback, HTTP,
+migration and maintenance. These are storage boundaries; DDL remains in the
+tracked migrations.
 
-Migration `202610240001_presentation_links.php` adds `presentation_links` with
-an auto-increment surrogate `id`, globally UNIQUE eight-character lowercase
-hexadecimal `code`, UNIQUE full SHA-256 `fingerprint`, `gallery_kind`
-(`gallery`/`smart`), stable `gallery_id`, versioned canonical `settings_json`
-and UTC `created_at`. An index on `(gallery_kind, gallery_id)` supports ownership
-inspection. The fingerprint covers the gallery namespace/ID plus all canonical
-snapshot fields: autoplay, music, fullscreen, exclusive controls, interval,
-transition, language and Smart source filter. It is not a composite primary key
-over today's settings columns. New settings require an explicit document-version
-decoder/default policy while supported version-one documents remain immutable.
+| Migration | Storage and verification |
+| --- | --- |
+| `202610170001_gallery_presentation_settings.php` | Nullable `galleries.presentation_json` v1: launcher, autoplay (ON), music and slow/medium/fast interval/transition. Bad/missing/unknown uses previous enabled/music/medium. Reads reuse the row without new probes; verify schema before editor filesystem effects and advance edit revision atomically. Legacy forms preserve data without marker. Sidecars, folder imports, Organizer children and Trash retain supported values. Ordinary ALTER, existing duplicate-column replay. Lazy `presentation_gallery_settings` uses same schema/Lightbox gates. Link-only fullscreen/exclusive are independent. |
+| `202610240001_presentation_links.php` | Auto-increment surrogate ID, unique eight-character lowercase hex code and full SHA-256 fingerprint, `gallery_kind` (gallery/smart), stable `gallery_id`, versioned canonical `settings_json`, UTC `created_at`; index kind/ID. Fingerprint binds kind/ID and autoplay/music/fullscreen/exclusive/interval/transition/language/Smart source. Gallery names/paths are not encoded. Preserve stored v1 decoder; new fields require explicit version/default policy. |
+| `202610190001_gallery_attachment_storage.php` | Derived `gallery_attachment_storage` with `(gallery_id, kind)` primary key (PDF/music/OFP), including empty category, count, bytes and warning. FK cascade; restore/import leaves absent categories to bounded import. Original sidecars stay authoritative. |
+| `202610200004_gallery_attachment_usage.php` | Derived `gallery_attachment_usage_state` and `gallery_attachment_usage_items` store ready/dirty and visible recorded digests or live album links. FK cascade; generic cleanup disabled, physical optimization manual. Never infer physical storage totals from this projection. |
+| `202610200001_tag_media_types.php`, `202610200002_music_catalog.php` | Same tag IDs/slugs/visual relations. `tags.media_type` defaults image with music and reserved PDF; do not broaden globally unique slug semantics. Shared tag owner prefixes non-image slugs. |
+| `202610200003_music_repository.php` | `music_repository_assets`: immutable 32-hex ID, song ID, original filename/title, MIME, `byte_size`, SHA-256 and optional stable old origin. `music_track_instances.asset_id` references the shared original; `music_gallery_album_links` derives gallery/assignment/album usage. Site sidecar remains selection authority. |
 
-Sharing inserts on demand, reuses identical fingerprints and retries a bounded
-sequence of deterministic candidates on short-code collisions. Database unique
-constraints arbitrate concurrent inserts; existing rows are never updated to
-point at another presentation. Codes have no automatic expiry. The polymorphic
-gallery identity deliberately has no cross-table foreign key: retained rows do
-not grant access, deleted/unavailable galleries still fail ordinary authorization,
-and retained reservations prevent reassignment. They contain no passwords,
-access tokens or media paths. Normal gallery listing does not probe this table.
-Explicit sharing/resolution requires verified columns and both unique indexes
-through `presentation_links_schema_status()`; missing/unknown schema refuses
-that operation and is visible in lazy System Health.
-The application-root `presentation=<code>` route discovers only the stored
-gallery identity before normal authorization, then resolves its snapshot within
-that exact scope. Gallery names/paths are not encoded in the public link.
+Presentation-link insert-only identity uses both unique indexes to arbitrate
+concurrent inserts and bounded deterministic collision retries. Reuse matching
+fingerprint, never repoint codes; no automatic expiry. The polymorphic target
+has no cross-table FK, reserved codes survive deletion and never grant access.
+Store no passwords, tokens or paths. No probe from ordinary listing.
+`presentation_links_schema_status()` requires columns and both indexes for
+explicit sharing/resolution; missing/unknown fails and is visible in lazy
+System Health. Root lookup discovers only target identity before normal
+authorization and exact-scope snapshot load.
 
-Attachment accounting adds migration
-`202610190001_gallery_attachment_storage.php`. The derived
-`gallery_attachment_storage` table has one `(gallery_id, kind)` primary key per
-PDF, music or OFP category, including empty categories. It stores count, bytes
-and import warnings. The gallery foreign key cascades deletion; restoring or
-importing a gallery leaves its missing categories for the next bounded import.
-Original ownership and integrity metadata remain in the existing sidecar
-indexes.
-Committed attachment writers publish category totals from their validated
-metadata. `Update all` imports missing categories once, then reads SQL sums.
-Import uses insert-if-absent semantics so a concurrent writer's totals win.
-An unavailable accounting table fails the report instead of silently returning
-zero or repeatedly scanning all galleries; run the normal upgrade migrations.
+Attachment writers publish derived storage totals after committed originals.
+Update all imports once by insert-if-absent (concurrent writer wins) then sums
+SQL. Missing table fails report, not silent zero/rescan. `feature_flag.gallery_pdf_documents.enabled`
+and `feature_flag.gallery_music.enabled` use `app_settings`, default ON fresh
+or missing legacy; preserve explicit OFF without deletion.
 
-PDF/music capability switches add no separate preference table.
-The canonical keys `feature_flag.gallery_pdf_documents.enabled` and
-`feature_flag.gallery_music.enabled` use existing `app_settings` storage.
-Both missing-key upgrade fallbacks and fresh-install defaults are ON. An
-explicit
-OFF value is preserved, and no playlist/document metadata or original is
-deleted.
+Manual totals `admin_storage_statistics_cache_v3` and job cursor
+`admin_storage_statistics_job_v3` supersede historical derived keys. Run
+Update all after upgrades. Supported mutations bump advisory
+`gallery_attachment_storage_revision` to stale totals/jobs; optional failure
+cannot fail a committed upload. On failed writes invalidate the derived row if
+possible, log gallery/kind, explicitly reconcile if invalidation cannot persist.
+Invalidate affected rows after out-of-band edits before Update all; repeat
+refresh trusts SQL. [Accounting repair](docs/GALLERY_PDF.md#admin-storage-accounting)
+operates separately from originals.
 
-Manual storage snapshots use `admin_storage_statistics_cache_v3`; resumable
-photo/gallery cursors use `admin_storage_statistics_job_v3`. Older derived keys
-are retained but are not reused as complete attachment measurements; run Update
-all after upgrading. `gallery_attachment_storage_revision` is an opaque advisory
-nonce changed after supported web attachment mutations. It marks cached totals
-and active jobs stale without scanning files. Failure to update that optional
-marker does not turn a committed attachment operation into a failed upload;
-failed category writes remove the derived row when possible so Update all can
-reimport it. Failures are logged with the gallery ID and category. If a database
-outage also prevents invalidation, explicit reconciliation is required.
-Out-of-band filesystem edits require invalidating the affected accounting rows
-before Update all; repeat refreshes deliberately trust the database. See
-[attachment reconciliation](docs/GALLERY_PDF.md#admin-storage-accounting).
-Original storage remains under its existing owners.
+Badge state is ready-empty (known zero) or absent/dirty (unknown). Omit a
+media-kind badge if schema or any access-eligible descendant's snapshot is
+unready. Count each digest once per kind, retain current authorization,
+visibility, hidden-item and capability predicates. Reads never inspect/hash
+originals. Before source mutation mark affected projections dirty and publish
+replacement if possible. New galleries without PDF/music/OFP metadata may
+insert ready-empty states for both kinds without replacing concurrent state.
+Use shared persistent `.simbrief-ofp-upload.lock` and private
+`.gallery-music/.lock`; busy defers. The [bounded one-time worker and explicit reconciliation](ARCHITECTURE.md#gallery-music-ownership)
+retain the readiness criteria, cursor, 25-gallery and 25-MiB single-OFP bounds.
+When missing/invalid, save `ofp_pdf_sha256` by atomic manifest replacement
+within its lock, never modify original bytes. Failed galleries remain dirty
+and retryable. Analysis is passive. Projection-specific maintenance never
+changes other music tables' policy.
 
-Optional public PDF/music card badges use the derived
-`gallery_attachment_usage_state` and `gallery_attachment_usage_items` tables
-from migration `202610200004_gallery_attachment_usage.php`. A ready snapshot
-with no items is known zero; absent or dirty state is unknown and never means
-zero. Public rendering omits the affected media-kind badge when any
-access-eligible gallery in the subtree lacks a ready snapshot or that kind's
-schema is unavailable. The projection stores unique recorded digests
-or live music album references and excludes hidden items; current access,
-visibility and capability rules still govern the count. Digests are unique
-within each media kind; one identical PDF and music file may count once in each
-kind. Originals and their existing indexes remain authoritative, and public
-card reads do not inspect or
-hash original files. Supported source mutations mark affected projections dirty
-before changing the source and publish replacement snapshots when possible.
-Manual filesystem edits require reconciliation.
+Gallery selections are in denied `.gallery-music/index.json`, with ordered
+references/metadata, optimistic revision, slideshow music and per-track
+download (both default false; absent old download fields stay locked).
+`app/models/gallery_music.php` owns atomic writes; service validates/lifecycles.
+V1 local originals remain supported; V2 adds repository IDs, live assignments,
+source order and recoverable local cleanup. Back up full sidecars, SQL and
+`data/music/` together. No forward DDL moves existing files.
 
-When a new gallery has no PDF, music or OFP source metadata, its creator may
-insert ready-empty rows for both kinds. This insert-only seed never replaces a
-concurrent dirty or ready state. The reconciler and source writers share a
-persistent `.simbrief-ofp-upload.lock`; music reconciliation also uses the
-private `.gallery-music/.lock`. Busy locks defer work until a later step.
+Image/Gallery tag filters use direct `image_tags`/`gallery_tags` over the same
+image vocabulary; counts/order depend on assignment. All keeps unassigned
+image tags and music. Non-Admin `admin_tag_rows()` callers keep full visual
+default. Documents reserves PDF UI, adds no editable/assignable tags, migration
+or link table.
 
-Maintenance Center offers a default-selected, optional reconciliation task
-for legacy data. It processes at most 25 galleries per step and hashes at most
-one legacy OFP candidate per step, capped at 25 MiB. If the existing OFP
-manifest lacks a valid digest, the task writes `ofp_pdf_sha256` by atomic
-manifest replacement while holding the shared lock; PDF/audio original bytes
-remain unchanged. Its persisted cursor makes work resumable; per-gallery
-failures remain dirty and their public badges stay omitted for later retry.
-Analysis is read-only. This projection is separate from `gallery_attachment_storage`,
-which remains the source for physical storage totals.
+`music_songs` holds optional title overrides. The `music_track_instances`
+primary key `(gallery_id, track_id)` survives inactive links; filename/digest are descriptive,
+never substitute identity. `music_albums` holds separate hierarchy/order,
+`music_album_songs` ordered reusable membership, and `music_song_tags` existing
+taxonomy links. `music_catalog_state` serializes writes by optimistic revision.
+`music_catalog_dirty_galleries` records work omitted from direct-usage counts
+until reconciled. No audio bytes in SQL. Live album membership is read from
+`music_album_songs`, not copied into instance snapshots. Merge/split keeps
+shared identity. Gallery/assignment removal cannot delete assets.
 
-The first successful public HTML GET for home, gallery, or Smart Gallery checks
-the durable `app_setting` key `gallery_attachment_usage.background_state`. If
-there is no successful-completion receipt, it queues a media-only initial pass
-after the response through the authenticated configured-origin
-`site_maintenance_cron` transport. The setting stores resumable cursor and
-receipt state; each private worker request runs one existing batch of at most
-25 galleries and queues another while work remains. A later public request can
-recover interrupted or busy work after its bounded lease or retry delay. Only a
-complete pass with no failed galleries records completion. This one-time pass
-does not run general maintenance or move originals. The separate manual task
-remains available for explicit reconciliation; normal application mutations
-maintain projections, while later manual filesystem changes require explicit
-Maintenance Center reconciliation.
+Album ingestion shares existing schema without a gallery row. Exact SHA-256/size
+reuses a central song or promotes clean active legacy identity. Do not merge old
+logical identities automatically. Asset registration and ordered membership share
+catalog revision transaction; composite membership allows multiple albums,
+no repeated relation. Empty memberships do not delete songs/originals.
+Read-only Admin paging checks catalog revision both before/after and pins it
+across a bounded continuation. Preview verified central/current legacy source
+without promoting or assigning. Playback state stays browser-only.
 
-Database maintenance registers both usage tables as derived gallery-card cache
-owned by the gallery attachment-usage projection. Generic logical cleanup is
-disabled and physical optimization is manual; deleting a gallery cascades to
-its usage rows through the declared foreign keys. These policies apply only to
-the two usage tables and do not change cleanup ownership of other music tables.
+Central writes need independent, complete repository readiness; confirmed
+absence retains legacy reads/eligible old-index operations. Partial/unknown
+cannot authorize copy/upload/link changes. Normal forward migrations repair
+schema; no request DDL and no rollback that drops tables/sidecars. Maintenance
+moves one verified original per checkpoint with file/index journal. Removing
+a local catalogued selection first verifies central registration and keeps song
+ID. Post-migration cleanup only for unbacked songs with no active/dirty track
+reference; FK cleanup removes inactive links/album/tags but no bytes. Missing
+or unreadable original still protected if asset exists. Count each registered
+central original once plus local/pending-cleanup physical copies.
 
-Gallery music selections remain outside SQL. Each physical gallery's denied
-`.gallery-music/index.json` stores its ordered direct references and metadata,
-optimistic revision, explicit slideshow-music default and per-track download
-permission. Both preferences default false. Older v1 records without a download
-field remain locked without a storage rewrite. Atomic index writes
-belong to `app/models/gallery_music.php`; validation and file lifecycle belong
-to the music service. V1 local originals remain supported. V2 adds central
-asset references, live album assignments, source order and a local cleanup
-journal. Backups must include the entire hidden sidecar and `data/music/`. See
-[the music contract](docs/GALLERY_MUSIC.md).
-
-The global music layer adds `202610200001_tag_media_types.php` and
-`202610200002_music_catalog.php`. Existing tag IDs, slugs and image/gallery
-relations are retained; `tags.media_type` defaults to `image`, with `music`
-and reserved `pdf` categories. The globally unique slug constraint is retained.
-The shared tag owner allocates a media-prefixed slug for non-image names.
-
-Admin's Images/Galleries filters select direct assignments from `image_tags`
-and `gallery_tags` over the same `image` vocabulary. A shared tag can appear
-in both; its displayed usage count and order follow that assignment scope.
-All tags retains unassigned visual tags and music. Existing non-Admin
-`admin_tag_rows()` callers retain the full visual vocabulary by default.
-The Documents choice reserves future PDF UI and cannot edit/assign PDF tags;
-this filter change introduces no migration, new tag identity or assignment table.
-
-`music_songs` stores optional logical title overrides. The composite primary
-key `(gallery_id, track_id)` in `music_track_instances` keeps each physical
-instance linked to one song; filename and digest are descriptive metadata,
-never identity evidence. `music_albums` has a separate parent/order hierarchy,
-`music_album_songs` stores ordered reusable membership and `music_song_tags`
-references the existing taxonomy. `music_catalog_state` serializes logical
-mutations through an optimistic revision. `music_catalog_dirty_galleries`
-records pending physical snapshot reconciliation; dirty snapshots are omitted
-from direct-usage counts. Inactive instance links retain identity for restored
-tracks. No table stores audio bytes.
-
-Migration `202610200003_music_repository.php` adds `music_repository_assets`
-with immutable 32-hex asset identity, logical song ID, original filename/title,
-MIME, `byte_size`, SHA-256 and optional stable legacy origin identity.
-`music_track_instances.asset_id` binds direct gallery references to one shared
-original. `music_gallery_album_links` is a derived gallery/assignment/album
-snapshot for catalog usage; the sidecar remains the gallery selection authority.
-Live membership comes from current `music_album_songs`, so it is never copied
-into a physical-instance snapshot. Merge/split preserve shared-asset identity.
-Removing a gallery or assignment does not delete central assets.
-
-Music Manager album uploads use these same tables without a migration or a
-physical gallery row. Exact uploaded SHA-256/size matches reuse a central song;
-a clean active legacy match retains its identity through ordinary promotion.
-This is explicit ingestion deduplication, not automatic merging of existing
-catalog identities. Asset registration and ordered album membership commit
-under one catalog revision lock. The composite membership key permits
-independent membership in multiple albums and prevents repeated membership in
-one album. A song and its central original survive removal from every album.
-
-Removing a still-local catalogued selection registers and verifies its original
-centrally before the gallery index changes, retaining the existing song ID.
-After repository migration, bounded catalog cleanup removes only `music_songs`
-without any `music_repository_assets` row and without active or dirty-snapshot
-track references. Existing foreign keys cascade inactive instances, album
-membership and song tags; no schema change or audio-file deletion is involved.
-An asset row remains protective even if its physical bytes need restoration.
-
-Administrator playback adds no persistence. Ordered playback pages reuse the
-album node's existing membership count and bounded `music_album_songs` reads.
-The global catalog revision is checked before and after preparing a page and
-pinned across continuation requests. Preview resolves a verified repository or
-current legacy source without promoting, assigning or rewriting it. Pause,
-seek, mute and repeat remain browser-only state.
-
-Repository readiness is observed separately from the old catalog schema.
-Central writes require complete verified repository storage. Confirmed missing
-repository schema preserves legacy reads and documented old-index operations;
-unknown/partial schema never authorizes a copy, upload or link mutation.
-Forward DDL does not move deployed files. The optional Maintenance Center task
-moves one verified original per checkpoint and preserves a cleanup journal
-across the file/index boundary. Statistics count each registered central asset
-once plus remaining local physical copies, including pending cleanup bytes.
-
-Local Trash snapshots include optional per-gallery `music_catalog_refs` with
-track/song IDs. Since restore creates new gallery IDs, the local restore owner
-rebinds verified current track IDs to extant songs; old/obsolete references use
-fresh imported identities. No foreign archive supplies these local references.
-
-Run normal forward migrations before opening the manager. Repeated ordinary
-DDL uses the existing interrupted-migration recovery; requests never create
-schema. Bounded Admin reconciliation imports existing JSON indexes without
-rewriting them. Public presentation reads catalog metadata only for requested
-tracks. SQL backup and hidden-sidecar backup are both needed to preserve the
-complete catalog and originals. Restore them as one site snapshot; metadata
-from another site must be reconciled using local gallery/track identities,
-never trusted as portable logical IDs. Recovery is forward-only: preserve
-tables and sidecars, repair schema through the supported migration runner and
-repeat reconciliation. Removing music relations never removes originals.
+Local Trash may save `music_catalog_refs` track/song identities. New gallery IDs
+on restore require rebind of verified existing track/song references; obsolete
+references get fresh local identities. Foreign archives grant none. Keep
+bounded Admin index reconciliation without rewrites, public metadata projection
+for requested tracks only and supported forward repair via migrations. Restore
+one SQL/sidecar/repository snapshot or reconcile remote metadata against local
+gallery/track identity; never import remote logical IDs as authority.
 
 ## Cache lifecycle regions
 
@@ -796,195 +682,19 @@ fail closed while the new schema is absent. See
 
 ### Viewer identity and security foundation tables
 
-The viewer domain is deliberately separate from `users`. `current_user()`
-remains the administrator principal and must never resolve a row from
-`viewer_accounts`. The future viewer principal is `current_viewer()` and uses
-viewer-only session/database state. This prevents a viewer login from satisfying
-historical administrator access checks.
+Use the [Viewer database model](docs/VIEWER_SECURITY_FOUNDATIONS.md#database-model) for exact schema and the [Viewer concurrency contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#concurrency-and-database-integrity) for lock order. `current_user()` is the Admin principal from `users`; `current_viewer()` uses separate Viewer state and cannot satisfy an Admin access check.
 
-`viewer_accounts` contains only the minimum viewer identity/security data:
-email, deterministic `normalized_email`, native password hash, lifecycle status,
-security version, security timestamps, the server-owned `must_change_password`
-first-login flag, and creation/update timestamps. Its lifecycle states are
-`pending_verification`, `active`, `suspended`, and `disabled`. The binary unique
-index on `normalized_email` makes the application's chosen email comparison
-deterministic. `must_change_password=0` is the compatibility default; `1` marks
-an administrator-provisioned temporary credential that may prove the first login
-but cannot establish a normal viewer principal or remember-me authority until
-replaced.
-
-Phase 0.6 activates a durable row only after verified staging has been bound to
-short-lived server-side activation authority. The activation transaction
-re-locks staging/invitation state, enforces the binary unique email constraint,
-locks `viewer_account_state`, recounts authoritative durable rows, enforces
-`max_viewer_accounts`, inserts one `active` row with `security_version=1` and
-verified/password timestamps, deletes the staging row, and updates both capacity
-counters before commit. `viewer_account_state.account_count` counts every
-durable viewer-account row regardless of lifecycle status, so suspended/disabled
-accounts still consume the installation cap.
-
-Administrator direct provisioning uses the same durable account namespace and
-the same locked `viewer_account_state` installation-cap discipline instead of
-introducing a second account type. The Admin-authorized email is stored as
-verified immediately, the temporary password is stored only through
-`password_hash`, and the row is created `active` with `security_version=1`,
-`must_change_password=1`, and no completed `password_changed_at`. A successful
-first-login replacement atomically writes the new hash, clears
-`must_change_password`, records `password_changed_at`, increments
-`security_version`, and invalidates older viewer authentication/recovery
-authority before a normal viewer session is established. Password reset also
-clears the flag. The plaintext temporary password is not a database field.
-
-`viewer_account_state` is deliberately tiny: `state_key` primary key,
-`account_count`, and `updated_at`. Services lazily ensure the singleton row,
-lock it with `SELECT ... FOR UPDATE`, and can reconcile the count from
-`viewer_accounts`. This avoids a racy `COUNT(*)`-then-INSERT cap check. Phase
-0.7 account deletion locks the same state row, deletes the durable account
-inside the transaction, recounts authoritative rows, and writes the post-delete
-count before commit, so rollback cannot persist a capacity decrement without the
-corresponding deletion.
-
-`viewer_email_change_requests` is the only Phase 0.7 storage addition. Each row
-belongs to one durable viewer account and stores the candidate email,
-deterministic normalized candidate, random selector, only the SHA-256
-verification-token hash, the account `security_version` captured at request
-creation, expiry, and consumed/cancelled state. Account-row locking serializes
-pending-request replacement so only a small bounded active set is possible.
-Inspection is read-only. Final confirmation re-locks account and request,
-re-checks expiry/state/security version, and relies on the existing binary
-unique `viewer_accounts.normalized_email` constraint as the structural last line
-of defense against a conflicting target-email race. Deleting the account
-cascades its staged email-change rows.
-
-Authority-bearing viewer credentials are stored in separate tables. Verification
-and reset tables store only `token_hash` plus expiry/consumption/invalidation
-state. Remember credentials use a public random selector plus hashed verifier.
-Viewer sessions store only a hash of an independent viewer session token plus
-account security version. `security_version` allows a password reset/change,
-recovery, suspension, or logout-all operation to invalidate older authentication
-state.
-
-Phase 0.6 enforces default per-account active limits of 10 viewer sessions and
-10 remember credentials. Expired/revoked rows do not count. Account-row locks
-serialize admission, and the oldest active `(created_at, id)` rows are revoked
-deterministically when a replacement slot is needed. Remember restoration
-replaces selector/verifier authority atomically; the old verifier cannot match
-after commit. Final password reset is security-version-bound and revokes all
-viewer sessions/remember credentials while invalidating sibling reset tokens.
-
-`viewer_rate_limit_buckets` and `viewer_rate_limits` are designed for bounded
-abuse-control storage. The fixed bucket row records the current admitted subject
-count; the composite `(bucket, subject_hash)` key prevents duplicates. Future
-throttling normalizes subjects, stores keyed fingerprints instead of raw
-IP/email values, serializes new-subject admission, and refuses unbounded growth
-after a configured per-bucket cap.
-
-`viewer_security_events` contains privacy-bounded diagnostics with optional
-account relation, keyed IP/user-agent fingerprints, low-risk structured context,
-and an indexed retention deadline. Secrets and raw viewer email addresses do not
-have dedicated event columns.
-
-`viewer_favourites` and `viewer_collection_items` reference canonical
-`images.id`. The favourite composite key `(viewer_account_id, image_id)`
-prevents duplicate favourites. The collection-item composite key
-`(viewer_collection_id, image_id)` prevents duplicate image membership and
-`position` supports deterministic ordering. Both image foreign keys use
-`ON DELETE CASCADE` so deleting canonical media removes stale viewer references.
-No viewer foreign key ever cascades into `images` or `galleries`.
-
-`viewer_collections` contains bounded plain-text title/description fields and an
-explicit owner. `viewer_collection_share_tokens` stores only a unique hash of
-future collection-container share authority plus lifecycle timestamps. Neither
-table stores media/gallery permission state. **A collection reference is not an
-authorization grant.** A future collection/share read must re-check canonical
-gallery/media authorization for every image at request time.
-
-`viewer_passkeys` stores only public WebAuthn credential material and metadata.
-The large raw credential id is accompanied by a fixed-size unique SHA-256
-identity hash to avoid relying on an oversized variable index on older
-MySQL/MariaDB/InnoDB configurations. No private passkey key is ever stored.
-
-Deletion policy is deliberately one-directional. Physical account deletion
-cascades to account-owned viewer credentials/preferences/collections/passkeys
-and Phase 0.7 email-change requests; collection deletion cascades to its
-items/share capabilities; image deletion cascades only to viewer references;
-security events detach with `ON DELETE SET NULL`. Before deleting an account,
-the lifecycle transaction also revokes still-active collection-share
-capabilities created by that viewer for collections the viewer does not own,
-preventing a creator relation from disappearing while leaving a capability
-alive. Gallery/media content is never deleted by viewer-account cleanup.
-
-Phase 0.5 adds three registration-staging tables without changing the durable
-account table. `viewer_registration_requests` stores one expiring request per
-binary-unique `normalized_email`, a hashed verification capability, optional
-invitation relation, HMAC request metadata, verification-send counters, and
-indexed expiry/verification state. It stores no password. Verification changes
-only the staging row to `email_verified`; it does not insert into
-`viewer_accounts`.
-
-`viewer_invitations` stores a unique hash of the invitation capability, optional
-administrator-visible intended email plus its HMAC target-email authorization
-binding, optional administrator creator foreign key, expiry, claim, and
-revocation timestamps. A unique
-`viewer_registration_requests.viewer_invitation_id` ensures one invitation
-cannot stage multiple identities. `viewer_registration_state` contains the
-singleton locked counter used to serialize admission of new pending rows and
-enforce `max_pending_registration_requests` even under concurrent anonymous
-requests. Scheduled cleanup deletes expired staging rows in bounded batches and
-repairs the counter from authoritative table state.
-
-
-Phase 4.2 migration `202608200001_viewer_registration_verification_tokens.php`
-adds `viewer_registration_verification_tokens` without altering or migrating
-away the existing primary verification columns on
-`viewer_registration_requests`. The child table contains `id`,
-`viewer_registration_request_id`, unique `token_hash`, `expires_at`,
-`created_at`, and nullable `sent_at`. The request foreign key uses
-`ON DELETE CASCADE`; token lookup is structurally unique; request ownership and
-expiry have dedicated indexes. Plaintext verification capabilities are never
-persisted. Existing Phase 4.1 mail continues to validate against the primary
-request-row hash, while successfully handed-off resend capabilities validate
-against child hashes.
-
-Phase 4.3 adds no persistent schema and no migration. Its signed form/challenge
-state is browser-carried, one-time replay authority is bounded to the current
-PHP session using installation-HMAC nonce fingerprints, and repeated-request
-signals reuse the existing `viewer_rate_limit_buckets` / `viewer_rate_limits`
-tables through `viewer_rate_limit_consume()`. Only two new fixed bucket names,
-`viewer_automation_ip` and `viewer_automation_subnet`, are introduced in policy
-code; existing subject normalization, HMAC hashing, per-bucket storage caps,
-cleanup, and fail-closed semantics apply unchanged. No plaintext challenge
-secret, proof candidate, raw email, or raw IP is added to persistent storage by
-Phase 4.3.
-
-Phase 4.4 adds no persistent schema and no migration.
-`app/services/viewer_security_operations.php` performs read-only, bounded
-aggregate queries against the already-authoritative `viewer_security_events`,
-`viewer_rate_limit_buckets`, `viewer_rate_limits`, `viewer_accounts`,
-`viewer_account_state`, `viewer_registration_requests`, and
-`viewer_registration_state` storage. It creates no metrics/statistics/analytics
-table and copies no Viewer account or security data into generic telemetry
-tables. Fixed event-key/time predicates use the existing
-`(event_key, created_at)` event index; fixed limiter-bucket reads use the
-existing bucket primary/indexed time state and policy windows. The operations
-page does not consume/reset limiter rows, reconcile capacity counters, run
-maintenance, or mutate registration/verification authority. Stale limiter rows
-outside their configured window are ignored unless `locked_until` remains in the
-future.
-
-A prepared child token is deliberately unusable until `sent_at` records
-successful transport handoff. Resend never changes the request row's existing
-primary token hash or primary token expiry. Active child creation is bounded by
-an application-level per-request cap and request lifetime; bounded maintenance
-deletes expired child authorities. Successful verification through either the
-primary authority or any sent child transitions the same registration request
-and removes all child siblings. Expired/cancelled request deletion also removes
-children by cascade, so no child authority can outlive its staged registration
-owner.
-
-See `docs/VIEWER_SECURITY_FOUNDATIONS.md` for the complete token, session,
-abuse-control, proxy, privacy, pending-registration, mail-budget, cleanup, and
-threat-model contract.
+| Boundary | Invariant and owner |
+| --- | --- |
+| Durable identity | `viewer_accounts` uses binary-unique `normalized_email`, native password hashes and versioned lifecycle state. `viewer_account_state.state_key` is the lazily ensured singleton. Under its `SELECT ... FOR UPDATE` lock, reconcile authoritative counts, enforce `max_viewer_accounts` and commit activation/deletion with the count. Every durable lifecycle state consumes capacity. See [final lifecycle](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-07-final-lifecycle-and-content-authorization-boundary). |
+| Activation and provisioning | Re-lock verified, short-lived activation staging/invitation. Commit verified active identity at `security_version=1`, binary email uniqueness, staging deletion and both counters together. Direct Admin provisioning uses the same durable namespace and locked cap, with verified email and an active temporary credential (`must_change_password=1`, no completed `password_changed_at`). Default `0` preserves prior accounts. Replace the hash, clear the flag, timestamp, bump the version and revoke older authority atomically before normal session/remember issuance. Reset also clears the flag. See [Admin provisioning](docs/VIEWER_SECURITY_FOUNDATIONS.md#pre-phase-3-administrator-provisioned-viewer-accounts). |
+| Staged email change | `viewer_email_change_requests` stores a version-bound hashed capability with random selector, candidate and normalized email, expiry and consumed/cancelled state. Serialize bounded replacements on the account lock. Inspection is read-only. Re-lock account/request and recheck expiry, state, version and binary uniqueness on final confirmation. |
+| Credentials and rate state | Store hashes for independent session/verification/reset tokens and remember verifiers. Preserve version-bound resets and sibling invalidation, atomic remember rotation, account-lock admission and oldest `(created_at, id)` eviction. Default cap is 10 active sessions and 10 active remember credentials per account, excluding expired/revoked rows. Bound rate subjects under the bucket row and index by `(bucket, subject_hash)`; store keyed fingerprints. Keep security-event fingerprints keyed, context bounded and retention indexed. See [authentication and request security](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-06-authentication-and-request-security-boundary). |
+| Content references | Favourite `(viewer_account_id, image_id)` and item `(viewer_collection_id, image_id)` keys prevent duplicates; item `position` orders membership. Preserve bounded plain-text collections, hashed share authority and request-time permission on each canonical image. Passkeys store public material plus a unique fixed SHA-256 credential ID hash for compatible indexing. |
+| Deletion graph | Account removal locks/recounts under the capacity singleton; cascades to its own Viewer state including email-change staging, and explicitly revokes its active shares on other collections first. Collection deletion cascades to items/shares and image deletion to Viewer media references. Security events detach with `ON DELETE SET NULL`. Viewer cleanup never cascades to `images` or `galleries`. |
+| Registration staging | `viewer_registration_requests` has unique binary normalized email and nullable unique invitation relation. Store no password, only hashed verification authority, send counters, HMAC metadata and bounded indexed expiry/state. `viewer_invitations` binds target email via HMAC, retains creator/state/expiry and hashes the invitation. Verification only marks staging `email_verified`. Lock/reconcile `viewer_registration_state` for `max_pending_registration_requests` and bounded cleanup. See [pending registration](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-05-pending-registration-boundary). |
+| Resend migration | `202608200001_viewer_registration_verification_tokens.php` adds unique hashed child authority with request/expiry indexes and `ON DELETE CASCADE`, without changing the existing primary request hash/expiry. Verify children only after `sent_at` confirms handoff. Bound child creation by request lifetime and cap, prune expired rows, and remove all siblings after verification. See [resend and recovery](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-42-first-party-verification-resend-and-recovery-hardening). |
+| Anti-automation and diagnostics | No new storage in Phase 4.3/4.4. Use existing HMAC-backed `viewer_automation_ip` and `viewer_automation_subnet` limiter buckets via `viewer_rate_limit_consume()` and bounded session nonce replay state. Never persist proof/challenge secrets or raw email/IP. `viewer_security_operations.php` queries only authoritative bounded state (including `(event_key, created_at)` and indexed bucket windows); no generic telemetry copy, writes, consume/reset, reconciliation or maintenance. Ignore old limiter rows unless `locked_until` is still in the future. See [anti-automation](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-43-first-party-adaptive-anti-automation-gate) and [security operations](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-44-viewer-registration-security-operations-and-phase-4-closure). |
 
 ### `galleries`
 
@@ -1294,104 +1004,16 @@ the cache because they cannot change table, column, or index availability.
 
 ### Phase 9 security/authentication schema capabilities
 
-The optional complete native catalogue uses the existing grant/user/gallery
-schema and the same authorized model query as paged listing. It adds no
-migration, persistent revision counter or table. Its revision is computed from
-the current ordered identity projection and verified issuer/account/scope;
-current authority is checked again before an unchanged response is returned.
+[Linked client compatibility](docs/COMPATIBILITY_LIFECYCLE.md#identity-linking-and-legacy-uploads), [linking prerequisites](docs/APP_LINKING_PHASE_0.md#experimental-linking-implementation-and-operating-prerequisites) and [upload budgets](docs/UPLOADER_QUEUE.md) own transport. Preserve these storage invariants:
 
-The experimental browser-approved native client stores consented grants and
-hashed access credentials in `app_link_grants`. An explicitly approved offline
-scope additionally creates one `app_link_refresh_families` row per grant and
-hashed generations in `app_link_refresh_tokens`. Transactional row locks
-serialize rotation and replay revocation; foreign keys cascade grant removal
-to the family and its token hashes. Absolute and idle expiry bound authority,
-and retained generations provide replay evidence. Raw access and refresh
-credentials are not stored in these tables. Rolling consent reuses the
-existing family deadlines. Authenticated use or rotation advances both to
-seven days from the operation. The current refresh hash inherits that expiry.
-Rolling rotation can prune hashes consumed at least seven days ago and keeps
-`issued_count` equal to the retained hash count, with the existing 4,096 cap.
-Legacy offline consent retains its original 30-day absolute deadline,
-seven-day idle window and all consumed hashes until family deletion. Missing
-or unknown refresh schema does not authorize offline issuance or rotation.
-Legacy `gallery_upload_tokens` remain separate. The client refresh path is
-experimental
-and has not been qualified on Windows.
-
-The browser handoff reuses the existing hashed `app_link_requests` claim and
-PKCE state. Its short-lived request handle cannot authorize access. Normal
-installation and update apply `202611050002_app_linking_installation_key`.
-It creates `app_link_installation_key` with a fixed primary key and one
-independent 256-bit binary secret. The explicit-PDO seed preserves the first
-key on replay, including after an interrupted migration. Application requests
-only read the key. Exclude it from diagnostics and protect database backups.
-An existing explicit `app_linking_secret` retains precedence. Linking readiness
-also checks the canonical issuer and core schema. The scheme, authority and
-mount bind each grant. Direct localhost HTTP grants are temporary. Unknown
-optional storage disables only its owned operation. Gallery-scoped `pgu_` credentials
-remain in `gallery_upload_tokens`.
-
-Migration `202611060001_app_linking_watch_keys` adds a separate
-`app_linking_watch_keys` table for contextual WinApp capture. Each row binds a
-SHA-256 key hash and UTC expiry to one exact `(grant_id, gallery_id)` primary
-key. Foreign keys cascade deletion of its linking grant or physical gallery.
-The live grant and temporary key must both authorize keyed inventory and
-upload requests. Keys expire after 24 hours. A confirmed finish deletes the
-matching hash, and a later capture replaces only its own grant/gallery row.
-Missing or unknown schema prevents temporary key operations. Classic
-`gallery_upload_tokens` and browser-link credential storage have separate owners.
-
-Delegated upload rate admission reuses `viewer_rate_limit_buckets` and
-`viewer_rate_limits` without schema changes. Inventory and originals have
-separate fixed bucket families plus a combined pre-authentication guard.
-Authenticated subject kinds include the verified grant/account/gallery tuple,
-account aggregates, IP and global load. Only installation-key HMAC subjects
-are persisted. Upload aggregates store original work units atomically; binding
-and inventory buckets count requests. Existing callers retain one-unit defaults.
-Windows and lock durations are 60 seconds for these families;
-the exact window-end comparison releases a permitted Retry-After attempt.
-Existing linking/media policies retain their own values. The complete request
-budget and table are in [the uploader queue contract](docs/UPLOADER_QUEUE.md).
-The version-two local session journal is desktop state, not gallery schema.
-
-The experimental linked `galleries:create` scope is explicitly consented and
-requires verified wide scope storage. Its source prepares a durable
-`admin_operation_keys` claim before creation, locks
-the current user and grant, and commits the new `galleries` row and completed
-receipt in one caller-owned database transaction. The narrow gallery owner
-checks exact storage and uniqueness prerequisites, refuses canonical catalog
-drift, and updates the URL only for the new gallery. It admits at most 10,000
-rows including that gallery and checks at most 128 slug candidates. These
-limits constrain counts, not execution time.
-Where available, new access fields are explicitly normal and listed, and the
-scheduled-publication field is explicitly null; readback checks these values
-and unpublished visibility. Receipt status checks the current ID, title and
-parent before confirming a result. Filesystem creation is outside database
-rollback, so an uncertain attempt retains its operation identity for
-reconciliation. Actual database and
-concurrent-revocation qualification remains outstanding.
-
-The scope-capacity migration widens `scope` in `app_link_requests`,
-`app_link_codes`, `app_link_grants` and `app_link_refresh_families` from exact
-`VARBINARY(64) NOT NULL` to `VARBINARY(255) NOT NULL`. It preflights all four
-definitions, preserves scope bytes, and can replay after a partial DDL result.
-Existing short scopes remain valid when each verified column is either width;
-unknown or incompatible metadata refuses the affected linking operation. A
-separate wide-capacity readiness result requires all four columns at 255 bytes
-but grants no new scope. DDL is not transactional across tables; old runtime
-code that requires exactly 64 bytes may refuse widened tables. No automatic
-downgrade or narrowing is provided. Run migrations through the existing updater
-after deploying compatible code, and qualify database/version behavior before
-relying on it.
-
-During this callback, `lock_wait_timeout` is limited to at most five seconds;
-an existing stricter value, including zero, remains unchanged. If reduced, the
-prior session value is restored and verified after the metadata-lock attempts.
-This does not bound total migration time, DDL execution, or every database
-operation. The callback's advisory lock is released before the runner records
-the migration version; coordination of concurrent checkpoint writers remains
-the runner's responsibility and is not proved by the callback lock.
+- **Catalogue:** Reuse the paged listing's authorized grant/user/gallery query. Compute revision from the current ordered identity projection plus verified issuer/account/scope. Recheck authority before an unchanged response. No table, migration or persistent revision counter.
+- **Credential persistence:** Store hashed access in `app_link_grants`. Only explicitly approved offline scope creates one `app_link_refresh_families` row per grant and hashed generations in `app_link_refresh_tokens`. Lock rows for rotation/replay revocation, cascade grant deletion and retain replay evidence. Rolling use/rotation advances absolute/idle deadline and current hash expiry to seven days. Prune rolling consumed hashes only after seven days, maintain exact retained `issued_count` and preserve the 4,096 cap. Legacy keeps its original 30-day absolute deadline, seven-day idle window and all consumed hashes until deletion. Missing/unknown refresh schema refuses issuance/rotation. Windows refresh qualification remains open.
+- **Install and handoff:** `app_link_requests` retains hashed claim and PKCE. The short-lived request handle grants no access. `202611050002_app_linking_installation_key` seeds the fixed-key independent 256-bit secret via explicit PDO, preserving the first key on replay. Runtime reads only. Exclude from diagnostics and protect backups. Existing explicit `app_linking_secret` wins. Require verified issuer/core schema and bind scheme, authority and mount. A verified direct localhost HTTP issuer supports temporary and explicitly approved rolling consent. Legacy offline consent requires HTTPS. Unknown optional storage disables its operation only. Classic `pgu_` credentials stay in `gallery_upload_tokens`.
+- **Capture keys:** `202611060001_app_linking_watch_keys` binds hash and UTC expiry to `(grant_id, gallery_id)` with cascading FKs. Require live grant plus temporary key for keyed inventory/upload, expire after 24 hours, delete only matching hash on confirmed finish and replace only own row on next capture. Refuse missing/unknown schema. No browser-link or classic-token ownership changes.
+- **Upload admission:** Reuse Viewer limiter tables with installation-key HMAC subjects. Inventory and originals use independent fixed families plus combined pre-auth guard, with grant/account/gallery, account, IP and global scopes. Charge original work units atomically, requests for binding/inventory, one-unit default for old callers. These families use 60-second windows/locks and exact window-end retry. Keep other policies separate. Desktop v2 journal adds no server schema.
+- **Linked gallery creation:** Explicit scope consent and verified wide storage. Prepare `admin_operation_keys`, lock user/grant and commit the gallery plus receipt in one caller-owned transaction. Verify exact storage/uniqueness, refuse catalog drift, touch only the new URL, bound to 10,000 rows including new gallery and 128 slugs. Set and read back normal/listed, schedule null and unpublished visibility where supported. Receipt status checks current ID/title/parent. Retain operation identity for uncertain filesystem effects. Live DB and concurrent-revocation qualification remain open.
+- **Scope-width replay:** Widen exact `VARBINARY(64) NOT NULL` to `VARBINARY(255) NOT NULL` for `scope` on all four request/code/grant/refresh-family tables. Preflight every definition, retain bytes and replay partial DDL. Short scopes accept either verified width; independent all-wide readiness grants no scope. Unknown/incompatible metadata refuses. Old exact-64 runtimes may refuse upgraded tables; no narrowing/downgrade. Deploy compatible code before updater migration.
+- **DDL contention:** Limit each callback metadata-lock wait via `lock_wait_timeout` to five seconds without raising stricter values, including zero. Restore and verify a changed session setting. This does not bound execution of a statement, total DDL, or other database work. The callback advisory lock releases before the runner records the version, so the runner owns checkpoint concurrency.
 
 Security policy must distinguish a database object that is **confirmed absent**
 from an object whose metadata **could not be inspected**. The shared inspection
@@ -1451,12 +1073,7 @@ or raw database exception messages.
 
 ### Phase 10 destructive/ingestion schema capabilities
 
-Destructive and ingestion operations use
-`app/services/mutation_schema_policy.php`
-on top of the shared three-state inspector. These checks are mutation guards,
-not
-new migrations. Their purpose is to prove that the database shape needed by an
-existing write/delete workflow is known before persistent state changes.
+[Destructive and ingestion policy](docs/AGENT_SCHEMA_POLICY.md#destructive-and-ingestion-workflows) owns the structured three-state guard in `app/services/mutation_schema_policy.php`. These capabilities inspect existing schema before writes and file operations. They add no migrations.
 
 | Capability | Database requirements | Confirmed missing behavior | Unknown behavior |
 | --- | --- | --- | --- |
@@ -1513,62 +1130,13 @@ If the columns required for revocation cannot themselves be inspected,
 revocation
 is refused rather than guessed.
 
-The legacy `db_table_exists()` and `db_column_exists()` helpers remain for
-unconverted compatibility callers, but they are no longer valid mutation-policy
-evidence in the Phase 10 paths. Their boolean `false` can mean either absence or
-an inspection error. Converted deletion, upload, token, migration, thumbnail,
-database-maintenance, and updater code instead uses explicit `missing` versus
-`unknown` results.
-
-Mutation-schema refusal diagnostics use the event
-`database.mutation_schema_refused`. Its context is intentionally limited to a
-bounded capability identifier, normalized state, stable operation identifier,
-and validated affected table/column names. It must not contain SQL, PDO
-exception
-messages, DSNs, database credentials, API/WebDAV secrets, upload filenames or
-paths, migration source paths, or updater staging paths.
+Use the structured inspector for converted mutation paths. The old boolean helpers remain for unconverted compatibility callers. Apply the [bounded refusal schema](docs/AGENT_SCHEMA_POLICY.md#destructive-and-ingestion-workflows) to `database.mutation_schema_refused`; exclude SQL, raw DB exceptions, DSNs, credentials, API/WebDAV secrets, filenames and upload/migration/updater paths.
 
 ### Phase 11 optional presentation/reporting schema capabilities
 
-Phase 11 completes the schema-reliability conversion for optional presentation,
-reporting, map, AI, navigation, and telemetry features. It adds no database
-migration by itself. `app/services/presentation_schema_policy.php` describes the
-shape that existing migrations are expected to provide and applies read/write
-policy
-to the structured inspector results.
+Use the [optional presentation/reporting policy](docs/AGENT_SCHEMA_POLICY.md#optional-presentation-and-reporting). `app/services/presentation_schema_policy.php` reports available, confirmed missing, unknown or disabled against existing migrations. Allow omitted persistence only for the audited absent-schema legacy paths below. Unknown reads may omit an optional surface only when safe and access-preserving, with diagnosis in System Health. Unknown never authorizes a fallback write. Disabled features avoid inspection.
 
-The database-state interpretation is intentionally different from destructive
-Phase 10 mutation policy:
-
-- `available`: use the optional database-backed feature normally;
-- confirmed `missing`: omit the optional read surface or show migration
-  guidance. A
-  write is allowed to skip persistence only where the exact legacy behavior has
-  been audited;
-- `unknown`: a safe base page may omit the optional surface, but the failure is
-  logged and visible in System Health. A write must not interpret `unknown` as
-  evidence that a table or column is absent;
-- `disabled`: an administrator-disabled optional feature is reported without
-  resolving its schema capability, so System Health does not spend metadata
-  queries
-  on an inactive feature.
-
-The final capability set is shown below. Metadata-organizer capture-date
-grouping
-also uses a narrow internal structured check for `images.exif_taken_at`; it is
-not a
-separate System Health card because it is a derivative consumer of the EXIF
-metadata
-surface rather than an independently configured feature. Gallery-description
-favicon
-storage similarly uses the internal `presentation.link_favicon_cache`
-capability:
-confirmed missing storage omits the icon cache, while unknown inspection state
-omits
-and diagnoses the cosmetic operation without treating the failure as proof of
-absence.
-
-The final capability set is:
+Organizer capture-date grouping checks `images.exif_taken_at` internally without its own Health card. Cosmetic `presentation.link_favicon_cache` omits cache on missing and omits with diagnostics on unknown.
 
 | Capability | Database requirements | Confirmed missing behavior | Unknown behavior |
 | --- | --- | --- | --- |
@@ -2166,20 +1734,7 @@ Tracks telemetry maintenance and rollup jobs.
 
 ### Telemetry storage lifecycle
 
-Scheduled admission now uses a five-minute interval both while catching up and
-when complete. A normal slice admits ten seconds of work, with up to eight
-5000-row DELETEs per table (40000 rows). Independent targets alternate one batch
-at a time and persist the next first target across slices; expiry of the shared
-deadline can reduce actual progress. Hourly deletion still requires its archival
-checkpoint. Maintenance Center retains its four-second UI budget. Successful
-public HTML visits start a private token-authenticated telemetry-only
-worker through the existing maintenance endpoint. The visitor-side attempt
-marker
-and worker-side database throttle/lock keep execution bounded without requiring
-external cron. Preview/media/error responses cannot start it. The worker yields
-to known or unknown central maintenance ownership and respects telemetry OFF.
-No visits means no wake-up; optional cron can supply independent opportunities.
-
+[Telemetry retention and archival](docs/TELEMETRY_0105_REPAIR.md#independent-retention-and-archival) owns the scheduling, batch ceilings, rotating cursor, hour/day checkpoint and worker admission. Each independent table advances at most one batch per round under the shared deadline. Preserve hourly deletion's archival gate, the separate four-second Maintenance Center budget, token-authenticated visitor dispatch, central-owner refusal and optional cron when there are no visits.
 
 SQL query fingerprints have independent retention
 (`telemetry_database_retention_days`):
@@ -2426,10 +1981,7 @@ Stores per-user OpenAI API configuration.
 ## Administrator Database Audit and Cleanup Policy
 
 The Admin database-maintenance inspection dynamically audits every table in the
-active schema. The following registry covers all current application tables and
-both current and legacy migration audit tables. Additional tables discovered at
-runtime are classified as `unknown/unclassified` and protected until an explicit
-ownership and deletion policy is implemented. A high row count, old timestamp,
+active schema. The source registry is [`database_maintenance_table_policies()` and `database_maintenance_cleanup_rules()`](app/services/database_maintenance.php). The tables below summarize explicit admission and key protection. Additional tables discovered at runtime are `unknown/unclassified` and protected until an explicit ownership and deletion policy exists. A high row count, old timestamp,
 NULL value, or large allocation is never sufficient evidence for deletion.
 
 The structured audit is cached at
@@ -2449,45 +2001,32 @@ Use the defaults below for every listed table:
 - Duplicate handling is report-only unless a deterministic identity/rule
   is listed. An identity by itself does not authorize removal.
 
-| Table | Category and owner | Admitted orphan rule | Retention | Identity or duplicate rule | Mode and protection |
-| --- | --- | --- | --- | --- | --- |
-| `galleries` | gallery/content data · Filesystem gallery folder and gallery metadata | — | — | — | Valid gallery content is always protected. |
-| `images` | gallery/content data · Gallery and source image | — | — | — | Valid image content is always protected. |
-| `duplicate_photo_ledger_pairs` | administrator workflow state · Per-administrator reviewed duplicate image relationships | — | — | No generic duplicate-cleanup rule is defined. | Ledger decisions are removed only by the Duplicate Photo Detector controls or foreign-key cascades. |
-| `duplicate_photo_ledger_galleries` | administrator workflow state · Per-administrator exact-gallery duplicate suppression rules | — | — | No generic duplicate-cleanup rule is defined. | Ledger decisions are removed only by the Duplicate Photo Detector controls or foreign-key cascades. |
-| `tags` | gallery/content data · Administrator-defined taxonomy | — | — | — | Unused tags may be intentional and are not removed automatically. |
-| `gallery_tags` | gallery/content data · Gallery and tag link | Remove only links whose gallery or tag parent is missing. | — | Composite primary key defines one gallery/tag link. | **Automatic** |
-| `image_tags` | gallery/content data · Image and tag link | Remove only links whose image or tag parent is missing. | — | Composite primary key defines one image/tag link. | **Automatic** |
-| `image_votes` | gallery/content data · Image vote | Remove only votes whose image parent is missing. | — | Existing user/visitor unique keys define identity. | **Automatic** |
-| `picture_game_votes` | gallery/content data · Gallery picture-game vote | Remove only votes whose gallery or referenced image is missing. | — | Gallery, voter, and image-pair unique key defines identity. | **Automatic** |
-| `zip_archives` | caches and temporary state · Generated ZIP metadata | Remove only gallery-scoped rows whose gallery parent is missing. Never delete ZIP files from this workflow. | No age-based deletion. | Content signature participates in lookup identity. | **Automatic** |
-| `gallery_upload_tokens` | authentication and accounts · Gallery upload credential | Remove only tokens whose gallery parent is missing. | Revoked tokens are preserved unless a separate credential policy removes them. | Token hash is unique. | **Automatic** |
-| `gallery_flight_maps` | external integration data · Gallery flight-map metadata | Remove only rows whose gallery parent is missing. | — | One row per gallery primary key. | **Automatic** |
-| `image_ai_metadata` | gallery/content data · Image AI-derived metadata | Remove only rows whose image parent is missing. | No age-based deletion. | Image, model name, and model version define identity. | **Automatic** |
-| `image_ai_analysis_jobs` | caches and temporary state · Gallery image analysis queue | Remove only jobs whose gallery or image parent is missing. | Completed jobs are not deleted by age in this workflow. | Job key is unique. | **Automatic** |
-| `image_thumbnail_variants` | caches and temporary state · Generated thumbnail metadata only, never image bytes | Remove only rows whose image parent is missing. | Unsupported sizes and formats are reported, not deleted automatically. | Image, size, and format define identity; deterministic duplicate survivor is the lowest id. | **Automatic** |
-| `flight_map_nav_points` | external integration data · Imported navigation dataset | — | — | — | Data lifecycle is owned by the navigation-data refresh workflow. |
-| `navigation_data_accounts` | external integration data · User navigation provider credential | Remove only rows whose user parent is missing. | Token expiry does not imply account deletion. | User and provider define identity. | **Automatic** |
-| `navigation_data_cache` | caches and temporary state · Navigation lookup cache | No parent | Rows are eligible only when expires_at is explicitly in the past. | cache_key is unique; deterministic duplicate survivor is the lowest id. | **Automatic** |
-| `users` | authentication and accounts · Administrator account | — | — | — | Accounts are never removed by database maintenance. |
-| `admin_remember_tokens` | authentication and accounts · Administrator persistent login token | Remove only rows whose user parent is missing. | Expired or explicitly revoked credentials are eligible. | Selector is unique. | **Automatic** |
-| `password_reset_tokens` | authentication and accounts · One-time password reset credential | Remove only rows whose user parent is missing. | Expired or already-used credentials are eligible. | Selector is unique. | **Automatic** |
-| `auth_rate_limits` | authentication and accounts · Authentication throttle state | No parent | Use the application policy: inactive rows older than 24 hours and expired locks older than 24 hours. | Bucket and subject hash define identity. | **Automatic** |
-| `mobile_webdav_upload_tokens` | authentication and accounts · User and gallery WebDAV credential | Remove only rows whose user or gallery parent is missing. | Disabled credentials are preserved. | Path token is unique. | **Automatic** |
-| `user_google_accounts` | authentication and accounts · User Google account link | Remove only rows whose user parent is missing. | — | User id and Google subject are unique identities. | **Automatic** |
-| `user_openai_text_settings` | settings · User OpenAI text profile | Remove only rows whose user parent is missing. | — | One row per user. | **Automatic** |
-| `app_settings` | settings · Application configuration | — | — | — | Unknown and compatibility settings are retained. Dedicated migrations may remove proven obsolete keys. |
-| `admin_logs` | audit logs · Administrator audit and diagnostics history | — | — | — | Never deleted by generic database cleanup. Retention requires a separate explicit policy. |
-| `database_maintenance_audit_log` | audit logs · Transactional database cleanup audit trail | — | — | — | Immutable row-identifier audit records are never deleted by generic database cleanup. |
-| `telemetry_settings` | telemetry/analytics · Telemetry configuration | — | — | — | Never deleted by generic database cleanup. |
-| `telemetry_sessions` | telemetry/analytics · Anonymous telemetry session data | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
-| `telemetry_events` | telemetry/analytics · Raw telemetry events | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
-| `telemetry_hourly_metrics` | telemetry/analytics · Hourly telemetry aggregates | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
-| `telemetry_daily_metrics` | telemetry/analytics · Daily telemetry aggregates | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
-| `telemetry_db_query_metrics` | telemetry/analytics · Database query aggregates | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
-| `telemetry_job_runs` | telemetry/analytics · Telemetry maintenance job history | — | — | — | Never deleted by generic database cleanup. |
-| `schema_migrations` | migration/system tables · Current migration audit trail | — | — | — | Migration audit rows are immutable. |
-| `migrations` | migration/system tables · Legacy migration audit trail when present | — | — | — | Legacy audit rows are preserved for old installations. |
+| Automatic table | Sole admitted orphan or retention predicate | Identity / protection |
+| --- | --- | --- |
+| `gallery_tags`, `image_tags` | Missing gallery/image or tag parent | Composite link key |
+| `image_votes`, `picture_game_votes` | Missing image for image vote, missing gallery or referenced image for pair vote | Existing user/visitor vote key or gallery/voter/image-pair key |
+| `zip_archives` | Gallery-scoped row with missing gallery | Content signature lookup; no age purge or ZIP file deletion |
+| `gallery_upload_tokens` | Missing gallery | Unique token hash; revoked credentials preserved outside separate credential policy |
+| `gallery_flight_maps` | Missing gallery | Gallery primary key |
+| `image_ai_metadata` | Missing image or deterministic duplicate | Image/model/version identity, keep lowest ID; no age purge |
+| `image_ai_analysis_jobs` | Missing gallery or image | Unique job key; completed jobs have no generic age purge |
+| `image_thumbnail_variants` | Missing image or deterministic duplicate | Metadata only, image/size/format identity, keep lowest ID; report unsupported sizes/formats |
+| `navigation_data_accounts` | Missing user | User/provider identity; expiry does not remove account |
+| `navigation_data_cache` | Explicitly elapsed expiry or deterministic duplicate | Unique cache key, keep lowest ID |
+| `admin_remember_tokens` | Missing user, expired or explicitly revoked | Unique selector |
+| `password_reset_tokens` | Missing user, expired or used | Unique selector |
+| `auth_rate_limits` | Generic cleanup: last attempt older than 24 hours and no live lock | Bucket/subject-hash identity |
+| `mobile_webdav_upload_tokens` | Missing user or gallery | Unique path token; preserve disabled credentials |
+| `user_google_accounts` | Missing user | Separate uniqueness of user ID and Google subject |
+| `user_openai_text_settings` | Missing user | One row per user |
+
+Protected content and state:
+
+- Keep galleries, images, taxonomy (including unused tags), Admin accounts and workflow ledger decisions. The duplicate detector and FK cascades own ledger removal; there is no generic duplicate rule for ledger rows.
+- Preserve imported `flight_map_nav_points` under navigation refresh. Keep `maintenance_jobs` as Maintenance Center history and preserve unknown/compatibility `app_settings` unless a dedicated migration proves removal.
+- Attachment owners reconcile `gallery_attachment_usage_state` and `gallery_attachment_usage_items`. Generic maintenance cannot discard dirty generations. Originals and sidecars remain authoritative, and gallery deletion cascades.
+- Preserve `admin_logs`, immutable `database_maintenance_audit_log`, `telemetry_settings`, `telemetry_job_runs`, current `schema_migrations` and legacy `migrations`. Admin log retention requires separate explicit policy.
+- Retention for `telemetry_sessions`, `telemetry_events`, `telemetry_hourly_metrics`, `telemetry_daily_metrics` and `telemetry_db_query_metrics` belongs to [telemetry maintenance](docs/TELEMETRY_0105_REPAIR.md#independent-retention-and-archival).
 
 ### Cleanup confidence and execution
 
@@ -2761,149 +2300,29 @@ Rules:
 
 ## Phase 1.0 Viewer Account HTTP Use
 
-[Viewer HTTP](ARCHITECTURE.md#phase-10-viewer-account-http-boundary) adds no schema.
-Reuse the Phase 0–0.7 invitation, staging/capacity, account, verification,
-session, remember, reset, rate-limit and security-event tables in
-[Core Tables](#core-tables).
-
-Admin invitation lists return operational metadata and staging status only,
-never token hashes. Creation checks durable capacity conservatively without
-granting authority or consuming capacity. Atomic
-`viewer_registration_activate_verified()` retains the singleton lock and recount.
-Pending rows store no password. Scanner-safe email verification precedes
-short-lived server-side password/activation authority. Viewer mail uses the
-existing PHP-mail/SMTP transport after approved mail-abuse budgets, with no
-queue or transport tables. Remember rows store selector and verifier hash;
-only the dedicated browser cookie holds the plaintext verifier.
+Reuse [the Viewer foundation tables](#viewer-identity-and-security-foundation-tables) without additional DDL. [Reachable account HTTP](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-10-reachable-http-boundary) exposes Admin invitation metadata/staging status without hashes. Invitation creation conservatively checks durable capacity without admitting an account. Keep scanner-safe verification before short-lived activation authority, existing PHP-mail/SMTP after mail-abuse admission, and the plaintext remember verifier only in the dedicated cookie. Use `viewer_registration_activate_verified()` and its locked recount.
 
 ## Phase 1.1 Viewer Favourites Use
 
-Reuse `viewer_favourites` from `202608180001_viewer_security_foundations.php`.
-The composite account/image key prevents races and duplicate rows. Cascades
-remove stale references only, without granting or mutating media access.
-
-Adds lock the account row with `SELECT ... FOR UPDATE`, verify active security
-version, count under lock and enforce `max_viewer_favourites_per_account`.
-Removal targets only the current viewer's reference. Persist no permission
-snapshot, gallery password, share token, visibility or media URL. Resolve
-owned image IDs through current source authorization before rendering; stale
-inaccessible references grant or disclose nothing. See [HTTP and UI ownership](ARCHITECTURE.md#phase-11-viewer-favourites).
+Reuse `viewer_favourites` from `202608180001_viewer_security_foundations.php`. Under the account lock verify active security version, count and enforce `max_viewer_favourites_per_account`. Composite uniqueness backstops races. Remove only the current Viewer reference. Store no permission snapshot, password, share token, visibility or media URL; resolve current source access before rendering. See [Favourites](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-11-reachable-favourites-boundary).
 
 ## Phase 1.2 Viewer Account Lifecycle HTTP Use
 
-Reuse `202608180004_viewer_account_lifecycle_foundations.php` with the existing
-viewer authority, content, event and capacity tables; no new migration.
-[Lifecycle HTTP](ARCHITECTURE.md#phase-12-viewer-account-lifecycle-http-wiring)
-delegates to the transactional [Phase 0.7 contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-07-final-lifecycle-and-content-authorization-boundary).
-
-Password change locks/revalidates account and security version, updates hash
-and timestamp, advances the version, revokes prior viewer authority and clears
-only viewer authentication. No Admin tables or session/remember keys participate.
-
-Email request stages only candidate/hash/expiry/account/version data. GET
-inspection consumes nothing. Confirmation locks account and request, rechecks
-expiry, cancellation, version and uniqueness, updates durable and normalized
-email, increments version, consumes one request and cancels competing requests.
-Replay, stale or losing confirmations cannot switch email again.
-
-`viewer_account_delete()` invalidates the security version, revokes applicable
-collection shares, records a bounded security event and deletes the viewer.
-Account-owned sessions, tokens, staged changes and content cascade. Galleries,
-images, Smart Galleries and gallery-share rows never cascade from this action.
+Reuse `202608180004_viewer_account_lifecycle_foundations.php` without new DDL. The [transactional Viewer lifecycle](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-07-final-lifecycle-and-content-authorization-boundary) owns password/version rotation, read-only email inspection and serialized confirmation, and account deletion. On confirmation, update durable and normalized email, increment version, consume the eligible request and cancel competitors atomically. Replay or stale confirmation cannot change email again. `viewer_account_delete()` revokes applicable shares, records a bounded event and deletes Viewer-owned state, preserving galleries, images, Smart Galleries, gallery share links and Admin authority.
 
 ## Phase 2.0 Private Viewer Collections Use
 
-Phase 2.0 adds no database migration. It activates the existing
-`viewer_collections` and `viewer_collection_items` tables created by
-`202608180001_viewer_security_foundations.php`. The existing `description`
-column and `viewer_collection_share_tokens` table remain dormant and are not
-exposed by the Phase 2.0 service/controller.
-
-`viewer_collections.viewer_account_id` is the authoritative owner foreign key.
-Every object lookup/mutation includes the current viewer id in the predicate.
-Collection creation locks the `viewer_accounts` row before counting against
-`max_viewer_collections_per_account`, while item mutation/reorder locks the
-owned `viewer_collections` row before checking
-`max_viewer_items_per_collection`. The composite primary key
-`(viewer_collection_id, image_id)` is the duplicate/race backstop. New items
-receive bounded integer `position` values and reorder normalizes positions
-transactionally.
-
-`viewer_collection_items` stores no path, thumbnail URL, password, gallery share
-token, cached permission, or copied authorization decision. Rendering first
-reads owner-scoped image ids/order and then resolves current authoritative
-image/gallery rows through the no-admin-bypass viewer source policy. A row may
-survive a temporary access loss; inaccessible items disclose no protected source
-metadata. Image deletion and collection/account deletion continue to use the
-existing foreign-key cascades, but collection deletion never cascades into
-`images`, `galleries`, `viewer_favourites`, Smart Galleries, or gallery
-share-link tables.
+Reuse existing collection/item tables without new DDL. Scope every lookup/mutation by authoritative `viewer_collections.viewer_account_id`. Lock account to enforce `max_viewer_collections_per_account`; lock owned collection to enforce `max_viewer_items_per_collection`, assign bounded positions and normalize reorder atomically. Keep composite uniqueness and one-way cascades. Store canonical image references/order only, without cached access or media credentials. A retained reference after access loss discloses no protected metadata. The [private collection boundary](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-20-reachable-private-collection-boundary) does not expose description or shared authority.
 
 ## Phase 2.5 Admin Viewer Security Controls
 
-Scheduled viewer maintenance compares each authoritative recount with the value
-read under its capacity or rate-limit bucket lock. An unchanged counter keeps
-its stored timestamp. Singleton creation retains the existing atomic bootstrap,
-and cleanup still deletes eligible expired rows before recounting.
-
-Phase 2.5 adds no migration. Suspend and Restore reuse the existing
-`viewer_accounts.status`, `security_version`, `suspended_at`, and the
-already-prepared viewer authentication/lifecycle token tables. The existing
-account-state transition runs under a viewer-row lock and increments
-`security_version`; it revokes active `viewer_sessions` and
-`viewer_remember_tokens`, invalidates outstanding `viewer_password_reset_tokens`
-and durable `viewer_email_verification_tokens`, cancels pending
-`viewer_email_change_requests`, and revokes `viewer_collection_share_tokens`
-created by the affected viewer. Restore performs the same authority rotation
-while returning the durable account status to `active`, so rows revoked before
-suspension are never made valid again.
-
-Admin Sign out everywhere also adds no storage. It reuses central viewer
-authentication invalidation to increment `security_version`, revoke all current
-viewer session and remember rows, and invalidate outstanding reset authority
-while leaving `viewer_accounts.status`, password hash, `must_change_password`,
-favourites, collections, collection items, and dormant collection-share
-capabilities unchanged. An account suspended/restored through Phase 2.5 retains
-`must_change_password=1` when it was administrator-provisioned with a temporary
-password.
-
-These operations never delete or update canonical `images`, `galleries`, Smart
-Gallery definitions, gallery share-link rows, or the administrator
-`users`/persistent-auth domain. The viewer frontend feature switch is not a
-storage prerequisite for Admin security operations; schema uncertainty still
-fails the relevant mutation closed.
+- Scheduled cleanup deletes eligible expired rows before recount under the corresponding capacity or limiter lock. Preserve timestamps for unchanged counters and atomic singleton bootstrap.
+- Suspend/restore locks the Viewer row, rotates security version, revokes sessions/remember/shares created by the Viewer, invalidates resets and durable verification, and cancels pending email changes. Restore cannot resurrect revoked authority or clear a temporary-password obligation.
+- Sign out everywhere revokes sessions, remember and reset authority via a version bump. Preserve lifecycle, password/hash flag, collections, items, favourites and share capabilities. Apply schema checks independently of the Viewer frontend switch. Preserve canonical media and Admin state. See [Admin security controls](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-25-administrator-viewer-account-security-controls).
 
 ## Phase 3.0 Collection Share Storage Use
 
-Phase 3.0 adds no migration. It activates the existing
-`viewer_collection_share_tokens` table from
-`202608180001_viewer_security_foundations.php`: `id`, `viewer_collection_id`,
-nullable `created_by_viewer_account_id`, unique `token_hash`, `created_at`,
-optional `last_used_at`, `expires_at`, and `revoked_at`, with the existing
-collection/state, creator/state, and expiry indexes. The database never stores a
-plaintext share token, complete share URL, reversible display copy, copied
-collection title, or source-gallery permission snapshot.
-
-One active share per collection is an application-level Phase 3 product
-invariant serialized by the authoritative `viewer_collections` row lock.
-Create/replace locks the viewer account, owned collection, and unrevoked share
-rows in one transaction, revokes every previous unrevoked row, then inserts one
-SHA-256 authority hash with a 30-day expiry. Historic revoked/expired rows may
-remain. Revoke marks unrevoked rows with `revoked_at` and does not delete the
-collection, items, favourites, images, galleries, or gallery shares.
-`last_used_at` is best-effort exchange telemetry only and is not human-open
-proof or authorization state.
-
-The existing foreign key from
-`viewer_collection_share_tokens.viewer_collection_id` to `viewer_collections.id`
-keeps collection deletion authoritative and never points toward `images`. Owner
-account deletion continues to remove/cascade viewer-owned collections and shares
-without touching source media. Account suspension explicitly revokes created
-shares through the established lifecycle transition; restoration never clears
-`revoked_at`. Sign out everywhere does not mutate share rows. Share schema
-inspection is intentionally separate from `viewer_collections_schema_status()`,
-so missing/unknown share storage fails sharing closed without disabling private
-collections.
+Reuse `viewer_collection_share_tokens` and its collection/state, creator/state and expiry indexes. Lock account, owned collection and unrevoked shares in one transaction. Revoke prior unrevoked rows, then store one unique hash with 30-day expiry. Never persist plaintext/URL/display copies, title or source authorization. `last_used_at` is best-effort exchange telemetry. Revocation does not delete content. Suspension revokes created shares, restore never clears revocation, and sign-out-everywhere leaves shares alone. Inspect share readiness separately from `viewer_collections_schema_status()`; refusal affects sharing only. See [unlisted read-only sharing](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-30-unlisted-read-only-collection-sharing).
 
 ## Cooperative galleries foundations
 

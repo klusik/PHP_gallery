@@ -1462,114 +1462,47 @@ dependency.
 
 ## Threat-model mapping
 
-1. **Automated account creation:** no public registration exists, but the staged
-   service already combines invite/open policy, IP/subnet/identifier/global rate
-   limits, unique-email deduplication, and a hard pending-row cap. Durable
-   account activation now exists only as a route-free, session-bound
-   transactional service behind verified staging and a hard account cap.
-2. **Credential stuffing:** viewer login policies support IP,
-   account/identifier, subnet, and global controls; persistent sessions are
-   revocable/versioned.
-3. **Password spraying:** distributed/target-spread attempts can be constrained
-   by source/subnet/global buckets in addition to per-account limits.
-4. **Brute-force login:** fixed policies, hashed subjects, server-side counters,
-   password hashing, account state, and session invalidation primitives are
-   prepared.
-5. **Account enumeration:** no endpoint exists; future APIs are documented to
-   return generic unauthenticated responses.
-6. **Email bombing:** no viewer mail transport exists; the mandatory
-   pre-delivery authorization boundary now enforces layered
-   recipient/client/global budgets and cooldowns before any future transport may
-   run.
-7. **Password-reset abuse:** reset tokens are high-entropy, hashed, expiring,
-   version-bound, invalidatable, single-use; future request endpoints must rate
-   limit before sending.
-8. **Verification-token guessing:** pending registration and durable-account
-   verification use 256-bit default random authority, hashed storage, expiry,
-   and single-use semantics.
-9. **Reset-token database theft:** database contains only fast hashes of 256-bit
-   random authority, not plaintext reset capability.
-10. **Session fixation:** viewer session establishment rotates the PHP session
-    id before storing viewer state.
-11. **Session theft:** server-side hashed viewer session authority supports
-    expiry/revocation and security-version invalidation; HTTPS remains
-    operationally required for secure transport.
-12. **Persistent-login token theft:** selector/verifier model stores only
-    verifier hash, binds security version, supports revoke/expiry; successful
-    internal restoration rotates selector/verifier authority atomically before
-    establishing a normal viewer session.
-13. **CSRF:** viewer mutations have a separate random/hash-equal CSRF namespace;
-    administrator CSRF authority is not reused.
-14. **Stored XSS in collection metadata:** schema stores bounded plain text
-    only; no HTML/Markdown rendering is introduced; future output must escape.
-15. **Reflected XSS:** no viewer route exists; future responses must use
-    existing escaping/response helpers and not reflect raw identifiers/tokens.
-16. **IDOR/BOLA:** owner ids are explicit in schema; future service mutations
-    must constrain queries by viewer owner and not authorize by object id alone.
-17. **Unauthorized collection modification:** future writes require
-    authenticated viewer plus ownership-constrained SQL and CSRF.
-18. **Sharing-token guessing:** future collection tokens use high-entropy opaque
-    random authority with unique hashed storage.
-19. **Share-token leakage:** raw token is never stored or logged; security event
-    context excludes URLs/tokens; tokens are revocable/expirable/rotatable.
-20. **Access after gallery permissions change:** collection/favourite rows
-    contain references only; canonical source access must be re-evaluated at
-    request time.
-21. **Private media through shared collection:** container share authority is
-    structurally separate from gallery/media share authorization and cannot
-    carry image permissions.
-22. **Fake client-IP proxy headers:** forwarded headers are ignored unless the
-    direct peer and header family are explicitly trusted.
-23. **Rate-limit table exhaustion:** fixed buckets plus serialized hard subject
-    caps bound attacker-controlled row admission; stale rows are reclaimed out
-    of band.
-24. **Database row/resource exhaustion:** centralized content quota
-    configuration exists; Phase 1.1 favourite adds serialize on the viewer
-    account row before enforcing the bounded per-account favourite cap, pending
-    registration has a serialized hard row cap, durable account creation has a
-    separate serialized installation cap, and active session/remember rows have
-    per-account caps.
-25. **Race conditions:** database unique constraints,
-    invitation/verification/account/token row locks, serialized
-    pending/durable-account admission, deterministic session/token caps,
-    serialized rate-limit bucket admission, security-version checks, and
-    deletion-time capacity locking protect Phase 0 through Phase 0.7 invariants.
-    The optional real-DB harness can exercise the strongest InnoDB guarantees
-    rather than treating static SQL review as live concurrency.
-26. **Account suspension bypass:** only `active` accounts may establish/retain
-    viewer sessions; remember-token verification also checks current account
-    state.
-27. **Session survival after password reset:** security-version increment plus
-    explicit session/remember/reset revocation is the implemented internal
-    invalidation boundary.
-28. **Security-event secret leakage:** event keys/context are bounded and
-    allowlisted; token/password/email/url fields are not accepted; IP/UA are
-    keyed fingerprints.
-29. **Cache leakage of authenticated/private content:** viewer/auth pre-auth
-    session presence forces the existing `no-store` branch without a viewer DB
-    query; the private favourites page and viewer mutation responses preserve
-    that boundary while anonymous galleries remain viewer-independent.
-30. **Admin/viewer identity confusion:** separate tables, session namespace,
-    services, and regression tests ensure `current_user()` remains admin-only
-    and gallery admin bypass never checks `current_viewer()`.
-31. **Stolen long-lived session used for account takeover:**
-    password/email/delete transitions require separate recent credential proof
-    bound to current session/account/security version; remember restoration does
-    not satisfy it.
-32. **Email-change scanner/replay:** token inspection is non-consuming, final
-    authority is separate server-side confirmation state, the request is
-    version-bound/single-use/cancellable, and the account row plus unique
-    normalized email constraint are re-checked under transaction.
-33. **Account deletion capability residue:** deletion revokes cross-owned
-    viewer-created collection shares and cascades account-owned auth/content
-    authority while reconciling the durable-account counter transactionally.
-34. **Protected media through viewer references:** canonical Phase 0.7
-    source-image resolution deliberately omits the administrator bypass and
-    re-evaluates current gallery/password/share/NSFW authority without returning
-    metadata on denial.
-35. **Misleading viewer-controlled labels:** future plain-text metadata requires
-    valid bounded UTF-8 and rejects unsafe ASCII/bidi controls; HTML escaping
-    remains an output responsibility.
+The [original numbered threat-to-control matrix](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/VIEWER_SECURITY_FOUNDATIONS.md#L1464-L1573) records the route-free
+foundation baseline. Current reachable flows are below. Keep these shared
+controls across all later phases:
+
+- **Identity and account access:** isolate viewer/admin tables, session state,
+  CSRF and authorization. Admit active accounts only. Combine fixed source,
+  subnet, identifier/account and global rate controls with hashed subjects,
+  account state and revocable/versioned sessions. Keep generic unauthenticated
+  results. Trust forwarded client IP only from explicitly trusted peers and
+  configured header families.
+- **Registration and mail:** normalize/deduplicate emails. Serialize pending
+  and durable admission against their separate hard caps. Apply policy, verified
+  staging and session-bound activation. Authorize and rate-limit recipient,
+  client and global delivery independently, with cooldowns before transport.
+- **Authority and replay:** store hashes of high-entropy verification/reset/share
+  tokens; verification/reset authority defaults to 256 random bits. Enforce
+  expiry, single use and revocation as applicable. Rotate PHP session ID at
+  login, require secure transport and bind hashed viewer session and remember
+  authority to security version. Atomically rotate successful remember authority
+  before normal session establishment. On reset increment security version and
+  revoke sessions/remember/reset authority.
+- **Sensitive transitions:** require recent interactive proof bound to session,
+  account and security version for password/email/delete, excluding remember
+  restoration. Inspect email change without consuming it. Require separate
+  server-side confirmation, expiry/version/cancellation checks, and transactionally
+  recheck the account and normalized-email uniqueness. Delete account-owned
+  authority and revoke viewer-created shares across ownership; reconcile the
+  durable-account counter in the transaction.
+- **Content isolation:** ownership-constrained mutations require viewer and CSRF.
+  Favourites and collections reference media without caching permission. Recheck
+  gallery/password/share/NSFW access without admin bypass for viewer references.
+  Container shares grant no source-media access. Denials emit no metadata.
+  Require bounded valid plain UTF-8, reject unsafe ASCII/bidi controls and escape
+  output. Never reflect raw identifiers or tokens in public errors.
+- **Bounds and privacy:** enforce serialized rate-table subject caps, bounded
+  session/remember and content quotas, unique/locked token/account transitions,
+  and stale-row cleanup. Use HMAC-keyed IP/UA fingerprints and bounded allowlisted
+  security fields without token/password/email/URL leakage. Viewer/pre-auth
+  presence selects no-store without a viewer DB query; private favourites and
+  mutations preserve it while anonymous galleries remain viewer-independent.
+  Distinguish real InnoDB races from static review.
 
 ## Phase 0/0.5/0.6/0.7 tests
 

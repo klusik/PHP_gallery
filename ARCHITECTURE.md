@@ -93,46 +93,35 @@ their counters do not replace central SQL observations or establish worker exit.
 
 ## WinApp desktop composition
 
-WinApp is Qt-only. The stable `gallery_watch_upload.pyw` bootstrap handles
-early flags before desktop imports. `uploader/launcher.py` assembles CLI
-and desktop startup. `uploader/qt_startup.py` supervises the same executable's
-Qt child with a bounded nonce-bound readiness handshake. The PyInstaller
-onedir package has one executable, interpreter, updater and profile. There is
-no GUI selector or Tcl/Tk fallback. A failed Qt launch reports a repair error;
-headless commands remain independent of desktop initialization.
+Use [WinApp source ownership and tests](CODEMAP.md#winapp-source-ownership) and
+[Qt composition](docs/WINAPP_GUI_BACKENDS.md#composition) for launcher, capture,
+Import, AI, Photos and report presentation. The stable
+`gallery_watch_upload.pyw` handles early flags before composition. The launcher
+keeps headless CLI independent and supervises the same executable's Qt child
+with bounded nonce-bound readiness. One onedir runtime, executable, interpreter,
+profile and updater own startup. Failed Qt launch reports repair. No selector
+or Tk/Tcl fallback. Qt Quick's virtualized grid and retained Lightbox depend on
+host graphics support.
 
-Watcher runtime and durable state live under `uploader/watcher/`; its
-`workers/` package owns background execution. Configuration policy remains in
-`watcher/configuration.py`; `qt_application.py`, `qt_capture.py`,
-`qt_import.py` and `qt_settings.py` own current presentation. Manual
-import and AI use the existing `uploader/imports/` and `uploader/ai/`
-owners. Approved active capture restart uses durable continuation records.
-Qt Widgets presents the shell, forms and tables; Qt Quick virtualizes the
-photo grid and retains the Lightbox frame across layout changes. Scene-graph
-acceleration depends on the host device and driver.
-
-Linked-gallery transport, request attempts, media and session lifecycle are
-owned by `uploader/linking/`; `app_linking.py` remains a narrow import
-facade. Current linking and gallery presentation lives under
-`uploader/photos/qt/` and the Qt Photos modules. Report labels live in
-`uploader/translation_catalog/`, with `flight_report_translations.py`
-retaining the lookup API. Report rendering lives under
-`uploader/flight/reports/`; `flight_report.py` remains a compatibility
-import facade. `qt_operator_views.py` and `qt_flight_reports.py` own
-the Flight presentation.
-
-Shared services and saved profile formats survive upgrades without the retired
-UI. Remove any discovered Tk remnants in the same change; preserve required
-behavior, regression coverage and historical proof. See the binding
-[Qt-only runtime policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+Keep `app_linking.py`, `flight_report.py` and `flight_report_translations.py`
+as supported navigation/import facades. Their owners are `uploader/linking/`,
+`uploader/flight/reports/` and `uploader/translation_catalog/` respectively.
+`qt_operator_views.py` and `qt_flight_reports.py` own Flight presentation.
+Preserve existing saved profile formats and use the binding
+[Qt-only runtime policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy)
+for retired code, coverage and historical proof.
 
 ## WinApp updater and installed verification
 
-`self_update.py` owns release discovery and verified downloads,
-`qt_update.py` owns Qt update presentation, and `update_helper.py` owns
-the external installer handoff and helper UI. `qt_settings.py` owns Settings
-presentation. `winapp/qualify_installer_updates.py` runs the installed update
-audit. Use the supported hosted verification in `TESTING.md`.
+`self_update.py` owns release discovery and verified download. `qt_update.py`
+and `qt_update_progress.py` own Qt presentation. `update_helper.py` owns the
+external installer handoff. `qt_settings.py` owns Settings presentation.
+Use [update and native process safety](winapp/README.md#updating-the-windows-application),
+[process compatibility](docs/COMPATIBILITY_LIFECYCLE.md#winapp-update-process-exit)
+and [installer change detection](RELEASE.md#windows-installer-change-detection).
+`winapp/qualify_installer_updates.py` owns installed verification. Separate
+native predecessor/upgrade evidence from source-mode and headless checks in
+[Testing](TESTING.md#headless-installer-dependency-checks).
 
 ## Native gallery presentation and single-field editing
 
@@ -141,7 +130,7 @@ site/account `.view.json` file. `gallery_view_order.py` reverses a complete
 bounded read-only catalogue and pages it locally; fresh snapshots reapply the
 rule to new uploads. The server receives no presentation preference.
 
-`app_linking_gallery_edit.php` extends the existing fixed media POST with
+The existing fixed media POST delegates to `app/services/app_linking_gallery_edit.php` for
 `gallery_edit_read` and `gallery_edit`. An exact Admin Photos scope must include
 new browser-approved `gallery:edit` authority. A full text/revision snapshot is
 read before editing. Writes carry exactly one of title, description, NSFW or
@@ -158,27 +147,18 @@ changes reported for review.
 
 ## Public native-client discovery
 
-The following implementation history includes descriptions of the pre-2.2.0
-desktop. Tk-specific owners, rendering paths, measurements and defaults in
-that history are retired, not current interfaces. For present GUI ownership
-and mandatory removal of discovered remnants, use
-[WinApp desktop composition](#winapp-desktop-composition) and the
-[Qt-only runtime policy](docs/WINAPP_GUI_BACKENDS.md). Shared protocol and
-authorization contracts remain applicable at their current owners.
-
-The public `app_linking_discovery` page uses the standard route table and
-runtime loader at `index.php?page=app_linking_discovery`. Version-1 discovery
-checks the canonical issuer, independent linking secret, core schema and
-ready optional capability owners. The saved website address supplies the
-issuer, including its exact mount. Installation and update provision the
-secret in `app_link_installation_key`. Nonempty legacy issuer and secret
-overrides retain precedence. Discovery reads the key and readiness without
-writing them. It returns `available: false` unless all
-required linking storage is ready; an unknown optional capability hides only
-that operation. GET and HEAD have matching headers, HEAD has no body, and other
-methods return 405. Responses omit identities, credentials, galleries,
-database settings and internal capability details. The route bypasses visitor
-maintenance scheduling; legacy gallery-scoped `pgu_` uploads remain separate.
+Use the [discovery HTTP contract](docs/APP_LINKING_PHASE_0.md#discovery-route-contract)
+for version 1 at `index.php?page=app_linking_discovery`. Exact issuer/mount
+comes from the saved website address; explicit nonempty legacy issuer/secret
+overrides take precedence. Install/update provisions `app_link_installation_key`;
+discovery only reads it. Confirm all required schema; unknown optional storage
+hides only that operation. GET/HEAD use matching representation headers, HEAD
+has no body and other methods return 405. Disclosure remains readiness only:
+no identities, credentials, galleries, DB/settings or internal capability detail.
+Skip visitor maintenance; gallery-scoped `pgu_` remains independent. GUI owners
+follow [WinApp desktop composition](#winapp-desktop-composition) and
+[Qt-only policy](docs/WINAPP_GUI_BACKENDS.md); pre-2.2.0 Tk implementation is
+historical.
 
 Discovery reuses the `public-robots` HTTP closure and lazily loads the linking
 owner via its recorded deferred call; other robots/public/media routes do not
@@ -190,89 +170,57 @@ the public query parser and authorized SQL metadata matching. Follow
 [runnable checkout handoff](#runnable-checkout-handoff) for generated routes,
 including disabled capabilities, hosted exact-SHA output and localhost smoke.
 
-The optional `galleries:tree-v1` capability extends the existing
-`app_linking_galleries` GET route with exclusive `tree=1` and an optional
-64-character `revision`. It uses the existing controller, listing service and
-authorized gallery model, without a new runtime owner, consent scope or schema.
-A single bounded SELECT reads a consistent ordered catalogue; a final live
-grant/account/scope check precedes revision comparison. Complete trees are
-limited to 10,000 rows and 4 MiB of encoded JSON. Larger or unavailable trees
-return a generic refusal and leave ordinary pagination available. A matching
-revision produces a small no-store unchanged envelope; it saves transfer and
-client updates, not the server's current authorization/catalogue read.
+Negotiated `galleries:tree-v1` extends the existing GET listing with exclusive
+`tree=1` and optional 64-character revision. Follow the [exact complete/unchanged
+envelopes and pagination fallback](docs/APP_LINKING_PHASE_0.md#experimental-linking-implementation-and-operating-prerequisites).
+Keep the existing listing controller/service/model and one bounded ordered
+authorized SELECT, 10,000 rows/4 MiB complete response cap, final grant/account/
+scope check and private no-store reply. A matching revision saves transfer,
+not authorization or current catalogue work. No new scope, module or schema.
 
-WinApp's main **Connect website** action accepts the PHP Gallery installation's
-address and can suggest it from the saved API endpoint. The chooser keeps
-its selection independent of the upload destination. Remote addresses use
-verified HTTPS. The literal
-public request path confirms the configured issuer and exact mount; internal
-`SCRIPT_NAME` rewrites do not define that public address. The linking controller
-generates its start/login/consent routes from the verified public issuer and
-keeps owner-only grant inspection independent of issuance readiness. The literal
-`http://localhost` issuer permits temporary and rolling access when both endpoints of
-the PHP request are loopback and the configured authority and mount match.
-WinApp connects only to loopback for that issuer and refuses redirects. The
-scheme is part of the binding. Legacy offline consent requires HTTPS. On Apache
-with `mod_fastcgi`, the gallery's `.htaccess` passes linking bearer headers
-through the CGI environment. The linking controller reads the existing
-`REDIRECT_HTTP_AUTHORIZATION` value when Apache redirects to PHP.
-Confirming the address requests gallery listing, plus upload when the local
-Windows or macOS profile and server support it. Compatible servers offer
-explicit rolling consent with the exact `rolling_access offline_access`
-suffix. Older servers use the temporary link. After exchange, WinApp shows the verified installation
-address and loads the first gallery page. The gallery picker opens next to
-that address. Watcher and Import show the selected upload destination. On
-macOS, the source app keeps the second mode record in a private, locked
-profile file. The mode record identifies the destination. The temporary
-token stays in memory.
-Settings owns advanced permission requests and link management.
+**Connect website** suggests installation address from the saved API endpoint
+and keeps browsing choice separate from upload target. Use [issuer and old
+profile compatibility](docs/COMPATIBILITY_LIFECYCLE.md#identity-linking-and-legacy-uploads).
+Confirm configured issuer and exact mount from the public request path,
+independent of rewrite `SCRIPT_NAME`. Start/login/consent use verified public
+issuer; owner-only inspection does not depend on issue readiness. Use verified
+HTTPS or literal direct `http://localhost` with both loopback endpoints, exact
+authority/mount and no redirects; scheme is binding. Legacy offline requires
+HTTPS. Preserve Apache `mod_fastcgi` bearer-header forwarding and linking
+controller fallback to `REDIRECT_HTTP_AUTHORIZATION`.
 
-The native client starts linking by POSTing to the exact discovered issuer and
-receives a version-1 handoff with a random short-lived, non-authorizing request
-handle and the exact issuer start URL. The handle reuses the existing hashed
-claim and PKCE request; no schema migration is required. The browser stores it
-in the session, removes it from the visible URL before ordinary Admin login,
-then binds it after login with CSRF protection. The current session displays
-the exact permissions and expiry policy for explicit consent. Access tokens
-last up to 15 minutes. Only Approve or Cancel starts the existing one-use PKCE
-loopback exchange. Duplicate, mismatched, expired and replayed handles fail.
-The handle alone grants neither authorization nor credentials. The original
-gallery-scoped `pgu_` workflow remains independent.
+Follow the [browser exchange](docs/APP_LINKING_PHASE_0.md#experimental-linking-implementation-and-operating-prerequisites):
+POST exact issuer for short-lived non-authorizing hashed claim/PKCE handoff.
+Remove its handle from the visible URL, bind it to the logged-in Admin session
+with CSRF, then show exact permission/expiry choices. Only Approve/Cancel
+starts one-use exchange; duplicate, mismatched, expired and replayed handles
+fail. Access lasts at most 15 minutes. Request listing and conditional
+client/server-supported upload; explicit `rolling_access offline_access` on
+compatible servers, temporary link otherwise. Load first page and show
+verified address beside picker, but select Watcher/Import target independently.
+macOS stores the mode record under its private locked profile; temporary token
+stays in memory. Advanced permissions and link management belong to Settings.
 
-Claim, consent and grant revocation send the installation's origin with
-same-origin cookies and refuse redirects. Each POST uses only the site's
-root as its referrer. Firefox interprets an empty Fetch referrer as
-`no-referrer` and can send `Origin: null`. The root URL preserves exact
-origin validation without exposing the current page path or query.
-The document's `no-referrer` policy applies to the loopback navigation.
+Browser claim, consent and revoke use same-origin cookies/CSRF, reject redirects
+and POST only site-root as referrer. This preserves exact Origin in Firefox
+without page path/query; navigation to loopback keeps document no-referrer.
+The [bounded Security log contract](docs/COMPATIBILITY_LIFECYCLE.md#identity-linking-and-legacy-uploads)
+retains request, browser, claim, consent and exchange phases. Controllers classify
+outcomes and resolve Admin ID when available; service filters fixed reasons,
+registered scopes and loopback IP families. Separate attempt/exchange
+references correlate handles and PKCE. Diagnostic admission never governs
+linking and a prepared callback does not prove WinApp received it.
 
-Browser linking records request, browser, claim, consent and initial exchange
-outcomes through the existing Security category in Admin Logs. An independent
-diagnostic budget bounds log growth and never admits or refuses linking.
-Controllers classify the response and provide the resolved Admin ID when
-available. The linking service filters fixed reasons, registered scopes and
-loopback IP families before using the existing log service. Short references
-correlate the handle through consent and the PKCE proof through initial
-exchange. The server can report that it prepared the callback URL. Receipt
-of that callback happens in WinApp.
-
-The experimental native-linking owner also accepts the explicitly consented
-`link:identity galleries:list` bundle. The bounded gallery endpoint returns
-only server-owned ID, parent ID and title; it includes private and unpublished
-galleries because ordinary Admins have catalog access. Grant, exact issuer,
-token, expiry and current Admin role are rechecked in the same query that
-reads each page. An invalidated grant is refused rather than represented as an
-empty page. The original `link:identity` grant cannot list galleries.
-The distinct `gallery:upload` bundle requires explicit consent for upload to
-all ordinary Admin galleries, including private and unpublished galleries.
-Listing or selecting a gallery alone grants no upload rights. Rolling access
-renews both refresh-family deadlines for seven days on authenticated bearer
-use or rotation. The refresh token inherits those deadlines. The transaction
-locks the user, grant, family and token in order. Legacy offline consent
-retains its 30-day absolute limit and seven-day idle limit. The server stores
-hashes and revokes the family on detected replay. Rolling rotation can prune
-consumed hashes after seven days and retains the 4,096-hash family cap.
-All linking and delegated-upload increments remain experimental and unqualified.
+Only explicit `link:identity galleries:list` lists server IDs, parent IDs and
+titles, including Admin-private/unpublished galleries. Each page rechecks
+grant, exact issuer, bearer, expiry and current Admin role in the same query;
+invalid authority refuses rather than returning an empty list. Listing or
+selection cannot upload; explicit `gallery:upload` covers ordinary Admin
+galleries. See [grant storage and mixed-width scope](DATABASE.md#phase-9-securityauthentication-schema-capabilities)
+for hashed refresh generations, user/grant/family/token lock order, replay
+revocation, rolling seven-day refresh deadlines/pruning and 4,096 cap versus
+legacy absolute 30-day and idle seven-day bounds. Experimental source is not
+installed/deployed qualification.
 
 The separately consented `gallery:read` scope, combined with identity and
 listing and optionally with upload and offline access, permits a selected
@@ -284,25 +232,18 @@ cancel an in-flight response. Old grants do not acquire the new scope, and an
 older server may not support it; the client does not silently downgrade.
 Real Windows, HTTPS deployment and database behavior remain unqualified.
 
-Photos uses the current verified `galleries:list` link for media already
-eligible for anonymous public export. The server rechecks the exact issuer,
-live grant, administrator role, readiness and public policy on each request.
-The policy requires direct non-NSFW photos and a public, listed, normal-access,
-non-NSFW gallery ancestor chain. An explicitly approved `media:admin` link
-adds access to administrator media, including hidden and NSFW galleries and
-photos. The server still checks the live administrator and the photo's direct
-gallery ownership. Media eligible only through the administrator lane is
-transient and served with `no-store`. The legacy `media:read` suffix is
-accepted and presentation settings and tracks require `presentation:read`.
-Browser approval offers the supported rolling permissions for this installation.
-Photo metadata uses bounded eight-item legacy or 64-item opt-in pages.
-Binary responses retain the 16 MiB limit and validator checks. Photos and
-thumbnails have a separate limit of 600 requests
-per IP and 3,600 globally per five minutes. Photos displays a limit on HTTP
-429 and pauses speculative work until Retry. The thumbnail route prefers an
-existing configured rendition and can fall back to the existing public display file within those
-limits. Presentation reads expose up to 32 visible MP3/WAV tracks for local
-WinMM or macOS playback. Both paths reuse the current schema.
+Use [M5 source media policy](docs/APP_LINKING_PHASE_0.md#current-m5-media-and-presentation-source).
+Public export uses verified `galleries:list` (legacy `media:read` accepted),
+direct non-NSFW photos and all-public/listed/normal-access/non-NSFW ancestry.
+Only express `media:admin` grants Admin hidden/unpublished/NSFW lane; recheck
+issuer, live Admin/grant, readiness and exact direct ownership for every read.
+Admin-only bytes remain transient no-store. Separate `presentation:read`
+authorizes settings and up to 32 visible MP3/WAV tracks; consent offers only
+supported rolling scopes. Retain 8-item legacy and 64-item opt-in metadata,
+16 MiB binary/validators, and 600/IP and 3,600/global per five-minute photo/
+thumbnail caps. HTTP 429 pauses speculative work until Retry. Prefer configured
+derivative and only existing public display fallback within limits. No new
+schema; earlier WinMM/AppKit integration remains in the pinned Tk evidence below.
 
 The optional exact capability `media:thumbnail-batch-v1` uses the
 Admin > Features `thumbnail_batch` preference and defaults ON for fresh
@@ -334,47 +275,30 @@ The model accepts an optional atomic work cost, defaulting to one for existing
 Viewer/public callers. Upload binding limits count requests; account/IP/global
 storage limits charge every multipart original, preserving the existing API cap.
 
-WinApp capture admission belongs to `discovery.py` and the version-two journal
-in `watcher/queue.py`, using `state_store.py` durable atomic publication. The
-producer continues independently while one shared consumer resolves only the
-FIFO head. Watcher, import, recovery and one-shot mode share a native profile
-pipeline lease; target leases and server gallery mutation locking remain
-independent. Explicit Finish owns its cutoff and a new final-scan generation,
-never the last error checkpoint. See the queue contract for chronological,
-legacy-migration and uncertain-operation evidence boundaries.
+Use the [uploader queue](docs/UPLOADER_QUEUE.md) for v2 durable capture, FIFO,
+profile/target leases, exact Finish cutoff and required final scan, receipt
+review and uncertain outcomes. Capture's `discovery.py` producer and shared
+head-only consumer remain independent. `watcher/recovery.py` verifies immutable
+receipt review/skip tokens under current upload leases and persists decision
+intent before linked history and queue publication. Repair interrupted
+decisions idempotently; filesystem observations and remote previews/hashes
+cannot acknowledge uploads. Retain existing Resume preview, blocked Finish,
+explicit stop/retention and unblocked Hide.
 
-`watcher/recovery.py` owns explicit head-only receipt confirmation and user skip.
-It validates immutable review tokens under the consumer's current upload leases
-and persists a decision intent before linked-history review and queue publication.
-Interrupted decisions are repaired idempotently before advancing FIFO.
-`watcher/recovery_ui.py` owns the shared Resume preview; `flight_ui.py` exposes
-blocked Finish, explicit stop/retention and always available Hide. Folder
-inspection reads filesystem observations independently from the capture journal.
-Neither remote preview nor hash inventory is an upload acknowledgement.
+Force finish fences exact operation/generation and publishes terminal queue
+decision and capture-plan abandonment before clearing only that UI operation.
+The original request keeps its leases until actual termination; stale callbacks
+cannot restart finalization or claim a capture. Exit remains bounded after
+durable decision, retains unknown outcomes. Ordinary Finish waits for captured
+plans/final scans, not all Watcher threads. Refresh cannot create an empty
+Finish or resume a terminal session.
 
-Force finish separates logical finalization from physical request ownership.
-The app captures the exact operation and queue generation, fences new dispatch,
-and publishes the queue's terminal decision and capture-plan abandonment off Tk.
-FlightUI clears only that operation after verified persistence. The original
-request retains its native leases until actual termination; late callbacks
-cannot restart finalization or claim another capture. Normal Exit is bounded
-after the durable decision and preserves unknown outcomes. Ordinary Finish
-waits for its captured plans and required final scans, rather than every live
-Watcher thread. Refresh cannot create a new empty Finish or resume a terminal
-session. See the queue contract for retained-file and late-receipt semantics.
-
-The desktop launcher creates only the supervised Qt frontend, using Qt Widgets
-for forms and models and Qt Quick for Photos and Lightbox. It ignores old
-desktop preferences. The app-local Qt runtime is configured in the child;
-failure does not launch a different toolkit. The macOS Lightbox can present
-bounded native EDR output without changing image or metadata ownership.
-Shared layout, locale, gallery transport, saved credentials and mode-admitted
-upload and AI workers retain their independent owners. A restart settles AI
-and defers to active Import or Flight PDF writers. Capture and installed
-update continuation require the original verified profile, target, queue and
-matching checkpoint. Verified unfinished Import remains available for review
-on the same saved binding.
-[WinApp Qt-only ownership](docs/WINAPP_GUI_BACKENDS.md).
+Use [Qt composition](docs/WINAPP_GUI_BACKENDS.md#composition) and
+[profile/upgrade compatibility](docs/WINAPP_GUI_BACKENDS.md#profile-and-upgrade-compatibility)
+for supervised Qt-only launch, saved state and bounded native EDR. Restart
+settles AI and waits for active Import or Flight PDF writers. Capture/update
+continuation requires original verified profile, target, queue and checkpoint;
+review unfinished Import on its same saved binding only.
 
 Photos opens by default (`--startup` stays in the tray). Keep the photo
 selection separate from Watcher/Import upload targets. Use the last explicit
@@ -529,19 +453,15 @@ title and parent still match; a changed or unavailable reference prevents
 selection. Local file flushes do not establish power-loss durability. Real database concurrency,
 HTTPS and Windows behavior of creation have not been qualified.
 
-Scope-capacity migration widens the four request, code, grant and refresh-family
-scope columns from exact 64-byte to 255-byte binary storage without rewriting
-grants. Existing short-scope readiness accepts either verified width per table;
-unknown or incompatible metadata fails closed. The separate wide-capacity
-status requires all four expanded columns and does not grant new permissions.
-Each DDL statement can commit independently, so interruption is handled by
-replay rather than rollback. Older code requiring exactly 64 bytes may refuse
-the widened schema; narrowing it is not an automatic recovery path.
-The migration limits each metadata-lock wait to at most five seconds, preserves
-stricter existing settings and verifies restoration when it reduces the value;
-this is not a total DDL
-deadline. Its advisory lease ends before the runner's version checkpoint and
-does not alone serialize concurrent checkpoint writers.
+[Scope-capacity migration](DATABASE.md#phase-9-securityauthentication-schema-capabilities)
+validates each request, code, grant and refresh-family scope column before
+widening 64→255 binary bytes without rewriting grants. Verify either width for
+short-scope compatibility; unknown/incompatible fails closed. All four wide
+columns are required for wide readiness, never new permission. Replay partial
+DDL; older exact-64 readers may refuse and automatic narrowing is prohibited.
+Five-second metadata-lock cap preserves stricter settings and verifies
+restoration. It is not a DDL deadline. Advisory lease ends before the runner's
+checkpoint; it cannot serialize competing checkpoint writers by itself.
 
 The legacy upload controller retains `pgu_` authorization and response
 ownership. Its shared upload service owns the existing gallery lock, storage,
@@ -859,358 +779,168 @@ current growth limits. Current exact-plan review handles structural changes.
 
 ## Gallery music ownership
 
-Attachment accounting uses the SQL-only model
-`app/models/admin_storage_statistics.php`. The existing PDF settings service
-publishes counts/bytes from committed original metadata. PDF/music editor
-writers
-invoke it under their existing file-operation lock; SimBrief download
-publication
-records the original after writing its manifest. The Admin storage
-job imports missing categories once through the deferred attachment reader, then
-aggregates database rows on repeat updates. Import never overwrites a concurrent
-mutation row. The existing storage-statistics SQL owner also owns the derived
-ledger; no extra model file or public filesystem scan is introduced.
-Hosted preparation establishes the generated plan. Original sidecars remain
-authoritative for delivery/integrity. Reporting failure never rolls back
-committed media. Pre-edit generated-plan text contained 98 module-shaped
-entries and 4,505 PHP file references (436 unique); those raw counts were not
-compiled route metrics. The former allowance of two transitive modules,
-max(4, 5%) more direct files, and no duplicate growth is historical policy.
-Current comparison reports exact structural changes for review.
+Use [music](docs/GALLERY_MUSIC.md), [PDF/OFP](docs/GALLERY_PDF.md),
+[Smart source union](docs/SMART_GALLERIES.md#music-from-physical-sources) and
+[music storage](DATABASE.md#gallery-music-storage). These contracts own
+playback, quotas, live albums, sidecar/repository compatibility, multipart album
+upload, storage reporting and safe reconciliation. This section identifies cross-
+domain activation, runtime and accounting boundaries.
 
-Explicit Update all diagnostics use the passive numeric Core observer
-`app/runtime/storage_observer.php` and the private part
-`app/services/admin_storage_refresh/diagnostics.php`. The workflow activates a
-fresh observation window only around its existing phase callback, persists
-merged
-counters between requests and emits a sanitized terminal summary after saving
-the terminal state. Media/index readers and the accounting Model can observe
-their existing operations without importing the workflow service. Typed callback
-sites are registered individually in the runtime dependency contract. The
-historical estimate for this logging batch was two source files and no new
-logical root. Hosted preparation establishes the generated plan; current
-structural deltas are compared with the immutable trusted base for review.
-Phase/operation timings overlap, and native file-call counts are not OS I/O
-proof.
+Attachment accounting uses `app/models/admin_storage_statistics.php` for SQL and
+its derived ledger. PDF/music writers publish committed original byte/count data
+under their file lock through the PDF settings service. SimBrief publishes after
+its manifest. Import missing categories once via the deferred attachment owner
+without overwriting concurrent mutations; later jobs aggregate rows. Sidecars
+remain delivery/integrity authority. Reporting failure cannot roll back media.
+Use photo derivatives then physical-gallery keysets, at most two galleries per
+step; count bounded original sizes without hashing/recurse, including hidden,
+locked, disabled and photo-free galleries. Smart unions add no bytes. Keep
+separate PDF/audio counts/bytes within `total_media_bytes`, partial diagnostics
+for unreadable index/file and passive cached totals. See
+[accounting](docs/GALLERY_PDF.md#admin-storage-accounting).
 
-Storage refresh checkpoint events use diagnostic version 2. They share the
-terminal run ID and report the current stage, phase work, and the duration of
-the step that emitted the checkpoint. The final complete or partial event
-retains the full version 1 diagnostic snapshot. In site maintenance completion
-events, the before/after thumbnail metadata snapshots are in the public state.
-Historical events may also contain copies at the top level.
+The passive `app/runtime/storage_observer.php` and private refresh diagnostics
+part observe only each explicit phase window, persist merged counters across
+requests and report sanitized terminal state after saving it. Models/media
+readers need not import workflow orchestration. Register typed callback sites
+individually. Native file counts do not prove OS I/O; timings overlap.
+Checkpoint v2 shares terminal run ID and reports current stage, phase work and
+step duration. Complete/partial summary retains full v1 data. Site maintenance
+before/after thumbnail snapshots live in public state; historical events may
+retain top-level copies. Database maintenance owns bounded source-word and SQL
+timing analysis: prepare vocabulary once, separate lexical/test/production SQL
+and require table/column co-occurrence in the same complete literal. Preserve
+legacy regex semantics for non-ASCII/punctuation, fresh schema/source/rule counts
+and no persistent analysis cache.
 
-The existing database-maintenance Service owns inspection timing and source-word
-indexing. Its per-source accumulator retains broad lexical references separately
-from production/test SQL evidence and requires table/column co-occurrence inside
-one complete SQL-like literal. Vocabulary is prepared once per inspection;
-non-ASCII/punctuation identifiers keep the legacy regex semantics. All schema,
-source and rule-count inputs stay fresh on every explicit run. No persistent
-source-analysis cache, extra runtime file or logical module is added; inspection
-reuses the already loaded passive Core observer under unchanged closure limits.
+The gallery editor shares a chooser for images, PDF and audio with separate
+existing upload owners, nested Music/PDF/Presentation tabs and guarded native
+form ownership (including sticky Save). Images preloader replaces only its
+container. Music refresh replaces outer `data-music-editor="1"`, never inner
+player/catalog scopes. Preview and bounded album paging remain authenticated
+read-only and never promote originals. Query bounded candidate IDs only.
+Serial writes retain CAS revisions and canonical mutation completion. Playback
+uses the activated scope's playlist and disposes detached audio. Controller
+writes safe Admin-log receipts with stage, selected identity, committed state
+and correlation; no raw exceptions, SQL or absolute paths. On storage failure
+use PHP logs. Distinguish dirty legacy source from absent after verified
+resolution fails; never promote/reconcile dirty snapshots implicitly.
 
-The gallery editor prepares one Media management main tab containing the
-independent
-image manager and existing music/PDF/presentation/artwork forms. The image
-preloader replaces only its original Images container; it does not own sibling
-media sections. One shared file chooser uses the existing image, PDF and audio
-upload coordinators. The gallery view associates the sticky navigation's Save
-button with the existing guarded settings form through native form ownership.
-No new persistence, schema or upload transport is introduced.
+Use gallery media capabilities `gallery_pdf_documents` and `gallery_music`
+independently. Default ON including missing upgrade preferences; saved OFF
+survives replay and blocks dedicated routes, historical OFP alias, editor
+actions and public discovery before loading attachments. SimBrief can update
+text/route with PDF OFF and retain an old original. PDF/music load the full
+existing `gallery-pdf-documents` owner only where needed; authorized flight
+report status/attachment checks acquire it on demand, ordinary photo upload
+does not. No borrowed partial closure. Retain fixed loader/lexical media-ticket
+callback sites; request input chooses no target. Historical closure observations,
+former allowance, estimates and scope remain in the
+[immutable implementation evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/ARCHITECTURE.md#gallery-music-ownership).
+Use current hosted comparison and absolute resource checks for qualification.
 
-The Music workspace distinguishes its catalog player scopes from the outer
-`data-music-editor="1"` mutation owner. Every add/remove/preference refresh
-replaces that outer owner, never an inner catalog table. The existing music
-Controller handles authenticated read-only preview, album pages and assignment
-availability through the gallery editor route. Its shared streamer retains the
-public music protocol after authorization; repository lookup never promotes a
-previewed legacy file. The Model resolves membership only for bounded candidate
-IDs. Serial browser batches reuse canonical mutation completion and fresh CAS
-tokens. Playback reads only the activated player's own playlist, and detaching
-its source disposes audio. These responsibilities reuse existing files and
-logical owners; hosted preparation/FULL still owns closure-budget qualification.
+Authorized photos and Lightbox capability gate the physical or Smart
+presentation link. Shared hero renders wrapping translucent PDF/audio cards
+with the existing metadata queue, serialized duration reader, native
+disclosure fallback and same-identity reopen after canonical replacement.
+`gallery-media-panels.js` owns bounded top-layer geometry, copy/selectable URL
+and compact launcher; miniplayer stays outside the list and forms remain in
+their gallery. Use existing Lightbox scheduler including sparse photo one and
+temporary soundtrack. Desktop fullscreen refusal keeps CSS stage; mobile
+keeps its existing shell. Smart hero shares prepared HTML row and launcher
+without importing the physical Markdown/link wrapper; Smart descriptions are
+escaped plain text. Smart URLs include locale/source filter, omit pagination/
+preview, start at matching first photo. Its canonical full result determines
+sources; shared attachment service rechecks listing/access, excludes hidden
+PDFs even for Admin, uses source-qualified DOM IDs and protected physical URLs.
+Exact-byte music union keeps its independent default-off autoplay; explicit
+launch choices do not rewrite ordinary Smart slideshow state.
 
-Music failure reporting stays in the existing Controller owner and uses the
-shared Admin-log receipt API. The Model distinguishes dirty legacy source
-metadata from absence only after verified source resolution fails; no dirty
-snapshot is promoted or silently reconciled. Diagnostics preserve failure stage,
-selected identity, committed-write state and a response/log reference without
-raw exceptions, SQL or absolute storage paths. PHP error logging is the
-permanent
-fallback when the Admin writer cannot persist. Expected runtime delta is no new
-source file or logical root; actual dependency closure remains hosted evidence.
+Physical `galleries.presentation_json` is nullable/versioned and uses existing
+schema and gallery revision/CSRF writer. Native associated Media form retains
+mounted/direct/no-JS behavior. Autoplay defaults ON. The share disclosure
+registers a snapshot (autoplay/music/fullscreen/exclusive controls and both
+speed presets) by CSRF POST to an already authorized gallery.
+`gallery_lightbox_mode.php` canonicalizes options, deduplicates SHA-256 and
+bounds collision retries. `models/galleries.php` owns insert-only
+`presentation_links`; `controllers/http_helpers.php` serves both kinds.
+Unique fingerprint covers kind, stable gallery ID, options, locale and Smart
+source filter; unique code is eight lowercase hex characters. Identical
+requests reuse rows; collisions never overwrite. Serve `/presentation=<code>`
+or `index.php?presentation=<code>` with rewrite disabled. Lookup reads only
+kind/ID, then public dispatch/auth and Smart guards precede settings/media.
+Use escaped browser metadata and keep the compact URL. Reserve hex-code slugs
+and presentation prefixes without restricting display titles. Password/age
+forms retain/check code scope. Final return storage failure preserves grant
+and opens ordinary gallery. Missing/unknown link storage safely refuses, leaves
+long links/normal galleries usable, and reports through lazy System Health.
+Snapshot options override later edits; missing/unknown gallery defaults keep
+previous enabled/music/medium behavior and unchanged media authorization.
 
-The public gallery controller prepares canonical presentation links only when
-authorized photos and lightbox capability are available. Views render
-translucent
-PDF/music summary cards that wrap with the gallery's available width. The shared
-PDF metadata queue and serialized audio metadata reader complete their totals.
-Deferred presentation activation hands off to the existing lightbox scheduler,
-including sparse photo-one loading and temporary soundtrack enablement.
-Clipboard
-copy and its selectable-URL fallback belong to the existing media-panel module.
-The SEO guard allows `presentation` on gallery pages while the controller keeps
-ordinary visitor authorization. Desktop native-fullscreen refusal retains the
-desktop CSS shell and image stage; mobile presentation keeps its existing shell.
-Physical-gallery defaults live in nullable versioned
-`galleries.presentation_json`
-and use the ordinary gallery revision/CSRF writer. The media tab associates its
-controls with that same native form, including in the mounted drawer and without
-JavaScript. Autoplay defaults ON and can be disabled per gallery. A retained
-native
-share disclosure configures a URL snapshot (autoplay, music, fullscreen,
-exclusive
-controls and both speed presets). Opening the share disclosure registers the
-snapshot through a CSRF-protected POST to the already authorized gallery
-controller. `gallery_lightbox_mode.php` owns canonical versioned options,
-SHA-256 deduplication and bounded collision retries; `models/galleries.php`
-owns insert-only `presentation_links` persistence. Shared HTTP adapters live in
-`controllers/http_helpers.php`, already loaded by physical and Smart routes.
-The full fingerprint includes
-gallery kind, stable gallery ID, playback options, language and Smart source
-filter. Unique indexes protect both the fingerprint and the globally unique
-eight-character lowercase hexadecimal code. Identical requests reuse one row;
-a short-code collision never overwrites it. Clean URLs use the application-root
-`/presentation=<code>`; non-rewrite installations use
-`index.php?presentation=<code>`. Root lookup reads only gallery kind/ID;
-ordinary
-gallery authorization then precedes settings/media reads. Smart destinations
-re-enter the normal dispatcher and preserve its capability and source guards.
-Resolved options reach the existing browser owner through escaped metadata;
-playback retains the compact root address. Gallery slug normalization reserves
-eight-character hexadecimal names and presentation prefixes while leaving
-display titles unrestricted.
-Password/age forms retain the code and validate its scope before returning to
-the root presentation. A storage failure at that final return preserves the
-valid grant and opens the ordinary gallery.
-Missing/unknown link storage refuses creation/resolution with a safe error;
-ordinary galleries and existing long links still work. Lazy System Health
-exposes this storage dependency. No new runtime file or logical module is
-introduced; existing owners contain the new declarations. The implementation-era
-installed plan recorded 98 modules, 450 unique files, 4,103 direct entries and
-3,653 duplicates, then described as exactly at the duplicate ceiling. Those
-figures are historical. Hosted preparation establishes current closure metrics
-and reports structural changes for review.
-Public URLs snapshot these options; explicit link values override later gallery
-edits. Missing/unknown gallery-default settings retain prior
-enabled/music/medium behavior. Media delivery and visitor authorization are
-unchanged.
-The single slideshow timer also gates a launch-only one-second black hold on
-decoded photo one, then hands off after its reveal. It never adds a synthetic
-gallery item. Exclusive links hide controls by default only when explicitly
-requested and retain Escape exit. Native fullscreen/sound remain browser-owned.
-When either requested capability refuses automatic activation, the same launch
-holds black on photo one and shows a compact confirmation outside the idle HUD.
-Its click calls shared audio first and fullscreen second, before any await.
-Exclusive links allow this initial confirmation, then hide controls normally.
-Only settled launch/reveal work may start the existing advance scheduler;
-close/stop invalidate pending results. No additional viewer or audio is created.
+One existing advance timer owns a launch-only one-second black hold on decoded
+photo one then reveals it, without a synthetic item. Exclusive UI requires
+explicit choice and retains Escape. If sound/fullscreen activation refuses,
+hold black and present a compact confirmation outside idle HUD. On click request
+shared audio then fullscreen before any await. The initial confirmation remains
+available in exclusive mode. Only settled launch/reveal starts advance;
+close/stop invalidates pending work. No extra viewer or audio.
 
-Smart Galleries reuse that hero description/applets view and the same launcher,
-configurable share panel and activation lifecycle. Their URLs retain language
-and
-an active source filter, omit pagination/preview, and start at matching photo
-one.
-The existing canonical complete result determines attachment source membership;
-the shared Smart attachment service rechecks public listing and visitor access.
-PDF applets combine visible source documents/OFPs read-only, with
-source-qualified
-DOM IDs and unchanged protected physical-source delivery URLs. This excludes
-hidden PDFs even for administrators viewing the public Smart collection. Music
-keeps its existing exact-byte union. Global media masters remain independent;
-explicit launch defaults do not alter the ordinary Smart slideshow preference.
-The common prepared-HTML row and launcher live in the existing lightbox/media
-view owner. Physical Markdown/link formatting stays in its original wrapper;
-Smart descriptions retain escaped plain text. This keeps sharing the layout
-from pulling physical-description dependencies into Smart/attached-gallery
-routes.
+`gallery_music.php` and private projection/repository parts own sources,
+revisioned changes and one-original migration. Model owns v1/v2 atomic
+sidecar; immutable new bytes in protected `data/music/` use
+`music_repository.php`; SQL catalog owns logical identities, metadata, albums,
+stable links and song tags, not bytes. Gallery references keep local order/
+permissions; live album edits update effective playlist and public revision.
+Batch requested source metadata and verify selected original via protected
+gallery delivery. Never reconcile/hash a whole library in public reads.
+Maintenance `music.repository` is optional/default-on after explicit approval:
+analyze without moving, migrate at most one verified original per step,
+switch reference before journaled local cleanup, preserve central originals
+through Trash/delete, and count unique central bytes once plus local copies.
+Protect identity when deleting a catalogued legacy selection by verifying
+central copy under gallery lock/revision first. Only confirmed pre-catalog
+schema permits original-only deletion; partial/unknown refuse. Analyzed
+post-migration pruning handles at most 20 unbacked songs per step; lock/recheck
+asset rows and active or dirty references, retain audio/registered assets; FK
+cleanup of dependent metadata and reported counts remain. Old plans are stale.
 
-Global PDF and music availability uses independent default-ON capabilities
-`gallery_pdf_documents` and `gallery_music` in the canonical feature registry.
-Missing preferences preserve enabled behavior on upgrades; explicit OFF survives
-fresh-default replay. Shared editor/upload actions gate their individual media
-operation. Dedicated routes and the historical OFP alias enforce OFF as well.
-Public controllers omit discovery/presentation before loading attachment data;
-the existing compact row therefore has no empty media column. SimBrief can
-refresh descriptions/routes with PDF OFF while retaining an old original.
+The optional derived card count uses ready, unique PDF/music digests and live
+album references over accessible descendants; gate visibility, hidden state
+and capabilities. Dirty/unknown omits badge; no original reads/hashes.
+Use the [one-time media-only scheduler](docs/REQUEST_SCHEDULER.md#task-inventory-and-authoritative-owners),
+durable `gallery_attachment_usage.background_state`, first successful
+home/gallery/Smart HTML GET after response, authenticated configured-origin
+`site_maintenance_cron`, and the existing private worker with attachment
+module. Up to 25 galleries per hop; later qualified request retries busy/
+interrupted jobs after bounded lease. Completion needs a failure-free full pass.
+Neither periodic nor general maintenance. Invalidate before owned mutations;
+manual filesystem changes need the existing bounded reconciliation, optional
+and default selected, up to 25 galleries and one <= 25 MiB legacy OFP hash per
+step. Apply atomic manifest update under source lock, original bytes unchanged.
+Music reconciliation uses private `.gallery-music/.lock`; analysis stays read-only.
+Insert ready-zero only for a new empty gallery with no source metadata.
+Public cards stack nonzero counts below photo indicator; when enabled the
+gallery action bar shows them beside its photo count.
 
-Admin storage uses the existing statistics model/service/view and manual Update
-all coordinator. Photo derivative keysets are followed by physical-gallery
-keysets, at most two galleries per step. The existing attachment owner measures
-bounded indexes and expected original file sizes without payload hashing or a
-recursive filesystem scan. Galleries without images and hidden/locked/disabled
-originals count; Smart unions create no additional storage. Separate PDF/music
-counts and bytes join the existing photograph total in `total_media_bytes`.
-Unreadable indexes/originals produce explicit partial-accounting warnings.
-Passive pages only read cached totals. See the accounting scope in
-[gallery PDF documents](docs/GALLERY_PDF.md#admin-storage-accounting).
+Use the [exclusive player and upload boundaries](docs/GALLERY_MUSIC.md#playback-and-duration-lifecycle)
+for sync Audio before fullscreen awaits, one separate bounded silent duration
+reader, audio partition before image decode, exact-retry acknowledgments,
+default-false per-track download and protected controller. The catalog controller
+delegates upload/album to `music_catalog.php`; model owns revision transactions.
+Keep PHP upload provenance, existing validation/quota/repository, exact-byte
+reuse without identity merges, registration and append in one transaction
+and serial JS with fresh revisions and one owned fragment refresh. Ambiguity
+waits for passive reload. Use GET/HEAD/ranges shared audio responder; scope
+catalog/album player data independently and keep repeat, seeking and paging
+semantics with [Admin playback](docs/GALLERY_MUSIC.md#administrator-playback-and-seeking).
+Catalog capability gates navigation/routes. Resolve gallery path metadata in
+bounded batches and prepare localized links/mutation contexts centrally, omit
+missing gallery URLs. Reuse taxonomy runtime root. `tags.media_type` isolates
+music; PDF reserved and existing image slug namespace globally unique.
 
-Gallery music selections and ordered preferences use a confined hidden sidecar.
-`app/services/gallery_music.php` and its private projection/repository parts own
-source selection, revisioned updates and one-original migration checkpoints.
-`app/models/gallery_music.php` owns v1/v2 atomic index persistence. Immutable
-new
-audio originals use the protected `data/music/` repository through
-`app/services/music_repository.php`; existing gallery-local files remain valid.
-The separate SQL catalog owns logical identities, asset metadata, stable
-gallery/track links, albums and song tags. It stores no audio bytes. Direct song
-references and live album groups are expanded under the destination gallery's
-access/download policy. Public projection batches metadata for requested sources
-and never promotes or hashes the whole library. The protected gallery endpoint
-validates the selected original before streaming. See
-[music storage and limits](docs/GALLERY_MUSIC.md).
-
-The editor's Media panel uses scoped nested Music, PDF and Presentation tabs;
-the outer gallery tab and its independent form ownership remain unchanged.
-The local music manager chooses standalone songs or live album references.
-Global album edits update each referencing gallery's effective playlist and
-public revision. Source-group order and download flags remain gallery-local.
-Gallery assignment and future album additions preserve existing admission
-limits; unexpected oversized live state is reported with bounded projection.
-
-Maintenance Center registers `music.repository` as optional and selected by
-default. Administrators can deselect it before approval. Analysis observes
-readiness without moving files. Execution loads
-the complete existing attachment owner only for this task, verifies at most one
-original, switches its index reference and resumes verified local cleanup
-through
-a persisted journal. Central originals survive gallery deletion and Trash.
-Storage reporting adds their SQL byte totals once and accounts remaining local
-copies separately; ordinary gallery links never duplicate physical totals.
-Removing a catalogued legacy selection preserves and verifies its central copy
-before publishing the shortened gallery index. The gallery lock and source
-revision remain held, and the canonical song identity is retained. Confirmed
-pre-catalog schemas keep the documented original-only delete contract; partial
-or unknown schema never permits deletion through that compatibility path.
-After the music migration completes, Maintenance Center prunes at most 20
-unbacked logical songs per step through the catalog transaction owner. The model
-locks eligible identities and rechecks absence of central asset rows, active
-gallery references and dirty-snapshot references before deletion. Existing FKs
-remove dependent metadata; audio files and registered assets are never pruned.
-This revised task requires a newly analyzed plan and records removed counts.
-
-Public PDF/music card counts use a separate optional derived projection under
-the existing `gallery-pdf-documents` runtime owner. The ready snapshot covers
-unique source digests and live album references across accessible descendants;
-current access, visibility, hidden-state and capability rules still apply.
-Unknown or dirty rows omit the optional badge. Cards place nonzero PDF/music
-badges in a compact right-aligned stack below the photo-count badge; when that
-badge is enabled, the opened gallery's action bar places the same counts inline
-immediately to its left. Public rendering reads projection rows only and never
-reads or hashes original media; source originals and indexes remain
-authoritative.
-Supported mutations invalidate projection
-state before source changes, while manual filesystem edits require the explicit
-bounded Maintenance Center reconciliation. The first successful public HTML
-GET for home, gallery, or Smart Gallery checks the durable
-`gallery_attachment_usage.background_state` app-setting receipt and, when no
-completion exists, queues a media-only initial pass through the authenticated
-configured-origin `site_maintenance_cron` transport after the response. Each
-worker request runs one existing batch of at most 25 galleries and queues
-continuation while work remains. A later public request can recover interrupted
-or busy work after the bounded lease/retry delay. This is one-time bootstrap,
-not periodic scanning or broad maintenance, and completion is recorded only
-when a full pass has no failed galleries. Supported mutations keep snapshots
-current; later manual filesystem edits still require Maintenance Center
-reconciliation. Its default-selected task processes up to 25 galleries per
-step and hashes at most one legacy OFP candidate up to 25 MiB per step. If
-required, it writes the resulting digest to the existing OFP manifest by
-atomic replacement under the persistent shared source lock; original PDF/audio
-bytes remain unchanged. Music reads also acquire a private
-`.gallery-music/.lock`, creating that sidecar directory when needed. A new empty
-gallery may receive insert-only ready-zero states only when no source metadata
-exists. Analysis remains read-only. Automatic admission reuses the existing
-`site-maintenance-work` runtime owner, and its private worker explicitly loads
-`gallery-pdf-documents` before the bounded source scan. The public request
-trigger remains lightweight and introduces no logical runtime root. The
-historical plan had 98 logical modules; the expected delta was one existing
-source file in the private-worker closure. Current generated-plan comparison
-reports the actual structural delta for review.
-The reviewed dynamic-site registry records the fixed module loader and lexical
-media-ticket transport callbacks; request input cannot choose their targets.
-The prior attachment migration recorded 98 logical modules, 4,085 direct file
-entries, 441 unique PHP files and 3,644 duplicate entries in its tracked plan.
-That work reused the attachment owner for one central storage service and two
-private playlist parts. These figures are historical observations, not current
-limits. Hosted preparation and exact plan comparison establish current
-ownership and report structural changes for review.
-
-PDF and audio routes share the existing attachment runtime owner under its
-historical `gallery-pdf-documents` machine name. Public presentation loads it
-only when attachments exist. This retains the complete routing/access closure
-without adding a logical module beyond the consumed global allowance.
-Authenticated flight-report actions load this same owner immediately before
-status or attachment work; ordinary photo uploads do not acquire the PDF module.
-
-Shared view helpers render native attachment disclosures;
-`gallery-media-panels.js` owns bounded top-layer presentation without moving
-forms out of their gallery. It retains native inline capability fallback and
-reopens same-identity cards after canonical replacement. PDF/music launchers
-share one description column; the existing miniplayer stays outside the list.
-
-Smart music resolves complete canonical source-summary IDs before optional
-attachment loading. The existing music service merges visible indexed tracks
-by stored content digest and explicit logical identity, without audio decoding.
-Catalog metadata is projected in batches over the authorized track list;
-public requests never reconcile the whole filesystem. Source authorization
-and track visibility remain enforced by protected physical delivery. Smart
-presentation owns its independent default-off autoplay flag; no Smart music
-filesystem is created. See `docs/SMART_GALLERIES.md` for union semantics.
-
-One exclusive page-wide Audio owner synchronously applies the saved slideshow
-preference before fullscreen awaits. Tables, editor cards and viewer HUD share
-icon controls; only one source can play. Duration uses one separate silent,
-bounded metadata reader. Upload photos partitions audio before image decoding
-and retains acknowledged stages across exact retries. Download permission is
-per track, defaults false and is checked in the protected controller as well as
-presentation. See the music contract for lifecycle and byte-capture limitations.
-The independent editor card uses canonical mutation completion and delegated
-fragment replacement.
-
-The compact `admin_music` controller delegates catalog operations to
-`app/services/music_catalog.php`; its model owns SQL and revision-locked
-transactions. The album detail retains its existing catalog-song selector and
-adds a native multiple-file upload. Its Controller validates PHP upload provenance; the
-catalog Service reuses the existing audio validator, repository, quota and
-revision owners. The Model resolves exact original digests without merging
-existing logical identities. Asset registration and append-only album
-membership share one catalog transaction. The browser serializes originals,
-carries fresh revisions and retains canonical acknowledgments through its
-single owned fragment refresh. Unknown outcomes stop replay until passive
-reload. There is no new PHP file, route, schema or logical runtime owner; the
-implementation estimate expected no closure delta. See [album upload
-semantics](docs/GALLERY_MUSIC.md) for user-facing behavior.
-
-The manager also exposes authenticated, read-only original previews and bounded
-album playback pages through its existing route. Controller-prepared URLs and
-inert JSON bind the catalog and album to distinct player scopes. The existing
-exclusive Audio owner adds pause/resume, native seeking, in-memory mute and
-three-state repeat controls without changing public control markup. The Admin
-scope retains its All/One/Off choice in its rendered control when the exclusive
-owner changes; public players without that control retain repeat-all. One
-restarts the current original without paging, and explicit navigation remains
-independent. The existing plan owns repeat-one. A complete album uses
-revision-pinned pages rather than copying all membership into the document;
-source replacement and Stop cancel pending reads. The gallery and Admin preview
-controllers share the HTTP helper's verified-audio responder, preserving the
-existing public GET/HEAD/range protocol. The implementation estimate was one
-existing HTTP-helper file in the Admin closure and no new source file or
-logical module; current plan comparison reports the actual delta.
-
-The music capability gates the route and navigation together.
-The model batches existing gallery path fields for song usages and repository
-origins. The controller prepares canonical, localized public URLs for both
-rendered links and mutation contexts; a missing gallery contributes no URL.
-The manager shares the existing taxonomy administration runtime root, avoiding
-an unnecessary new logical owner. `tags.media_type` isolates
-image/gallery assignments from music assignments, with PDF reserved. Existing
-image slugs retain their globally unique namespace.
-
-`admin-bulk-actions.js` owns Shift-click selection ranges for Admin item lists.
-Ranges share the exact checkbox name, native form owner and visible list,
-exclude hidden or disabled items, and emit ordinary change events. Detached
-anchors cannot extend into replacement fragments. The Images module retains
-selection presentation while using this shared range owner.
+`admin-bulk-actions.js` owns Shift range selection by exact name, native form
+and visible list; ignore hidden/disabled and detached anchors, emit normal
+change. The Images module retains its own presentation.
 
 ## Runtime slideshow timing controls
 
@@ -1302,45 +1032,26 @@ preserved.
 
 ## Public content widgets: active MVC content and placement domain (#126)
 
-The
-[public content widget architecture and operating contract](docs/PUBLIC_CONTENT_WIDGETS.md)
-describes the currently implemented Admin lifecycle, seven public flow regions,
-floating enhancement, mobile/no-JavaScript fallback, security boundaries,
-maintenance and test ownership.
+The [widget contract](docs/PUBLIC_CONTENT_WIDGETS.md) owns the seven in-flow
+regions, mobile/no-JS fallback, Admin editing and publication, floating
+geometry, tests and open deployment gates. The widget module coalesces viewport,
+font, content and protected-control geometry including the separately positioned
+Picture manager action panel. Existing Admin fragment refresh rebinds public
+controls then calls the same solver hook; never add a competing refresh or
+dismissal pipeline.
 
-The public widget browser module owns coalesced floating geometry invalidation
-for viewport changes, loaded fonts, widget content and protected control sizes,
-including the picture-manager's separately positioned action panel. The existing
-Admin fragment-refresh lifecycle calls its refresh hook after rebinding public
-controls, so replaced controls join the same observer and solver without
-creating a second refresh pipeline or reinstalling dismissal handlers.
+Migration `202610100001_public_content_widgets.php` is append-only. Widget
+model is the sole SQL owner; its service owns closed enums, safe Markdown/URL,
+published scope and deterministic region planning. Build region plans after
+gallery access, then escaped shared SSR. A widget keeps one identity and HTML
+instance. Suitable desktop uses at most two fixed panels; narrow, zoom and
+collision keep flow. Admin editing changes only drafts until authorized Save;
+EN/CS/DE/SV controls remain independent of authored source language.
 
-The append-only widget schema is owned by
-`database/migrations/202610100001_public_content_widgets.php`;
-`app/models/public_content_widgets.php` remains the only widget SQL owner.
-`app/services/public_content_widgets.php` owns closed enum normalization, safe
-authored Markdown/URL policy, published page-scope selection and deterministic
-region planning. Public controllers prepare a widget region plan **after**
-existing gallery access decisions, and `app/views/public_content_widgets.php` is
-the shared escaped SSR presentation owner. No view queries persistence, and no
-visitor input publishes widget content.
-
-The seven in-flow zones and the bounded floating fallback share exactly one
-widget identity and one server-rendered HTML instance. The browser may
-progressively fix at most two already-published panels to suitable desktop
-viewports; narrow/zoomed/colliding layouts retain the normal-flow content. The
-Admin pointer/keyboard map edits an unsaved draft and never invokes publication
-until explicit authorized Save. EN/CS/DE/SV UI translations are maintained
-independently of the single stored authored source language.
-
-An empty upgraded installation shows no widget markup. Disabled and draft rows
-are filtered before HTML creation; inaccessible gallery routes continue using
-their existing access gate rather than becoming a widget display surface. The
-sandboxed Admin preview projects unsaved drafts into the real Home/Gallery Theme
-layout, with a narrow browser journey against a disposable source-copy
-application. Broader Theme, device and accessibility coverage, database race and
-upgrade/backup acceptance, and green exact-candidate CI remain outstanding
-before the parent issue may close.
+No widgets appear for empty upgrades, disabled/draft rows or blocked galleries.
+Sandboxed unsaved preview uses actual Home/Gallery Theme. Separate narrow
+disposable-source browser evidence from broader Theme/device/accessibility,
+database-race, upgrade/backup and exact-candidate CI acceptance.
 
 ## Strict MVC Layer Contract
 
@@ -2250,189 +1961,86 @@ listed here for orientation.
 
 ### Public gallery routes
 
-| Page | Handler | Responsibility |
-| --- | --- | --- |
-| `home` | `cms_home` | Public landing page with top-level galleries. |
-| `gallery` | `cms_gallery` | Public gallery page with images, subgalleries, tags, maps, search, voting, and inline admin controls. |
-| `tag` | `cms_tag` | Public tag page and tag-filtered gallery listing. |
-| `public_search` | `cms_public_search` | JSON search endpoint for public gallery search bars. |
-| `gallery_lightbox_data` | `cms_gallery_lightbox_data` | JSON payload for lightbox navigation and metadata. |
-| `gallery_map_data` | `cms_gallery_map_data` | JSON map data from EXIF GPS and flight paths. EXIF GPS output follows the global default-enabled display setting plus nullable per-gallery overrides. |
-| `picture_game` | `cms_picture_game` | Side-by-side image comparison game. |
-| `vote` | `cms_vote` | Image voting endpoint. |
+Use the [live dispatcher](app/bootstrap/dispatch.php) rather than a parallel
+handler list. It owns home/gallery/tag, public search, lightbox/map metadata and
+voting/game routes. EXIF GPS output uses the enabled global default and nullable
+gallery overrides. See [public search](#public-search), [lightbox](#lightbox-browsing-mode-model)
+and [GPS policy](#exifgps-public-display-policy).
 
 ### Media and asset routes
 
-| Page | Handler | Responsibility |
-| --- | --- | --- |
-| `media` | `cms_media` | Streams original media with access checks. |
-| `thumb` | `cms_thumb` | Streams generated thumbnails. |
-| `public_media` | `cms_public_media` | Legacy public media endpoint. |
-| `public_thumb` | `cms_public_thumb` | Legacy public thumbnail endpoint. |
-| `gallery_cover_asset` | `cms_gallery_cover_asset` | Streams gallery cover images. |
-| `gallery_branding_asset` | `cms_gallery_branding_asset` | Streams gallery-specific branding images. |
-| `theme_background_asset` | `cms_theme_background_asset` | Streams site/theme background assets. |
-| `theme_branding_asset` | `cms_theme_branding_asset` | Streams site-wide branding assets. |
-| `favicon_asset` | `cms_favicon_asset` | Streams configured favicon asset. |
-| `theme_css` | `cms_theme_css` | Dynamic CSS endpoint generated from theme settings. |
-| `robots` | `cms_robots_txt` | Robots file for crawlers. |
-| `sitemap` | `cms_sitemap_xml` | XML sitemap with gallery and image URLs. |
+The dispatcher retains media/thumbnail policy and the legacy public aliases,
+cover/branding/theme assets, favicon, generated CSS, robots and sitemap.
+Serve original media only through [authorized entrypoints](docs/HTTP_ENTRYPOINTS.md#public-static-content-and-url-behavior);
+[generated public URLs](docs/SEO_PUBLIC_URL_CONTRACTS.md) govern crawler output.
 
 ### Access and download routes
 
-| Page | Handler | Responsibility |
-| --- | --- | --- |
-| `gallery_access` | `cms_gallery_access` | Password form and validation for protected galleries. |
-| `share` | `cms_share` | Share-token based access. |
-| `download_gallery` | `cms_download_gallery` | Generates or serves gallery ZIP archive. |
-| `picture_manager_download_selection` | `cms_picture_manager_download_selection` | Generates a transient ZIP archive for selected public-view Picture manager photos when native sharing is unavailable. |
-| `download_all` | `cms_download_all` | Generates or serves full accessible archive. |
+Normal password forms and share-token routes retain their own [access policy](#gallery-access-model).
+[Download capabilities](#public-download-capabilities) own gallery/all archives
+and the transient Picture manager selection ZIP fallback when native share is unavailable.
 
 ### Admin routes
 
-| Page | Handler | Responsibility |
-| --- | --- | --- |
-| `admin` | `cms_admin` | Admin dashboard. |
-| `admin_settings` | `cms_admin_settings` | Central global Settings overview and safe delegated edits. |
-| `admin_login` | `cms_admin_login` | Admin login. |
-| `admin_logout` | `cms_admin_logout` | Logout and token cleanup. |
-| `admin_forgot_password` | `cms_admin_forgot_password` | Password reset request. |
-| `admin_reset_password` | `cms_admin_reset_password` | Password reset completion. |
-| `admin_google_start` | `cms_admin_google_start` | Google OAuth start. |
-| `admin_google_callback` | `cms_admin_google_callback` | Google OAuth callback. |
-| `admin_account` | `cms_admin_account` | Admin profile, email, password, Google linking, OpenAI settings. |
-| `admin_theme` | `cms_admin_theme` | Theme, branding, layout, language and public UI settings. |
-| `admin_discover` | `cms_admin_discover` | Filesystem gallery discovery. |
-| `admin_import` | `cms_admin_import` | Imports discovered galleries into DB. |
-| `admin_new_gallery` | `cms_admin_new_gallery` | Creates a new gallery folder and record. |
-| `admin_edit_gallery` | `cms_admin_edit_gallery` | Edits gallery metadata and advanced settings, including manual date ranges and the embedded per-gallery EXIF date suggestion component. |
-| `admin_gallery_dates` | `cms_admin_gallery_dates` | Reviews and applies editable EXIF-derived date-range suggestions globally or scoped to one gallery branch. |
-| `admin_gallery_date_suggestion` | `cms_admin_gallery_date_suggestion` | Focused POST endpoint used by the reusable per-gallery EXIF suggestion component for AJAX and no-JavaScript fallback apply actions. |
-| `admin_bulk_galleries` | `cms_admin_bulk_galleries` | Bulk gallery actions. |
-| `admin_reorder_galleries` | `cms_admin_reorder_galleries` | Admin hierarchy/order changes. |
-| `admin_reorder_public_galleries` | `cms_admin_reorder_public_galleries` | Public ordering changes. |
-| `admin_upload` | `cms_admin_upload` | Upload images into existing or new galleries. |
-| `admin_upload_settings` | `cms_admin_upload_settings` | Dedicated upload settings page for normal upload preferences and browser-pipeline limits. |
-| `admin_upload_browser_batch` | `cms_admin_upload_browser_batch` | Browser admin-only endpoint that accepts browser-prepared store-only ZIP upload batches and places originals/thumbnails into the normal gallery structure. |
-| `admin_thumbnail_browser_source_chunk` | `cms_admin_thumbnail_browser_source_chunk` | Browser admin-only endpoint that streams store-only ZIP source chunks containing original images for browser-side thumbnail rebuilds. |
-| `admin_thumbnail_browser_upload_batch` | `cms_admin_thumbnail_browser_upload_batch` | Browser admin-only endpoint that accepts browser-prepared thumbnail ZIP batches and stores derivatives in canonical thumbnail locations. |
-| `admin_bulk_images` | `cms_admin_bulk_images` | Bulk image operations. |
-| `admin_reorder_images` | `cms_admin_reorder_images` | Image sort order changes. |
-| `admin_edit_image` | `cms_admin_edit_image` | Image metadata, tags, AI metadata panel. |
-| `admin_tags` | `cms_admin_tags` | Tag CRUD and tag metadata. |
-| `admin_thumbnails` related routes | Multiple handlers | Thumbnail generation, deletion and notices. |
-| `admin_integrity` | `cms_admin_integrity` | Filesystem and DB consistency check. |
-| `admin_logs` related routes | Multiple handlers | Audit log view, update and export. |
-| `admin_telemetry` related routes | Multiple handlers | Usage metrics, privacy settings and exports. |
-| `admin_update` | `cms_admin_update` | Update checks and patch notes. |
-| `admin_run_migrations` | `cms_admin_run_migrations` | Browser-triggered migration runner. |
-| `admin_devmode` | `cms_admin_devmode` | Development diagnostics. |
-| `admin_exif_gps_settings` | `cms_admin_exif_gps_settings` | Saves the global EXIF/GPS display default and can reset all per-gallery overrides. |
+Start from the [task-routing table](CODEMAP.md#task-routing) and the [dispatcher](app/bootstrap/dispatch.php).
+The controller selection and guards cover authentication/reset/Google linking,
+Account, Theme, discovered/edited galleries, bulk and hierarchy changes,
+classic/browser-prepared upload and thumbnail rebuild, image/tag operations,
+diagnostics/logs/telemetry, updater and browser migrations. Preserve Admin
+auth/CSRF. Use [date-range ownership](#gallery-date-ranges-and-exif-suggestions),
+[browser ZIP boundaries](#browser-prepared-upload-path) and [maintenance](#maintenance-center-orchestration)
+when changing those workflows. EXIF/GPS settings save the global default and
+may reset per-gallery overrides explicitly.
 
 ### Centralized Admin Settings ownership
 
-`app/services/admin_settings_registry.php` is the ownership and discovery
-registry for the central Settings hub. Stable section IDs are `general`,
-`appearance`, `content`, `media`, `uploads`, `privacy`, and `advanced`. Registry
-entries describe canonical keys, current/default resolvers, validation metadata,
-sensitivity, migration readiness and specialized destinations. Discovery-only
-entries index every global specialist control and registered feature flag
-without rendering hundreds of duplicate cards. The registry does not replace the
-domain services that own normalization or persistence.
+`admin_settings_registry.php` discovers global ownership in stable
+`general`, `appearance`, `content`, `media`, `uploads`, `privacy` and `advanced`
+sections. [Settings inventory](docs/ADMIN_SETTINGS_INVENTORY.md#compact-settings-workspace)
+owns source/default resolution, validation/sensitivity, readiness and specialist
+links. Discovery includes features and specialist controls without copying
+editable cards. Domain setters retain persistence; central writes use Admin/CSRF
+and registry-whitelisted editable IDs through `admin_settings_save_editable_value()`.
+Unknown IDs, specialist IDs and generic submitted `app_settings` keys refuse.
 
-`app/controllers/admin_settings.php` accepts only registry-whitelisted centrally
-editable IDs. POST requests require Admin authentication and CSRF validation,
-retain field-level errors, and save through
-`admin_settings_save_editable_value()`. That function delegates to the same
-focused setters used elsewhere, including `set_site_name()`,
-`translation_set_public_language()`,
-`translation_save_public_language_selector_settings()`,
-`set_url_rewrite_enabled()`, `set_public_home_search_enabled()`,
-`public_thumbnail_rendering_mode_save()`, `set_exif_gps_default_enabled()`, and
-`set_dev_mode_enabled()`. Unknown IDs and specialized-only entries are rejected.
-No generic submitted key can be written directly to `app_settings`.
+`admin_settings_registry_projection()` resolves the selected POST section and
+refreshes it after saving, including current/default/inherited values. General
+owns Website address; its legacy POST accepts only that group. Resolve feature
+availability before mutation. Read old Website address, Admin language and
+legacy uploads-menu preferences only for their owned comparisons. Browser
+upload settings validate the complete tuning with defaults from their owner.
+Keep language/cookie state, sidebar refresh and last-write address handoff in
+order. JSON validation returns field errors without preparing a page; native
+success redirects to section/new address. Full hub/search, server validation and
+Setup Wizard can use the full registry. Secret state is status-only in HTML/logs.
 
-`admin_settings_registry_projection()` selects the normalized POST section from
-those same declarations before resolving entry values. General includes the
-Website address fields. The historical Website address POST accepts that group
-alone. The editable projection evaluates availability for the selected group,
-including the public search capability and EXIF/GPS schema checks. Current
-values are read when comparing the website address, the Admin language or the
-legacy uploads menu preference. The normalizers and setters retain their own
-validation and persistence responsibilities.
+Complex Theme, pipelines, retention, credentials, raw CSS, branding, language
+packs, API keys, repair/migrations and destructive maintenance remain with their
+specialists. Tag-page columns/rows inherit global pagination; description layout
+inherits Theme card layout. Hero-tag choices and per-gallery description,
+lightbox and GPS overrides stay independent.
 
-Browser upload limits are validated together against the current tuning. The
-browser upload owner supplies omitted preferences and persists the resulting
-batch. Language persistence and cookie intents, sidebar refresh and the
-last-write website address continuation keep their established order.
+`admin_settings_url()`/`admin_settings_section_id()` retain both stable
+`section=<id>` and `#settings-<id>`. Href-mode tabs update the complete browser
+URL; original tabs stay hash-only and normal links keep no-JS navigation.
+Central Settings adds no migration and optional schema gates only its owners.
 
-The saved JSON response resolves the visible section again after persistence.
-That projection reads the values, defaults and inherited dependencies used by
-the section. Related work such as mobile upload details and the legacy menu
-refresh follows its existing owner. A validated direct POST redirects to the
-edited section or the new address. JSON validation errors return field errors
-without preparing a page. The Settings hub, its cross-section search, a
-server-rendered validation response and the Setup Wizard use the full registry.
-
-The central page starts from a read-only ownership model and enables editing
-only for the narrow safe set above. Complex Theme persistence, upload pipeline
-settings, telemetry retention, Account/Google/OpenAI credentials, raw CSS,
-uploaded branding, language packs, API keys, database repair/migrations and
-destructive maintenance stay at their existing mutation boundaries. Sensitive
-values are resolved to status labels before rendering and are never placed into
-central HTML or logs.
-
-Tag-page presentation keeps its existing inheritance rules:
-`tag_page_gallery_grid_columns` and `tag_page_gallery_grid_rows` fall back to
-global pagination dimensions, while `tag_page_gallery_description_layout` falls
-back to the global Theme card layout. Hero-tag controls are distinct settings.
-Per-gallery description layout, lightbox and EXIF/GPS overrides remain
-per-gallery.
-
-The navigation contract is implemented by `admin_settings_url()` and
-`admin_settings_section_id()`. Central links contain both `section=<stable-id>`
-and `#settings-<stable-id>`. The existing Admin tab module has an opt-in
-`data-admin-tabs-url-mode="href"` mode for this page so JavaScript activation
-updates the complete href in browser history rather than changing only the hash.
-Existing tabs retain their original hash-only behavior. Normal links remain the
-JavaScript-disabled fallback.
-
-The complete source audit and setting inventory is maintained in
-`docs/ADMIN_SETTINGS_INVENTORY.md`. The central page itself requires no database
-migration. Optional existing schemas, for example telemetry or per-gallery
-EXIF/GPS overrides, continue to gate only the features that already depend on
-them.
-
-The `admin_setup_wizard` route adds a guided Settings workflow, launched or
-resumed from the central hub. Its service derives steps from the same registry,
-its controller keeps an administrator-bound session draft, and its view presents
-explanations, examples, per-setting skips, and a final approval summary. Skipped
-values remain unchanged. Steps never persist application settings; only the
-approved final request invokes the canonical domain setters. Theme previews
-share the existing Theme presentation and browser module.
-
-The first wizard version stages centrally editable settings and explicitly
-supported scalar Theme settings. Specialized credentials, asset uploads,
-filesystem relocation, and maintenance operations are explained and deferred to
-their existing owners; those editor operations are outside the wizard draft. The
-public installation URL and the physical gallery storage directory remain
-distinct configuration concepts. The temporary implementation roadmap is
-`TEMP_SETUP_WIZARD_IMPLEMENTATION.md`.
+The [Setup Wizard](docs/ADMIN_SETTINGS_INVENTORY.md#setup-wizard-presentation-and-staged-apply)
+uses the same registry, an Admin-bound staged draft, skips and final approval.
+Intermediate steps do not persist. Only approved final values pass canonical
+setters; skipped values remain unchanged. Theme preview shares the existing
+owner. Centrally editable and explicitly supported Theme scalars are in scope;
+credentials, asset uploads, filesystem relocation and maintenance stay out of
+draft. Public base URL and physical gallery root remain distinct.
 
 ### Integration and automation routes
 
-| Page | Handler | Responsibility |
-| --- | --- | --- |
-| `upload_automation_upload` | `cms_upload_automation_upload` | External watcher upload API. |
-| `admin_upload_automation_token` | `cms_admin_upload_automation_token` | Token management for upload automation. |
-| `admin_api_manager` | `cms_admin_api_manager` | API/export/import manager entry. |
-| `gallery_migration_*` | Multiple handlers | Recursive manifests, bounded ZIP-package transfer, receive status, resume, and completion for gallery migration. |
-| `admin_gallery_migration` | `cms_admin_gallery_migration` | Admin UI for gallery migration. |
-| `admin_openai_text_assist` | `cms_admin_openai_text_assist` | OpenAI text and image-description helper endpoint. |
-| `admin_simbrief_description` | `cms_admin_simbrief_description` | SimBrief-derived gallery description generation. |
-| `navdata_lookup` | `cms_navdata_lookup` | Navigation waypoint lookup. |
-| `admin_navdata` | `cms_admin_navdata` | Navigation data admin UI. |
-| `admin_update_navdata` | `cms_admin_update_navdata` | Local navigation data refresh. |
+The [gallery-key API reference](docs/API.MD) owns external upload/token setup,
+API manager delegation, gallery migration manifests/packages/status/resume and
+completion. The dispatcher is the route authority for Admin OpenAI text/image
+assistance, SimBrief description generation and local navigation lookup/refresh.
+Use [AI](#ai-metadata-and-openai-text-assist), [aviation](#simbrief-and-flight-maps)
+and [migration](#gallery-migration-and-api-transfer) for ownership and gates.
 
 ## Directory Layout
 
@@ -2551,38 +2159,27 @@ Important controller files:
 
 ## Service Layer
 
-Services are loaded through `app/services.php` in a deliberate dependency order.
+Use the [task map](CODEMAP.md#task-routing) for service and verification owners.
+`app/services.php` provides the legacy ordered umbrella; production follows the
+reviewed runtime graph. Services own policy and orchestration. Models own SQL
+and storage; route controllers and views retain their own boundaries.
 
-Key service families:
+Gallery/media lookup and mutation, paths, grid, dates and display are separate
+owners. Settings/Theme/translations, gallery assets, uploads/image derivatives,
+thumbnails, access, tags, maps, AI, telemetry/privacy/rollups and Admin/update
+operations use their existing domain entries under `app/services/`. Search
+uses `public_search.php`, `public_search_progressive.php`, its deferred part
+and diagnostic service; `app/models/public_search*` owns SQL, profiling,
+EXPLAIN and index/table inspection.
 
-| Family | Files | Responsibility |
-| --- | --- | --- |
-| Settings | `app_settings.php`, `theme.php`, `favorite_galleries.php`, `custom_css.php`, `translations.php` | DB-backed settings, theme defaults, favorite gallery/main-page shortcuts, CSS variables, language packs. |
-| Gallery model | `gallery_lookup.php`, `gallery_mutations.php`, `gallery_paths.php`, `gallery_display.php`, `gallery_grid.php`, `gallery_dates.php`, `gallery_count_badges.php`, `gallery_description_layout.php` | Gallery queries, edits, URLs, manual date ranges, EXIF-derived date suggestions, display inheritance and presentation options. |
-| Gallery assets | `gallery_covers.php`, `gallery_backgrounds.php`, `gallery_branding.php`, `favicon.php` | Cover, background, banner, logo, separator and favicon handling. |
-| Images | `image_scanning.php`, `uploads.php`, `browser_uploads.php`, `dng_derivatives.php`, `picture_manager.php` | Image discovery, metadata scan, standard upload, browser client-prepared ZIP ingestion, copy/move, public-view selection sharing and DNG helper logic. |
-| Thumbnails | `thumbnails.php`, `thumbnail_sources.php`, `thumbnail_generation.php`, `thumbnail_bundles.php`, `thumbnail_formats.php`, `thumbnail_html.php`, `thumbnail_bounds.php`, `thumbnail_maintenance.php`, `public_thumbnail_rendering.php` | Thumbnail pathing, static serving, generation, quality bounds, responsive/progressive server markup, and selected-gallery renderer policy. |
-| Access | `gallery_access.php`, `auth_persistence.php`, `auth_throttle.php`, `google_auth.php`, `download_signatures.php` | Protected gallery access, admin sessions, durable login, Google linking, download signatures. |
-| Tags | `tags.php`, `tag_metadata.php` | Tag CRUD, slugs, entity linking and weighted suggestions. |
-| Search | `public_search.php`, `public_search_progressive.php`, `public_search_progressive/deferred.php`, `public_search_diagnostics.php`, models under `app/models/public_search*` | Public search policy/orchestration, ranking, localization and result shaping; SQL/data access, request-local profiling, EXPLAIN, and index/table inspection live in the model layer. |
-| Maps and aviation | `exif.php`, `flight_maps.php`, `navigation_data.php`, `simbrief_descriptions.php` | EXIF GPS, default-enabled EXIF/GPS display policy with per-gallery overrides, flight route maps, waypoint lookup and SimBrief OFP processing. |
-| AI | `ai_image_analysis.php`, `openai_text_assist.php` | Local AI metadata queue, OpenAI text/image-description integration. |
-| Telemetry | `telemetry.php`, `telemetry_privacy.php`, `telemetry_settings.php`, `telemetry_rollup.php`, `database_observer.php` | Anonymous usage events, media serving metrics, privacy bucketing and rollups. |
-| Admin operations | `admin_dashboard.php`, `admin_render_profiler.php`, `logs.php`, `admin_log_archives.php`, `updates.php`, `github.php`, `gallery_migration.php`, `site_maintenance.php` | Dashboard model, diagnostics, grouped and exportable audit logs, protected day archives, GitHub update checks, API migration and resumable scheduled maintenance. |
-
-The optional per-gallery `newest_uploads_first` preference is off by default.
-While enabled, a changed image scan persists the complete direct-image order by
-registration timestamp and descending ID, including private images. Browser
-upload batches retain this order instead of applying their source order. The
-Images editor can also request the same ordering once; its authenticated reorder
-endpoint holds the gallery writer lease while reading and saving the full set.
-Its runtime module reuses the already-contained `http-not-found` owner, keeping
-the same route closure without duplicating that response's files.
-Manual order remains possible until a later changed scan. Missing pre-migration
-columns keep the historic order; a submitted preference requires the column.
-The timestamp is the local image registration time, not EXIF capture time or
-filesystem modification time. A re-import that creates new image rows gives
-them new local registration timestamps.
+Per-gallery `newest_uploads_first` defaults OFF. Enabled changed scans save
+all direct photo order, including private rows, by local registration timestamp
+and descending ID. Browser ZIP retains that order. The Images editor can apply
+it once under the same writer lease and authenticated reorder route. Reuse its
+contained `http-not-found` closure without duplicating files. Manual order lasts
+until a later changed scan. Missing schema keeps historical order; preference
+writes require the column. EXIF and filesystem times do not govern order;
+re-imported new rows acquire new registration timestamps.
 
 ### Split Modules
 
@@ -2605,38 +2202,11 @@ contract checks must read the whole module: tests use `module_source()` from
 `scripts/check_admin_mutation_contracts.php` does the same inside
 `contract_file()`.
 
-A service or controller that grows past comfortable reading length is split into
-part files under a sibling directory named after the module. The original file
-stays at its original path and becomes the module entry point: it keeps the
-module docblock, the shared constants, any shared type declaration, and an
-ordered `require_once` list of its parts. Nothing outside the module changes, so
-`app/services.php` keeps its single registration line and the historical include
-contract and load order are preserved.
-
-| Module entry point | Part directory | Parts |
-| --- | --- | --- |
-| `app/services/admin_storage_statistics.php` | `app/services/admin_storage_statistics/` | `jobs.php` (bounded photo/gallery cursors and additive cached snapshots) |
-| `app/services/admin_setup_wizard.php` | `app/services/admin_setup_wizard/` | `catalog.php`, `draft.php`, `preferences.php`, `apply.php` (registry discovery, staged choices, operational owner adapters, and approved transactional settings writes) |
-| `app/services/cooperative_galleries.php` | `app/services/cooperative_galleries/` | `validation.php`, `credentials.php`, `proposals.php`, `storage.php`, `sources.php` (peer, unanimous collaboration and local source preparation) |
-| `app/services/cooperative_proposals.php` | `app/services/cooperative_proposals/` | `state.php`, `decisions.php`, `protocol.php`, `transport.php`, `verification.php`, `activation.php`, `maintenance.php`, `review.php`, `composition.php`, `metadata.php`, `workflow.php` (proposal exchange, email, direct invalidation and bounded activation) |
-| `app/services/cooperative_content.php` | `app/services/cooperative_content/` | policy.php, catalog.php, admission.php, client.php, derivative_bytes.php, media.php (authorized public catalogs, bounded network admission and revocable metadata-free derivatives) |
-| `app/services/cooperative_pairing.php` | `app/services/cooperative_pairing/` | `protocol.php`, `transport.php`, `storage.php`, `lifecycle.php`, `inbound.php`, `admin.php` (opt-in bilateral friendship orchestration) |
-| `app/services/admin_dashboard.php` | `app/services/admin_dashboard/` | `maintenance_health.php` (bounded gallery-edit and lazy pending-image-move health) |
-| `app/services/admin_operation_keys.php` | `app/services/admin_operation_keys/` | `diagnostics.php`, `maintenance.php` (bounded replay outcome projection and explicit operator reconciliation) |
-| `app/services/admin_gallery_report.php` | `app/services/admin_gallery_report/` | `job.php`, `image_summary.php`, `gps.php`, `system_summary.php`, `database_section.php`, `content_summary.php`, `query_helpers.php`, `format.php`, `render.php` |
-| `app/services/admin_test_runs.php` | `app/services/admin_test_runs/` | `paths.php`, `storage.php`, `context.php`, `snapshot.php`, `lifecycle.php`, `recording.php`, `summary.php`, `panel.php` |
-| `app/services/admin_test_run_analysis.php` | `app/services/admin_test_run_analysis/` | `sql_analysis.php`, `sanitization.php`, `browser.php`, `cache_analysis.php`, `maintenance_analysis.php`, `request_analysis.php`, `flags.php` |
-| `app/services/browser_uploads.php` | `app/services/browser_uploads/` | `exception.php`, `settings.php`, `zip_parsing.php`, `batch_state.php`, `payload_validation.php`, `manifest.php`, `pipeline.php` |
-| `app/services/gallery_migration.php` | `app/services/gallery_migration/` | `versions.php`, `temporary_files.php`, `jobs.php`, `metadata.php`, `assets.php`, `manifest.php`, `packages.php`, `target_setup.php`, `install.php`, `recovery.php`, `http.php` |
-| `app/models/public_search_progressive.php` | `app/models/public_search_progressive/` | `deferred.php` |
-| `app/services/public_search_progressive.php` | `app/services/public_search_progressive/` | `deferred.php` |
-| `app/services/app_linking.php` | `app/services/app_linking/` | `search.php` (authorized gallery typeahead and hierarchy) |
-| `app/services/feature_flags.php` | `app/services/feature_flags/` | `registry.php`, `adapters.php`, `policy.php`, `admin.php`, `routes.php` |
-| `app/services/cache_lifecycle.php` | `app/services/cache_lifecycle/` | `policy.php`, `storage.php`, `inventory.php`, `reclamation.php`, `visitor.php`, `chain.php`, `observability.php`, `registry.php` |
-| `app/services/updates_jobs.php` | `app/services/updates_jobs/` | `budget.php`, `errors.php`, `state.php`, `lifecycle.php`, `download.php`, `plan.php`, `activation.php`, `cleanup.php` |
-| `app/services/custom_css.php` | `app/services/custom_css/` | `visual_background_save.php` (reviewed background attachment staged and committed through the existing CSS Save owner) |
-| `app/services/gallery_backgrounds.php` | `app/services/gallery_backgrounds/` | `visual_css_save.php` (opaque background revision, shared writer lock and private upload staging for the existing CSS Save owner) |
-| `app/controllers/admin_galleries_edit_page.php` | `app/controllers/admin_galleries_edit_page/` | `capabilities.php`, `post_actions.php`, `overview.php`, `tab_identity.php`, `tab_access.php`, `tab_display.php`, `tab_media.php`, `tab_images.php`, `tab_tools.php`, `controller.php` |
+Discover private parts from the owning entrypoint's ordered `require_once`
+list. This is the live include contract; directory enumeration or an old
+inventory cannot authorize loading a part. The
+[previous part inventory](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/ARCHITECTURE.md#split-modules)
+retains historical module split evidence and ownership context.
 
 The gallery edit page was one 984-line function rather than many functions, so
 its split also introduced named phases. `controller.php` owns request
@@ -2670,28 +2240,10 @@ three parts. Hosted preparation owns its generated inventory and file hashes.
 The shared 15-image batch limit belongs to the passive Core policy owner so
 isolated controller declarations can load it without a full service bootstrap.
 
-- **a part file sits one directory deeper than the module entry file, so every
-  filesystem-relative expression must be re-based when a function moves into
-  one.** From `app/<layer>/<module>/<part>.php`, the project root is
-  `dirname(__DIR__, 3)`; the `dirname(__DIR__, 2)` that was correct in the entry
-  file now resolves to `app/`. This is silent: the expression is still valid PHP
-  and the code still runs, it just reads and writes the wrong location. Part
-  files that resolve project-root paths carry a path note in their docblock, and
-  `tests/module_split_path_resolution_test.php` enforces the depth for every
-  part file in the repository;
-- a function that filters or normalizes file paths by naming its own module —
-  backtrace filtering, for example — must be widened to the whole part
-  directory, not just the entry file it used to live in;
-
-- every part file declares `strict_types`, the module namespace, and its own
-  `use` imports, so it reads independently;
-- shared constants and shared types stay in the entry point and are loaded
-  before any part that uses them;
-- a part file is never required directly from outside its own module;
-- source-level contract checks must read the whole module, not the entry file.
-  Tests use `module_source()` from `tests/support/module_source.php`;
-  `scripts/check_admin_mutation_contracts.php` does the same inside
-  `contract_file()`.
+Every part declares `strict_types`, module namespace and its own imports.
+Keep shared types/constants in the entrypoint before dependent parts.
+Project-root path users carry a depth note in their docblock. The earlier
+path-resolution, whole-module filter and source-harness contract applies.
 
 ## View Layer
 
@@ -2847,7 +2399,9 @@ shared response/log owners with the protections above.
 
 Confirmed missing `admin_remember_tokens` disables durable login only. Password
 or Google authentication may establish the normal PHP session. Unknown refuses
-persistent token issue/use; safely clear/ignore the cookie on restore/revoke.
+persistent token issue/use. A syntactically valid restore cookie stays for a
+later bounded probe but grants no identity. Clear verified invalid credentials
+under ordinary token rules.
 Handle bounded schema exceptions without discarding successful session login.
 
 Old schemas keep username/password login. Use email only with verified
@@ -3037,56 +2591,15 @@ owns DDL; do not alter tables from controllers.
 
 ## Database Maintenance Architecture
 
-Database maintenance is an explicit Admin workflow, not a background dashboard
-query. The implementation is split across:
+[Administrator database audit and cleanup policy](DATABASE.md#administrator-database-audit-and-cleanup-policy) owns cleanup rules, audit/rollback, dry runs and selected-table `ANALYZE` and `OPTIMIZE`.
 
-- `app/services/database_maintenance.php` for information_schema normalization,
-  migration and code audits, table policies, candidate classification, resumable
-  cleanup, schema-repair readiness, and selected physical operations.
-- `app/controllers/admin_database_maintenance.php` for Admin authentication,
-  POST-only routing, CSRF validation, confirmation phrases, flash messages,
-  logging, and redirects.
-- `app/views/admin_database_maintenance.php` for the cached audit, candidate
-  reasons and confidence, table-specific policies, thumbnail distribution, and
-  selected-table forms.
-- `database/migrations/202607250001_database_maintenance_schema_repair.php` plus
-  `app/migration_repairs.php` for conditional legacy schema repair.
+`app/services/database_maintenance.php` owns inspection, classification, cleanup and repair readiness. `app/controllers/admin_database_maintenance.php` prepares authenticated Admin responses and gates mutations by POST, CSRF and applicable confirmation. `app/views/admin_database_maintenance.php` renders cached audit results and selected-table controls.
 
-The inspection pipeline reads `information_schema.TABLES`, `COLUMNS`,
-`STATISTICS`, `KEY_COLUMN_USAGE`, and `REFERENTIAL_CONSTRAINTS`, then correlates
-active objects with every migration source and code reference. Broad lexical
-matches are retained for investigation, while schema-removal evidence is
-restricted to production SQL literals that contain the table and column in the
-same statement fragment. Test references are tracked separately. The result is
-stored as structured JSON under `cache/` and is never regenerated during
-ordinary dashboard rendering.
+Inspect `information_schema.TABLES`, `COLUMNS`, `STATISTICS`, `KEY_COLUMN_USAGE` and `REFERENTIAL_CONSTRAINTS`. Correlate results with migration/code references. Only production SQL fragments containing the table and column support schema-removal evidence. Keep lexical and test references separate and store structured results under `cache/` outside normal dashboard rendering.
 
-Logical cleanup is allow-listed. Each rule has an explicit table, category,
-confidence, reason, count query, deterministic identifier query, bounded delete
-query, survivor policy when applicable, and `filesystem_effects = false`.
-Cleanup state is persisted in `app_settings` so one web request executes at most
-one bounded rule batch and retries remain idempotent. Unknown tables and tables
-without proven ownership semantics are disabled by default. Logical cleanup,
-schema repair, and `OPTIMIZE TABLE` each expose a first-class dry-run path that
-executes no deletion, DDL, or table operation.
+Keep resumable progress in `app_settings` and process at most one bounded rule batch per request. Cleanup rules declare `filesystem_effects = false`; dry runs issue no delete, DDL or table operation.
 
-For live cleanup, the selected row identities and deletion execute in one
-transaction. Before commit, the service writes an immutable row to
-`database_maintenance_audit_log` containing the operation, rule, reason,
-identity columns, every removed identifier, and affected count. Identifier-count
-mismatch or audit insertion failure raises an error and rolls back the deletion.
-The ordinary Admin log receives only a secondary summary.
-
-Schema repair and data cleanup are independent. DDL uses a new timestamped
-migration and checks each object before alteration. The Admin repair action
-refuses to invoke the general migration runner while unrelated migrations are
-pending. MySQL and MariaDB DDL auto-commit is treated explicitly, so
-irreversible DDL is not wrapped into the same opaque request as row deletion.
-
-`ANALYZE TABLE` and `OPTIMIZE TABLE` are selected-table actions. `ANALYZE`
-refreshes optimizer metadata. `OPTIMIZE` is separately confirmed, may rebuild or
-lock a table, and is never run by inspection, cleanup, normal page loads, or
-migrations.
+`database/migrations/202607250001_database_maintenance_schema_repair.php` and `app/migration_repairs.php` own conditional legacy repair. Check each object before DDL and assess repair independently of cleanup. Refuse the general runner while unrelated migrations are pending. MySQL/MariaDB DDL auto-commits, so keep it separate from transactional row deletion.
 
 ## Settings System
 
@@ -3193,155 +2706,72 @@ When adding a setting:
 
 ## Browser-Prepared Upload Path
 
-The upload page and dynamically mounted side-panel forms share clipboard
-selection in `public/assets/gallery-modules/admin-upload-selection.js`. A
-document-delegated `paste` handler appends supported image `DataTransfer` items
-to the ordinary `images[]` FileList, then emits native input/change events. Both
-classic multipart and browser-prepared uploads read that same queue; clipboard
-paste does not persist or submit anything. The open panel owns target selection;
-otherwise the focused/recent visible upload form is used, defaulting to the
-first visible form. Text editors, hidden/disabled inputs, in-flight uploads, and
-unsupported clipboard content are left alone. JPEG/PNG/GIF/WebP are accepted
-within the picker policy; HEIC/HEIF/DNG additionally need its explicit
-server-capability extension hint. Browser filenames are preserved, while
-unnamed/blob images receive a timestamp/sequence filename with a MIME-matched
-extension. Browsers without clipboard image exposure or writable FileList
-support retain the chooser/drop path. Existing authentication, CSRF, target
-ownership, file validation, limits, metadata/previews, progress and canonical
-mutation completion remain with their current owners.
+[Upload selection](docs/UPLOAD_SELECTION.md) owns the drawer's single native
+`images[]` authority, clipboard allowlist, same-queue paste/chooser/drop, local
+preview memory/privacy ceilings, deliberate duplicates/order, cancellation
+and [large-original transport](docs/UPLOAD_SELECTION.md#large-original-transport).
+Paste never submits. Prefer open drawer target, then focused/recent visible
+form, then first visible. Do not intercept text editors or append to hidden,
+disabled, in-flight or unsupported inputs. Emit native input/change events;
+keep names or use timestamp/sequence plus MIME extension for unnamed blobs.
+Missing writable FileList/clipboard support retains picker/drop. Existing/
+create drawer alone uses localized `data-gallery-upload-preview`; standalone
+retains natural ordering. Keep exact original File transport, explicit
+occurrence order and computed local totals (not one request's size).
 
-For the right-hand Admin upload drawer, `admin-upload-preview.js` composes the
-existing delegated clipboard owner with the small per-form selection model in
-`admin-upload-queue.js`. Existing-gallery and create-gallery drawer forms emit
-localized `data-gallery-upload-preview` markup; standalone upload pages
-deliberately do not. Repeated paste, a new native picker choice, and drop append
-into the same browser-local `FileList`. Per-occurrence client IDs preserve
-preview identity and deliberate duplicate selections. Remove, clear and
-accessible move actions synchronize the actual file input before normal upload,
-with visible count, byte size and advisory format/size feedback. The
-browser-assisted ZIP path honors explicit drawer order while standalone/folder
-uploads retain natural filename ordering. The selected original `File` always
-remains the transport source; local previews do not replace it.
+`admin-upload-thumbnail.js` checks first 256 KiB for static PNG/JPEG/WebP,
+24 MiB encoded, 8192 px edge and 16,777,216 source pixels. One real decoder stays
+occupied until a cancelled codec returns. At most 12 pending/retained 256 px
+miniatures; close the decoded bitmap and zero canvas. Bound intended RGBA
+surfaces (64 MiB one original, 3 MiB miniatures) without claiming RSS. Unknown/
+animated/malformed/unsupported keep original and icon. Use existing revocation,
+detach/reset/pagehide/bfcache and generation/cancel safeguards. Same-name
+warnings are per occurrence, recomputed on remove, never deduplicate. Bound
+queue behavior against disabled fieldset and stale callback; preserve exact
+lost-second-ACK fixture for reorder, retry/protection and canonical clear.
 
-`admin-upload-thumbnail.js` owns the local preview decoder. Before calling
-`createImageBitmap`, it reads at most 256 KiB of raster headers and admits only
-bounded static PNG/JPEG/WebP geometry: encoded source at most 24 MiB, either
-dimension at most 8192 pixels, and at most 16 * 1024 * 1024 source pixels.
-Animated, unknown, malformed, metadata-heavy and unsupported sources retain a
-format tile and their original upload eligibility. One document-wide decoder
-remains occupied until a cancelled native decode actually returns; waiting work
-is abortable. Each successful preview is a new PNG with its longest edge at most
-256 pixels. The original bitmap is closed and its temporary canvas zeroed. The
-renderer retains at most 12 miniature URLs or pending requests, not twelve
-decoded original photographs. This bounds miniature RGBA surfaces to 3 MiB and
-one admitted source surface to 64 MiB, excluding browser codec overhead and the
-original selected File storage. These are allocation budgets, not a claimed
-whole-process RSS ceiling.
+The owner `admin-operation-keys.js` (one revision/WeakMap) guards unsent
+drawer closure or switch before local discard. Its locked projection is
+`data-upload-selection-locked`; exact File order, operation/session keys and
+prepared bytes survive unresolved replies. Prevent removal/reset/replacement
+until canonical acknowledgment; use no-reload mutation completion. No new
+durable drafts, endpoint, visibility or in-gallery paste.
 
-URL revocation covers removal, clear, viewport eviction, acknowledged
-submission, native form reset, page hide and detached drawer fragments. A
-persisted page-show rebuilds only the miniatures from the retained bfcache
-FileList; no promise is made that unsent files survive an ordinary reload.
-Generation checks and AbortControllers prevent obsolete render callbacks from
-reviving removed previews. File assignment failure retains the browser-native
-chooser path. Empty, unsupported, oversized and unreadable candidates receive
-advisory per-item feedback, with server MIME/size validation authoritative.
+Browser preparation is the enabled form's default. Only unchecking before
+submit selects classic `admin_upload`; selected preparation with files fails
+before writes, never silently falls back. `admin-browser-upload.js` and worker
+create store-only ZIPs of originals+variants+metadata. Soft packing target,
+admin max images and hard PHP request limit are independent. If one atomic
+package exceeds soft target, singleton if within hard limit. Post through
+`admin_upload_browser_batch`; JSON 413 if PHP discarded multipart. Service
+`browser_uploads.php` owns authoritative ZIP/derivative validation, schema,
+storage and metadata; controllers handle HTTP, Admin/CSRF and target. Settings
+remain with their existing view/owner and all writes choose final safe names.
 
-Exact repeated filenames receive per-occurrence warnings without deduplicating
-selected Files or treating names as upload identities. Warnings are recomputed
-after removal. A directly disabled input or disabled parent fieldset blocks drop
-as well as clipboard additions. Selection totals remain local metrics: classic
-AJAX sends one image per request and browser preparation retains its existing
-batch/item limits. The confined operation-key fixture verifies an explicitly
-reordered drawer queue across a lost second classic acknowledgment,
-locked/reset-protected originals, exact replay and canonical clear.
+Shared compact progress separates prepared original count/package bytes,
+detected EXIF/GPS, acknowledged transfer plus current attempt (reset on retry)
+and wait for server after request body. Only confirmed ACK advances stored
+picture/batch totals; streaming may not know final totals.
 
-Unsent local selections are guarded before drawer close or gallery switch. The
-canonical `admin-operation-keys.js` owner takes precedence over a local discard
-prompt: active or retained retry inputs cannot be removed, reset, replaced by
-paste/picker/drop, or discarded while their result is unresolved. All consumers
-import the same cache revision so there is only one operation-intent WeakMap.
-`data-upload-selection-locked` is only a UI projection of that owner, not
-independent retry authority. Partial classic/prepared failure keeps the original
-File sequence and existing operation/session keys; canonical success releases it
-and delegates no-reload refresh to the existing completion coordinator. This
-presentation enhancement adds no durable draft batch, endpoint, visibility
-change or in-gallery paste routing. See
-[upload selection safety](docs/UPLOAD_SELECTION.md) for the capability and
-privacy review.
+[Archive selection](docs/UPLOAD_SELECTION.md#preview-budget) and
+[iCloud](docs/ICLOUD_IMPORT.md) use bounded pull/worker and saved cursor,
+session and exact batch on uncertain ACK. Inspect all archives before the first
+write; never send source ZIP to PHP, fill an all-images array or compare local
+expanded ZIP with PHP request limit. `browser-upload-archive-stream.js`
+pulls one checked image; maintain drawer or standalone order through archives.
+Per-image limit, central-directory/boundary checks, CRC/signatures, supported
+store/Deflate and bounded directory/expansion/ratio. Skip directories, hidden
+metadata, encryption, unsupported methods/media. Refuse traversal, split/ZIP64,
+oversized and invalid entries. After extraction use same manifest, variant,
+upload authorization and schema contract as direct images. ZIP selection never
+falls back to classic; manual visibility remains form+server, automatic import
+Private/Unpublished.
 
-The default upload form uses browser-side preparation when the browser pipeline
-is enabled and selected for the request. Selected files are prepared in the
-browser, including originals, responsive thumbnails, and client-read metadata,
-then batched into store-only ZIP archives using the admin ZIP size as a soft
-packing target and the admin maximum-images-per-batch cap. If one atomic image
-package (original plus its prepared thumbnails) is larger than the normal ZIP
-target, it is emitted as a singleton batch; the detected PHP upload limit
-remains the hard ceiling. Each batch posts to `admin_upload_browser_batch`. The
-server remains authoritative for CSRF validation, gallery ownership, ZIP
-validation, final filename selection, unpacking and thumbnail metadata
-registration. The per-upload checkbox is checked by default. Unchecking it
-before submission explicitly selects the normal server-side `admin_upload` path.
-When browser preparation remains selected and files are present, a browser
-capability or preparation failure stops before persistence instead of silently
-changing the selected execution path. The browser JSON endpoint also detects
-PHP-discarded multipart bodies and returns a JSON 413 response when PHP receives
-an empty request after upload limits are exceeded.
-
-The browser implementation lives in
-`public/assets/gallery-modules/admin-browser-upload.js` and
-`public/assets/gallery-modules/browser-image-worker.js`. The server
-orchestration and guard logic live in `app/services/browser_uploads.php`; the
-dedicated settings view lives in `app/views/admin_upload_settings.php`.
-Controllers only handle HTTP validation, persistence orchestration, and response
-formatting.
-
-The browser upload summary projects the existing preparation and transport
-counters onto the shared native `thumbnail-progress-bar` compact variant.
-Preparation tracks source originals and package bytes separately. EXIF and GPS
-count detected metadata. Transfer tracks acknowledged ZIP bytes plus the current
-attempt's bytes, restarting the current contribution on retry. The browser
-reports the wait for server confirmation once the request body has been sent.
-Only a successful acknowledgment advances completed batches and the server's
-stored picture count. A streaming source can report counts and bytes before
-its final totals are known.
-
-When browser-assisted upload is selected, the file input also accepts user ZIP
-archives such as iCloud Photos exports. Archives are inspected and expanded
-through bounded metadata inspection in a browser worker before any server
-write. The manual selection then pulls one verified image at a time through
-`browser-upload-archive-stream.js` and the existing File-stream uploader;
-the original user ZIP is never posted to PHP. Mixed selections preserve drawer
-order or the standalone form's natural image order across archive boundaries.
-The source descriptors, cursor, upload session and exact pending batch survive
-an uncertain acknowledgment. Extracted originals are never collected into an
-all-images File array, so a large archive does not consume a 64 MiB aggregate
-retention budget. Per-image limits, bounded directory/expanded data, CRC checks,
-server request ceilings and prepared-thumbnail checks remain authoritative.
-Manual new-gallery visibility still follows the explicit form and server; the
-automatic iCloud source retains its Private/Unpublished requirement.
-The preview does not compare a locally expanded ZIP with the PHP request limit;
-ordinary originals retain their per-file size warnings. The parser reads the
-central directory, supports stored and Deflate entries, skips directories,
-hidden metadata, encrypted entries, unsupported compression and unsupported
-media, and verifies image signatures. It refuses traversal paths,
-multi-disk/ZIP64 structures, excessive entry counts, oversized entries,
-suspicious compression ratios, invalid boundaries, and excessive total
-expansion. Extracted supported images then follow exactly the same thumbnail,
-manifest, bounded-batch, server validation, access, and mutation-schema path as
-individually selected images. A ZIP selection cannot fall back to classic PHP
-upload.
-
-The same browser settings also control browser-assisted thumbnail rebuilds in
-the Admin maintenance thumbnail card and the gallery editor. Browser generation
-is selected by default when available; the administrator can choose server
-generation. The gallery-editor action targets the current gallery and optionally
-its descendants, never unrelated galleries. The server streams originals as
-deterministic store-only source ZIP chunks; browser workers create thumbnails
-and upload prepared derivative batches. The server remains authoritative for
-image identity, source selection, thumbnail paths, payload validation, final
-writes, and metadata refresh. Bounded repair passes can revisit
-missing-thumbnail inventory after the main pass.
+Browser-assisted rebuild uses same preferences and can be switched to server
+generation. Target current gallery and optional descendants, never unrelated;
+stream deterministic store-only source ZIP chunks, process worker derivatives
+and submit bounded variants. Server owns source/image/path validation, writes
+and metadata. Bounded repair can retry missing inventory after the main pass.
 
 ## Migration Compatibility and Repairs
 
@@ -3359,205 +2789,115 @@ version is recorded only after the callback succeeds.
 
 ## Updater Safety
 
-The gallery-layout migration owner uses its own bounded Windows sidecar commit
-policy: ten attempts, nine 50 ms pauses, a byte-for-byte original-document
-recheck before every retry, no prior-target deletion and cleanup of only its
-owned staging file. This preserves per-document replay markers and concurrent
-edits. Other platforms retain one commit attempt.
+[Updater operation](docs/AUTOUPDATE.md) owns eligibility, exact artifact identity,
+transfer and recovery. `app/services/updates_jobs.php` runs stable, selected
+commit, restore, reinstall, rollback, Admin/CLI and background jobs. Legacy
+`updates_install.php` starts this same bounded job rather than doing all work
+in one request. Enforce [scope boundaries](app/AGENTS.md#updater-boundaries).
 
-Windows updater checkpoint persistence retries the same complete staging file
-for at most ten atomic rename attempts, with nine 50 ms pauses. The prior
-checkpoint is never unlinked to obtain permission; persistent refusal deletes
-only the staging file and reports failure. Other platforms retain one commit
-attempt. Retry limits belong to `app/services/updates_jobs.php`, and
-`app/services/updates_jobs/state.php` owns the filesystem workflow.
+[Production policy](docs/PRODUCTION_FILES.md) derives exact package and updater
+membership from `app/production-files.json` via `app/release_file_policy.php`.
+Schema-1 companion resources (font/license), locales (CS/DE/SV), and backend
+dependencies (Qt scene, notices and shared onedir inputs) retain exact allowlists
+and accepted older readers' shapes. Validate companion fields before replacing
+their reader. Source archives can include uninstalled dev/companion files;
+updater keeps installation-owned Custom CSS and distribution-only artifacts.
+Only owned prior manifest/inventory proof can authorize removal.
 
-Production membership is the exact checked-in `app/production-files.json`
-policy, read by `app/release_file_policy.php`. Canonical PHP packaging,
-integrity ownership and updater activation derive from that owner. Schema-1
-packaging combines the base production list with reviewed WinApp companion
-membership. The optional `companion_resource_files` holds the font and license,
-`companion_locale_files` holds the Czech, German and Swedish gettext catalogs,
-and `companion_backend_files` holds the split WinApp dependencies, Qt scene,
-notices and shared onedir build inputs. These fields let installed readers
-validate their published field shapes before their own validator is replaced.
-Current readers enforce the exact allowlists and preserve previously published
-companion-list shapes.
-The updater list is a validated base subset retaining
-installation-owned custom CSS and distribution-only artifacts; a GitHub source
-archive may contain development or companion files without activating them.
-Obsolete removal uses prior owned inventory/manifest evidence. See [production
-file policy](docs/PRODUCTION_FILES.md).
-
-`app/services/updates_jobs.php` is the canonical installer engine for stable
-updates, beta installs, stable restores, clean reinstalls, rollback, Admin
-button requests, pure-PHP entry points, and automatic background updates. Legacy
-functions in `updates_install.php` now start a durable job instead of
-downloading, extracting, copying, migrating, and cleaning in one request.
-
-See [stable source identity, download admission and deployment recovery](docs/AUTOUPDATE.md)
-and the scoped [updater rules](app/AGENTS.md#updater-boundaries).
+Windows layout migration and updater checkpoint commits each allow ten rename
+attempts and nine 50 ms delays; Unix-like installs try once. Recheck original
+layout bytes on each retry to preserve replay and concurrent edits. Never
+unlink the original for permission; failure removes only owned staging. Job
+retry policy lives in `updates_jobs.php`, filesystem workflow in its `state.php`.
 
 ### Durable state machine and checkpoints
 
-Release jobs use the ordered stages
-`download -> archive_validate -> extract -> package_validate -> plan -> stage_files -> backup -> ready -> activate -> migrate -> finalize -> cleanup -> completed`.
-Job JSON, progress, attempts, timestamps, error reference, operation parameters,
-and checkpoint cursors are written atomically below
-`cache/updates/jobs/<job-id>/`. The `cache/` access rules deny direct web
-access. A small `active-job.json` pointer prevents a second update from starting
-while a resumable job exists, and `last-job.json` retains the last completed
-update for rollback controls.
+Stages: `download -> archive_validate -> extract -> package_validate -> plan -> stage_files -> backup -> ready -> activate -> migrate -> finalize -> cleanup -> completed`.
+Atomic job JSON under private `cache/updates/jobs/<job-id>/` retains operation,
+progress, attempts, timestamps, failure reference and cursors.
+`active-job.json` serializes start; `last-job.json` retains completed rollback data.
 
-Normal worker invocations use a wall-clock budget of at most 12 seconds and
-normally 7 to 8 seconds in Admin or CLI, with smaller request-triggered
-background slices. If PHP has a finite `max_execution_time`, the requested
-budget leaves a five-second reserve. Enabled request-time automatic discovery
-uses the saved 5/15/30/60-minute interval, default five minutes; GitHub headers
-and
-server-provided backoff windows remain authoritative. Remote release-metadata
-discovery is separately bounded to approximately eight seconds and shares its
-remaining budget across published release, exact tag-ref and asset metadata
-reads; a discovery invocation that creates a background update does not also
-download package bytes. A missing or incomplete publication remains nonterminal
-and starts no job; absence is not retained as a durable eligibility decision,
-so later discovery can observe publication. Remote
-patch-note refresh uses a five-second transport timeout and falls back to
-bundled notes. These are scheduling limits, not promises: reverse-proxy,
-FastCGI, web-server, browser, and hosting control-plane limits cannot be
-discovered reliably from PHP. The updater records whether `set_time_limit()` and
-`ignore_user_abort()` exist but never calls them for correctness.
+Use at most 12-second normal slices, normally 7–8 seconds in Admin/CLI and
+smaller request-driven work. Reserve five seconds under finite PHP limits.
+[Discovery](docs/AUTOUPDATE.md#discovery-and-background-execution) honors saved
+cadence/provider backoff, caps remote metadata at about eight seconds across
+release/tag/asset and does not download the archive in discovery. Missing or
+incomplete publication remains recheckable, never a durable denial.
+Patch-note refresh allows five seconds then bundled fallback. Hosting/proxy and
+OS limits can exceed assumptions; observed `set_time_limit()` and
+`ignore_user_abort()` availability never governs correctness.
 
-Patch-note services own release metadata, offline history and raw Markdown;
-`app/views/admin_updates.php` owns its HTML presentation. The view renders
-Markdown references, autolinks and plain HTTP(S) URLs with `target="_blank"` and
-`rel="noopener noreferrer"`, protecting code spans and URL bytes before
-emphasis. Earlier cached history already contains raw Markdown: obsolete cached
-HTML is discarded during passive reads, so the current renderer applies without
-a network refresh or cache deletion. Headings, lists, emphasis and fenced code
-retain their existing presentation.
+Patch-note services keep release metadata, offline history and source
+Markdown; `app/views/admin_updates.php` owns HTML. Link references, autolinks
+and plain URLs open separately with noopener/noreferrer; protect code spans/URLs
+before emphasis. Discard old cached HTML passively and render retained Markdown
+without remote refresh or cache deletion. Keep headings/lists/emphasis/fences.
 
-The `download` stage streams the ZIP to disk and resumes with HTTP Range when
-supported. The first trusted archive URL is persisted for the job. Response
-`ETag` or `Last-Modified` validators are retained and resumed requests send
-`If-Range`; if an explicit source-archive response changes and the origin
-returns a fresh `200`, the local partial archive is truncated before new bytes
-are accepted. Stable jobs begin directly from their selected production asset.
-Completion is checked against the known response size when available.
-Archive-size reads explicitly invalidate PHP's stat cache, including when an
-existing empty or partial file is overwritten. Stream writes must consume the
-whole chunk, and only successful 200/206 responses may supply package data.
-The legacy source-to-production-asset fallback remains available only to
-already persisted jobs. Its bounded metadata slices bind the published asset
-and exact tag ref to that job's original full commit before discarding a source
-prefix; they pin provider SHA-256 and byte count. The canonical URL is derived
-from the repository and verified version, never accepted as an arbitrary
-provider URL. New Advanced commit jobs do not use this fallback. The raw asset
-digest is mandatory before extraction even when publisher per-file sweeps are disabled. Flat
-production archives and historical GitHub wrapper directories share subsequent validation,
-planning and activation. Failed retries preserve the selected immutable
-identity and completed checkpoints without changing the original commit;
-incomplete transfer bytes can be restarted independently. Missing/unpublished
-assets and
-unsupported older installed clients remain documented operational boundaries.
-`archive_validate` rejects unsafe absolute/traversal paths, symbolic links, more
-than 20,000 entries, files above 32 MiB, and more than 512 MiB total
-uncompressed data. Its central-directory scan checkpoints every 500 entries.
-`extract` writes one entry through a `.part` file and checkpoints the entry
-index. `package_validate` requires the complete PHP Gallery source-root
-contract and the selected stable target floor. Persisted legacy jobs retain
-their
-compatibility reader. The publisher verifier is retained behind
-`APPLICATION_UPDATE_PACKAGE_INTEGRITY_ENABLED`, currently `false` until
-explicitly
-enabled. Package and ready sweeps are skipped; staging and activation pin/check
-the actual selected source bytes. Archive ownership, required files and
-DB/backup
-recovery evidence remain separate enforced contracts.
-Canonical non-core assets use private exact-byte SHA-256 identities; snapshots
-also use raw hashes rather than text normalization.
-New package jobs pin a full trusted GitHub commit;
-retry never changes that identity to a moving branch's newer contents.
+[Transfer protocol](docs/AUTOUPDATE.md#download-source-and-interrupted-transfers)
+owns pinned stable ZIP and selected commit, exact validators/range/HTTP
+responses, fresh stat reads, full writes, byte count and pre-extraction digest.
+Legacy persisted source fallback requires verified commit/tag and provider
+asset identity before discarding bytes, never applies to new Advanced jobs.
+Flat production and historical wrapper directories share ownership/validation.
+Restart incomplete bytes independently without changing pinned identity or
+completed checkpoints. Older installed readers and unavailable release assets
+retain their documented operational limits.
 
-The Admin renders synchronized durable job cards in both the Status and Advanced
-tools tabs. Browser updates fan each checkpoint result out to both copies, so
-beta, restore, and reinstall operations retain their progress surface in the tab
-where they started. Reopening Updates resumes a running job from its persisted
-checkpoint. The compact release summary refreshes through a separate
-authenticated, private/no-store passive request after completion, comparing
-cached discovery with the currently installed disk version without contacting
-GitHub. The browser preserves the URL and panel, suppresses duplicate summary
-requests, rejects superseded responses and offers delegated local-read retry on
-failure.
+Reject absolute/traversal paths, symlinks, >20,000 archive entries, >32 MiB
+per file or >512 MiB unpacked. Checkpoint directory scans every 500 entries;
+extract each through `.part` and persist its index. Package validation requires
+complete source root and selected stable target floor, retaining stored
+legacy reader. Disabled `APPLICATION_UPDATE_PACKAGE_INTEGRITY_ENABLED` skips
+publisher package/ready file sweeps, not archive ownership, required files,
+prepared-byte/backup/DB proof. Non-core identities and backup copies hash
+exact bytes without text normalization.
 
-`plan` computes the complete managed-file and obsolete-path set without
-modifying the active installation. Normal planning enumerates updater-owned
-application roots only and prunes protected gallery, cache, custom-data, and
-hosting paths before recursion. It SHA-256 compares incoming files with active
-files and excludes byte-identical files from activation, which minimizes the
-later critical section. File-versus-directory conflicts and managed
-symbolic-link destinations are rejected before backup. `stage_files` copies and
-hashes only new or changed release files into the job's private `ready/` tree.
-`backup` snapshots file-level paths that can actually change into
-`rollback/original/`, records activation files that did not previously exist,
-and persists pre-update update-channel settings. An individual managed active
-file above 128 MiB is rejected instead of beginning an unbounded snapshot copy.
-Obsolete directories are not recursively copied as one potentially unbounded
-backup unit because their child files are already represented individually. Only
-after all three stages finish can `ready` pass.
+Plan only owned application roots; prune galleries, cache, custom data and
+host paths before recursion. Compare hashes and skip identical files.
+File/directory conflicts and managed symlinks fail before backup. Stage new/
+changed bytes in private `ready/`. Back up only changeable paths into
+`rollback/original/`, record new paths and old channel preferences, and refuse
+individual managed files above 128 MiB. Obsolete directory children already
+have bounded individual entries; do not copy the whole subtree. Ready
+requires complete plan, staging and backup.
+
+Admin Status/Advanced cards share durable worker updates, show progress where
+beta/restore/reinstall began and resume on reopen. A private authenticated
+no-store summary compares cached discovery with installed disk version after
+completion, without GitHub requests. Keep panel/URL, deduplicate reads, reject
+superseded replies and offer delegated local-read retry.
 
 ### Live activation and forward recovery
 
-The updater publishes prepared files into the existing directory. Each file is
-copied to a sibling temporary file, verified and replaced with `rename()`.
-Dependencies precede the generated module map, bootstrap and public entry
-points. The durable write intent precedes replacement. Replay skips destinations
-that already match the prepared bytes. Obsolete paths are cleaned after
-replacement according to ownership. Releases must keep old and new code and
-schema compatible while their files coexist.
+[Live replacement](docs/AUTOUPDATE.md#live-file-replacement) owns stage
+admission, writer locks and forward recovery. Verify/rename sibling temp bytes
+in place with durable intent first; dependencies precede module map, bootstrap
+and front controllers. Skip exact prepared bytes on replay. Keep previous/new
+schema and code interoperable until replacement finishes; clean only owned
+obsolete paths afterward. Public bootstrap has no reader admission gate;
+remove old root markers only after successful response if the host permits.
 
-Public bootstrap has no updater admission gate or reader lock. It retires the
-old root marker after a successful response when the host allows removal.
-The active pointer, global start lock and per-job worker lock serialize writes.
-Kernel locks release when their owner dies. Authentication, CSRF and
-single-use maintenance tickets still guard installer entry points.
+Active pointer, global start and per-job locks serialize writers; kernel
+leases end on owner death. Admin auth/CSRF and single-use tickets still gate
+writes. Package/backup and actual schema/ledger proof precede activation.
+The SQL model reads ledger; updater owns exact file identities/missing-file
+witnesses. Retired, manifest-absent files require explicit absence proof;
+declared missing/corrupt files refuse. Persist migration intent before one
+file per checkpoint. Record success only after statements and callbacks;
+replay safely. Finalize/migrate before `runtime_committed` and resumable cleanup.
 
-Download and activation verify package, backup and migration evidence. The
-installed migration ledger retains timestamps, actual schema and exact
-applied-file identities. A retired file absent from the installed manifest has
-an explicit missing-file witness. A declared missing or corrupt file stops
-activation. The SQL model reads the ledger. The updater owns file proof.
-
-The bounded migration runner attempts one migration file per checkpoint. It
-persists intent first and records the ledger only when SQL and callbacks succeed.
-Migration definitions must support replay after interruption. Finalization and
-migrations complete before the job records `runtime_committed` and begins
-resumable physical cleanup.
-
-An open-slice receipt detects worker death. Transient failures retry the same
-pinned package up to three times with 60/120/240-second backoffs, always
-honoring provider waits; the historical retry budget remains intact. Once those
-retries stop, the 30-minute hard-reset window starts at the last failure. An
-eligible visit or cron can then release a stopped pre-activation job's active
-pointer automatically, without an Admin click, only when original-byte evidence
-proves that installation is untouched and no live-write intent began. The job,
-backups, trusted package bytes and completed checkpoints remain. A valid same
-transient candidate can resume from them immediately after the window, subject
-to provider waits; deterministically invalid artifacts remain excluded and
-enabled discovery can then select a newer release. An old job already
-at `activate` requires verified original and backup bytes and proof that new
-paths are still absent. Later discovery excludes deterministic invalid
-identities; a valid transient candidate retains its same-package resume path.
-Once live-write intent exists, automatic release is forbidden and recovery
-remains forward-only. The ten-minute inspection deadline for an abandoned
-manual slice is separate and unchanged. Manual FTP/repair policies are unchanged.
-
-After a file write, recovery finishes forward with the same package or a
-compatible replacement. The live installer retains original snapshots and
-historical rollback records for coordinated repair. FTP completion and Install
-stable serialize with the predecessor worker, preserve old evidence and can
-retire captured legacy markers. A newer on-disk overlay stops older package work.
-Public routes keep serving throughout these installer states.
+Use [recovery admission](docs/AUTOUPDATE.md#recovery-admission) for open-slice
+loss, same-package transient retry with 60/120/240 s backoff, mandatory provider
+waits and separate 30-minute post-final-failure automatic pre-activation
+release. Permit release only with untouched bytes, verified old activation
+backup/new-path absence when required, and no live-write intent. Reuse trusted
+package/backups/checkpoints after cooldown; deterministic invalid never becomes
+retryable and a different eligible newer version may be discovered. After
+live-write intent finish forward with same package or verified replacement.
+Retain ten-minute manual inspection, coordinated original/legacy rollback
+evidence and separate FTP/repair policies. FTP completion/Install stable
+serialize with predecessor, verify legacy markers before retiring them, and
+stop older work on a newer on-disk overlay. Traffic remains online.
 
 ### Browser and background execution
 
@@ -3609,138 +2949,51 @@ Expected patterns:
 
 ### Dormant viewer identity and security foundation
 
-Migration `202608180001_viewer_security_foundations.php` and the `viewer_*`
-services prepare a separate future viewer identity domain without exposing any
-viewer route or changing existing administrator behavior. The boundary is
-explicit: `users`, `$_SESSION['user_id']`, `current_user()`, administrator
-persistent login, and `require_admin()` remain administrator-only; future viewer
-state uses `viewer_accounts`, `$_SESSION['viewer_auth']`, `viewer_sessions`, and
-`current_viewer()`. Viewer services fail closed while `viewer_accounts.enabled`
-is not explicitly `true`.
+The dormant Phases 0–0.7 installed the viewer schema and service foundations
+without routes. Use [viewer security and active HTTP routing](docs/VIEWER_SECURITY_FOUNDATIONS.md#locate-an-active-boundary)
+for the current feature gate, registration, account, session, ownership, abuse,
+mail and collection contracts. The historical heading remains a stable anchor;
+it does not describe the later reachable routes.
 
-This separation is security-critical because `visitor_can_access_gallery()`
-intentionally treats a valid historical `current_user()` as a trusted
-administrator and grants broad gallery access. That rule is unchanged.
-`current_user()` never consults viewer tables/session state, and existing
-gallery/media authorization does not call `current_viewer()`. **Viewer
-authentication must never satisfy administrator authorization.**
-
-Future favourites and collections store canonical `images.id` references only.
-They do not store gallery visibility, passwords, share capabilities, or
-permission snapshots. **A collection reference is not an authorization grant.**
-Every future read of a referenced image must still pass the canonical
-gallery/media authorization layer at request time. A future collection share
-token can grant access only to the collection container, never to the underlying
-image or gallery.
-
-The foundation includes native password helpers, hashed opaque-token helpers,
-server-side revocable viewer sessions, selector/verifier remember-token storage,
-account security-version invalidation, structured viewer security events,
-explicit trusted-proxy client-IP handling, bounded viewer abuse-control storage,
-indexed cleanup, future quotas, collection-reference tables, collection
-share-token storage, and passkey public-credential schema. Existing
-administrator throttling, administrator reset tokens, CSRF behavior, share
-links, session naming/cookies, security headers, controllers, routes,
-JavaScript, and CSS are intentionally unchanged.
-
-Phase 0.5 extends this dormant boundary with migration
-`202608180002_viewer_registration_foundations.php`,
-`app/services/viewer_registration.php`, and `app/services/viewer_mail.php`.
-Anonymous registration intent is staged in `viewer_registration_requests`, never
-directly in `viewer_accounts`. One binary-unique normalized email maps to one
-expiring staged row, and a separately locked `viewer_registration_state` counter
-imposes a hard configurable row cap under concurrency. `viewer_invitations`
-stores a high-entropy token hash, optional administrator-visible intended email,
-its HMAC authorization binding, and administrator creator id. Invitation
-claiming and verification confirmation use database row locks; link validation
-is deliberately non-consuming so mail scanners cannot complete verification by
-issuing a GET-like request.
-
-Phase 0.5 still creates no viewer account, route, controller, page, JavaScript,
-CSS, or email. Verification inspection is scanner-safe/non-consuming, and
-explicit confirmation reaches only the ephemeral `email_verified` staging state.
-Future email delivery must first pass `viewer_mail_authorize_send()`, which
-reserves independent recipient/client/global budgets through the existing
-bounded viewer rate limiter. The viewer mail module intentionally contains no
-`mail()`, SMTP, provider API, queue, or worker integration, and the existing
-administrator password-reset mail path is unchanged.
-
-Phase 0.6 adds only route-free authentication transitions. Explicit verification
-confirmation now also creates a short-lived HMAC-bound
-`viewer_registration_activation` PHP-session grant after rotating the PHP
-session id. `viewer_registration_activate_verified()` accepts no client request
-id, re-locks staging/invitation authority, serializes a hard durable-account cap
-through `viewer_account_state`, applies the 15-character native password policy,
-inserts exactly one active verified viewer account, and retires staging data
-without auto-login. `viewer_authenticate_password()` applies
-IP/subnet/identifier/global throttles before account lookup/password
-verification, uses generic public failures, optionally rehashes a successful
-password, and establishes only `viewer_auth`.
-
-Viewer mutation authority has its own `viewer_csrf_token` namespace. Active
-viewer sessions and remember credentials are capped per account under
-account-row locking; successful remember restoration atomically rotates
-selector/verifier authority before establishing a normal viewer session and
-emits no cookie. Password-reset inspection is read-only, explicit reset
-authorization uses separate `viewer_password_reset` pre-auth state, and final
-reset locks account/token state, changes the password, increments
-`security_version`, consumes/invalidates reset tokens, and revokes
-sessions/remember credentials without automatic login. Suspend/disable/restore
-transitions revoke existing viewer authentication/reset/share authority and
-never resurrect old credentials.
-
-Admin cookie Secure flags, request-aware/public URL schemes and Viewer
-authentication share `request_transport_is_https()` in
-`app/services/client_ip.php`. Core `request_is_https()` lazily loads that owner
-for session startup before route loading; `viewer_request_is_https()` remains a
-supported wrapper. Direct HTTPS or server port 443 is accepted; `HTTPS=off` or
-`0` is not a positive signal. Forwarded protocol requires a direct peer in
-`security.trusted_proxies` and explicitly enabled
-`security.trusted_proxy_protocol_headers`. Multiple, malformed or conflicting
-enabled protocol values fail closed. Client-IP header trust remains separate.
-TLS-terminating installations must configure their exact proxy IP/CIDR and
-protocol headers before upgrading; the proxy must overwrite incoming enabled
-headers. The previous generic acceptance of any peer's protocol assertion is
-removed; configured proxy hosting remains supported.
-`viewer_accounts.require_https` defaults true. Future viewer security links
-derive authority only from validated configured `base_url`, never request
-`HTTP_HOST`. Viewer/pre-auth session-state presence forces the existing no-store
-cache path without a viewer database lookup. Scheduled viewer expiry/retention
-cleanup continues while viewer capability is disabled, provided the viewer
-schema is confirmed available.
-
-Phase 0.7 completes the remaining route-free account lifecycle boundary.
-`app/services/viewer_lifecycle.php` separates a short-lived
-`viewer_reauthentication` authority from ordinary `viewer_auth`, binds it to
-account, `security_version`, and the current server-side viewer-session row, and
-deliberately does not establish it during remember-token restoration. Internal
-password change rotates `security_version`, invalidates reset authority, revokes
-sessions/remember credentials, and requires normal login again. Verified email
-change is staged in `viewer_email_change_requests`: inspection is non-consuming,
-explicit token verification establishes separate short-lived server-side
-confirmation authority, and the final transaction re-locks both account and
-request before switching the binary-unique normalized email. Physical account
-deletion revokes cross-owned collection-share capabilities, relies on the
-existing ownership cascades for account data, preserves security events only
-through `ON DELETE SET NULL`, and reconciles the durable account counter inside
-the same transaction.
-
-Phase 0.7 also adds a narrow content-security boundary in
-`app/services/viewer_content_foundations.php`. Future favourite/collection code
-must resolve source images from authoritative storage and call the existing
-gallery/share/password/NSFW rules through the explicit no-administrator-bypass
-path. Viewer identity is never media permission, and stored references never
-preserve a prior access decision. The same service defines plain-text validation
-for future viewer labels and a centralized, strictly bounded future
-content-quota contract. `tests/viewer_phase07_mysql_concurrency_test.php` is an
-optional real MySQL/MariaDB race harness; it uses independent
-processes/connections when configured and reports an explicit skip when
-`pdo_mysql` or the test DSN is absent.
-
-Detailed invariants, threat mapping, password/session/reset/lifecycle state
-machines, trusted proxy/origin rules, personal-data inventory, registration
-staging, mail-abuse budgets, content-authorization rules, and deferred visible
-phases are documented in `docs/VIEWER_SECURITY_FOUNDATIONS.md`.
+- `users`, `$_SESSION['user_id']`, `current_user()`, persistent Admin login and
+  `require_admin()` remain Admin-only. Viewer uses `viewer_accounts`,
+  `$_SESSION['viewer_auth']`, `viewer_sessions`, `current_viewer()` and its own
+  CSRF. Do not query viewer state from Admin auth or grant gallery/media
+  rights from viewer identity. The historic valid-Admin bypass in
+  `visitor_can_access_gallery()` remains separate. Content owners use the
+  explicit no-Admin-bypass policy for viewer references. Favourites/collections
+  store canonical image IDs without authority snapshots. A share token admits
+  only its collection container; reauthorize each gallery/media read.
+- [Staging](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-05-pending-registration-boundary)
+  owns a binary-unique expiring request, locked row cap, hashed invitation/HMAC
+  binding, non-consuming inspection and separate recipient/client/global mail
+  budgets. [Auth transitions](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-06-authentication-and-request-security-boundary)
+  keep explicit session rotation and HMAC activation before the locked durable
+  account cap/write, 15-character password, no auto-login, pre-lookup
+  throttling/generic refusal, hashed/rotating remembered authority and separate
+  reset/CSRF. Auth and reset changes revoke prior viewer authority only.
+- [Lifecycle](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-07-final-lifecycle-and-content-authorization-boundary)
+  binds recent reauth to the active server session and version, never restored
+  remember login. Keep scanner-safe email inspect, explicit short-lived
+  confirmation and locked unique address switch; physical delete revokes
+  cross-owned shares, cascades owned state, detaches events via
+  `ON DELETE SET NULL` and reconciles capacity in the same transaction.
+  `viewer_content_foundations.php` owns authoritative image resolution, bounded
+  quotas and plain-text labels. Optional real-engine
+  `tests/viewer_phase07_mysql_concurrency_test.php` uses independent
+  processes/connections and reports SKIP without test DSN or `pdo_mysql`.
+- `app/services/client_ip.php::request_transport_is_https()` owns HTTPS for
+  Admin Secure cookies, public/request-aware URL schemes and Viewer auth.
+  Core `request_is_https()` loads it early for sessions;
+  `viewer_request_is_https()` stays a supported wrapper. Direct HTTPS/443
+  counts; `off`/`0` does not. Forwarded protocol requires exact trusted peer
+  and opt-in `security.trusted_proxy_protocol_headers`; ambiguous values fail
+  closed and client-IP trust stays separate. Configure exact proxy IP/CIDR and
+  overwrite enabled headers at TLS termination before upgrading. Keep default
+  `viewer_accounts.require_https` and configured `base_url`, never request
+  `HTTP_HOST`, for trusted links. Viewer/pre-auth presence bypasses cache
+  without a viewer query; bounded expiry/retention can continue while disabled
+  only with verified schema.
 
 ## Authentication and Google Login
 
@@ -4070,157 +3323,60 @@ gallery.json key: lightbox_browsing_mode
 
 ## Lightbox Client Zoom Model
 
-The same model detects conservative content bounds from an opaque RGBA sample.
-The viewer samples only the active already-decoded authorized source, with a
-maximum 256-pixel edge, and caches at most 64 normalized rectangles per setup.
-Contiguous low-variance near-black bands require a sustained transition.
-Matching opposite bands can support two darker content edges without either
-passing the strict bright-content test: each needs sustained dim pixels and
-spatial variation. A uniform dark fade remains unchanged. Up to two retained
-blended boundary lines may precede the transition evidence. Uncertain edges,
-subtitle/logo pixels and
-natural dark gradients stay visible while independently proven edges can fit.
-Excessive bands retain their extent; pixel-read refusal keeps the original
-frame.
-No learning model, source rewrite, gallery scan or
-additional image request is involved. The sample canvas is released immediately.
+[Browser lifecycle](docs/BROWSER_LIFECYCLE.md#lightbox-zoom-and-media-ownership)
+is canonical for single-viewer stage, gestures, authorized quality and required
+browser/PHP/JS verification. Its [navigation transaction](docs/BROWSER_LIFECYCLE.md#lightbox-navigation-transaction)
+owns crop and fade preparation, retained photograph, same-task guarded commit
+and cancellation under mode/viewport changes.
 
-Content fit is initially enabled. The compact frame icon in both zoom groups
-switches between content fit and the original frame for this viewer session;
-switching resets zoom to 100%. The clipped zoom surface represents the visible
-content rectangle, while its image child retains full-source proportions and
-offsets. Normal stage fit, fullscreen/map panes, pan anchors and fade covers use
-that same rectangle. Quality demand accounts for the full-source pixels behind
-the crop. Existing synchronous explicit-zoom original promotion is preserved.
-Canvas decisions commit synchronously inside the current navigation guard, so
-no detached detection callback can overwrite a later target. Cache identities
-include detector version, image ID, authorized URLs and indexed dimensions;
-differently framed derivatives retain their complete frame.
+`public_gallery_lightbox.php` renders normal/HUD controls for one
+`data-lightbox-stage`, one growing `.lightbox-zoom-surface` and active
+`data-lightbox-img`. Model `lightbox-zoom-model.js` owns 1–4 scale, 0.25
+steps and canonical dimensions/pan anchor independent of the 120 ms transition.
+The centered fit uses real width/height with translation-only pan. Ordinary
+stage can overflow the original fit, fullscreen clips with X/Y pan and HUD/close
+above the surface. Keep controls outside the zoom target. Wheel pans the
+enlarged photo, Ctrl+wheel/trackpad pinch zooms, Safari stage gestures remain
+fallback and Cmd-wheel browser-owned. Keyboard/discrete zoom uses a valid
+remembered pointer or center. `openAt()` resets every new photo path; close
+clears zoom/pointer, pure fullscreen preserves scale/reclamps. One-finger swipe
+at 100%, pan above; pinch-to-pan clears the swipe candidate.
 
-Decoded geometry is prepared without changing the displayed photograph: normal
-stage variables are measured temporarily and restored before paint. Navigation
-resets logical zoom but retains outgoing crop/size until the replacement commit.
-Incoming covers use viewport-positioned, proportional full-source boxes with
-inline unconstrained maxima, so fullscreen image CSS cannot shrink their crop
-geometry. Both the incoming cover and outgoing surface change opacity over the
-same duration; exposed portions of a differently shaped old image fade away.
-Commit installs the source, crop and stage in one task, and cancellation removes
-only the owning cover/fade styles. Resize and map/fullscreen changes refit the
-cover; commit remeasures after decode. Captions remain above the media cover.
+Fit starts ON; both frame toggles switch within session and reset to 100%.
+Inspect only the active authorized decoded source: opaque RGBA sample, max
+256 px edge, cache at most 64 normalized rectangles keyed by detector version,
+image ID, authorized URLs and indexed dimensions. Require sustained low-variance
+near-black bands and transition. Matched opposite bands can admit sustained
+dim varied content without strict brightness on either edge. Permit at most two
+blended boundary lines. Preserve uniform fades, uncertain/logo/subtitle/
+gradient pixels, excessive bands and differently framed derivatives. Pixel-read
+refusal keeps full frame. Release sample canvas immediately; no model, rewrite,
+scan or extra request. Commit synchronously under navigation guard. Crop
+coordinates represent visible bounds over full-source proportions/offsets and
+drive normal/fullscreen/map fit, pan, fade and quality math. Preserve outgoing
+geometry until coordinated crop/source/stage commit; incoming viewport cover
+retains source proportions and unconstrained maxima, fades jointly and refits
+for mode/resize. Keep captions above media, remeasure after decode and clear
+only owning fade styles on cancellation.
 
-`app/controllers/public_gallery_lightbox.php` renders one semantic zoom-control
-group in the normal toolbar and a mirror
-for the existing fullscreen HUD. Both control the same server-rendered
-`data-lightbox-stage`; there is no parallel viewer.
-The stage contains one `.lightbox-zoom-surface`, which is the fitted photograph
-frame, and the active
-`data-lightbox-img`. At 100% the surface is explicitly centered on the fitted
-photograph. Above 100% its real CSS width and
-height grow from those fitted dimensions, while a translation-only transform
-moves the enlarged frame for pan. The image
-fills the surface instead of being independently compositor-scaled.
+`lightbox_zoom_quality_candidates()` in `thumbnail_bundles.php` supplies
+bounded aspect-preserving unique authorized URLs via physical and Smart cards
+(`data-lightbox-quality-sources`) and lazy controller (`quality_sources`) after
+gallery/image/NSFW checks. Demand at 100% uses fitted CSS width, bounded density
+and 1.5 detail factor; target full-source pixels behind crop. Explicit >100%
+assigns authorized `data-full-src` to the same live image synchronously, after
+invalidating prior passive/preview work; remove competing `srcset`/`sizes`.
+No detached decode, frame, fullscreen or debounce wait. Match image/navigation/
+quality tokens, keep geometry, restore verified preview on failure and never
+preload neighboring originals. `setLightboxQualityLoading()` scopes aria-busy,
+translated label and pointer-transparent byte status; clear on navigation,
+close, teardown or completion/error.
 
-`public/assets/gallery-modules/lightbox-zoom-model.js` owns browser-independent
-constants and geometry. Scale is clamped to
-`1..4`, discrete controls use `0.25`, and translation is bounded from the fitted
-100% image dimensions, current scale,
-viewport size, and current pan. `zoomLightboxStateAtPhotoAnchor()` preserves the
-exact fractional photograph point under a
-pointer or pinch midpoint. It derives the current rendered rectangle from
-canonical model state, not from
-`getBoundingClientRect()` during the 120 ms CSS transition, so rapid repeated
-zoom cannot mix an intermediate visual frame
-with already-committed JavaScript state and drift toward a corner.
-`tests/lightbox_zoom_model_test.mjs` exercises bounds,
-pan clamping, centered/fractional anchors, repeated off-center zoom through
-400%, and quality-candidate math without a DOM.
-
-`public/assets/gallery-modules/lightbox.js` owns DOM state, status
-synchronization, wheel input, pointer pan, pinch capture,
-fullscreen remeasurement, and teardown. Ordinary wheel/trackpad deltas pan an
-enlarged stage in X/Y without zooming;
-Ctrl+wheel or trackpad pinch zooms at the stage pointer, with stage-only Safari
-GestureEvent fallback and browser-owned
-Command-wheel. Keyboard/discrete controls use the remembered in-stage pointer
-only when one is valid and otherwise fall
-back to the image center. `openAt()` is the reset boundary for direct opens,
-previous/next, picture-strip, 3D-carousel,
-lazy hydration, mobile swipe, and slideshow advance. `close()` clears
-zoom/pointer state. Pure fullscreen entry/exit
-preserves scale and reclamps translation. At 100%, the established one-finger
-horizontal swipe remains the navigation
-owner; above 100%, one pointer pans and two touch pointers own pinch. Switching
-from pinch to a remaining finger
-hands off to pan and clears the swipe candidate.
-
-Normal lightbox and fullscreen intentionally clip differently. The ordinary
-lightbox allows the enlarged zoom surface to
-extend beyond the original fitted stage so the photograph frame grows with zoom
-instead of behaving like a fixed window.
-Fullscreen keeps the stage as the clipping viewport and computes both horizontal
-and vertical pan bounds from the fitted
-100% photograph, which allows vertical inspection of wide images as soon as
-scale creates additional photograph area.
-Fullscreen HUD and close controls have an explicit stacking order above the
-transformed zoom surface so hit testing does
-not disappear while zoomed. Map, strip, carousel, voting, help, and navigation
-controls remain outside the photo zoom
-target.
-
-Progressive zoom quality reuses the authorized preview and browser-displayable
-media URLs already owned by the public
-renderer. `lightbox_zoom_quality_candidates()` in
-`app/services/thumbnail_bundles.php` attaches bounded source dimensions
-to those URLs, preserving aspect ratio and collapsing duplicate fallback URLs.
-Visible physical and Smart Gallery cards
-emit the list in `data-lightbox-quality-sources`;
-`app/controllers/gallery_lightbox.php` emits the same `quality_sources`
-model for lazy pagination. Neither path exposes a filesystem path or constructs
-a new original-file route, and the lazy
-endpoint still performs gallery and per-image NSFW checks before returning media
-metadata.
-
-At exactly 100%, passive quality evaluation computes demand from fitted CSS
-image width, bounded device density, and a 1.5
-rendering-detail factor. This can promote a large ordinary desktop stage or
-high-DPI display while allowing smaller stages
-to retain the generated preview. Deliberate zoom is stricter: the first button,
-keyboard, wheel, trackpad, or pinch action
-that raises scale above 100% synchronously assigns the already-authorized
-`data-full-src` to the live
-`data-lightbox-img` in that same input task. Pending preview transitions and
-passive quality work are invalidated first;
-`srcset`/`sizes` cannot override the explicit source. The request does not wait
-for resize, fullscreen, a quality debounce,
-a detached image decode, or an animation frame.
-
-The live image keeps its existing DOM identity while the original transfers.
-Loading/error listeners are scoped to the
-active image ID, navigation token, and quality token. Success keeps the current
-zoom surface geometry and clears the
-loading state; failure restores the protected preview and leaves controls
-usable. Full originals are never eagerly queued
-for neighboring photos. While a larger source is pending,
-`setLightboxQualityLoading()` applies `aria-busy`, translated
-loading text, and the shared pointer-transparent byte-progress indicator;
-navigation, close, teardown, success, and
-failure all clear it.
-
-`public/assets/styles/lightbox.css` owns the centered/growing zoom surface,
-normal-lightbox overflow, fullscreen clipping,
-cursor states, HUD stacking, focus, and reduced-motion behavior.
-`public/assets/styles/mobile-gallery.css` keeps controls
-inside the existing safe-area toolbar. Zoom has no database, URL, cookie,
-storage, or telemetry state. Existing
-gallery/media, share, NSFW, and lazy-lightbox authorization remains
-authoritative, and the unenhanced server-rendered path
-is unchanged.
-
-The shared browser entrypoint revision is content-sensitive across its
-dependency graph. `asset_dependency_revision()`
-hashes dependency bytes instead of taking only the greatest modification time,
-so a changed `lightbox.js` always produces
-a new module URL even when another asset has a newer or future timestamp.
+`lightbox.css` owns zoom/HUD/focus/reduced motion; `mobile-gallery.css` retains
+safe-area layout. No persistent zoom state, URL/cookie/DB/telemetry changes
+or alternate media gate. Keep server-rendered fallback. Shared
+`asset_dependency_revision()` hashes dependency bytes, so a newer unrelated
+mtime cannot suppress a changed module revision.
 
 ## Thumbnail Model
 
@@ -4347,67 +3503,33 @@ thumbnail_bounds.php
 
 ## Automatic Cache Lifecycle
 
-`cache_lifecycle_registry.php` in the model layer owns the region SQL. The
-lightweight registry storage service exposes passive findings and bridges region
-state into one authoritative DB checkpoint. `cache_lifecycle/registry.php`
-rotates due regions and root discovery, retains completed measurements and
-removal receipts, backs off failures and prunes drained tombstones. Catalog/plan
-payload journals remain filesystem-owned. See
-[cache rotation](docs/CACHE_MAINTENANCE.md#persistent-rotating-regions) for
-migration and recovery boundaries.
+[Cache maintenance](docs/CACHE_MAINTENANCE.md#persistent-rotating-regions) owns
+rotation, producer proof, space/timing, detachment, observability and recovery.
+The model `cache_lifecycle_registry.php` owns regional SQL; registry
+storage bridges passive results into the authoritative DB checkpoint, while
+catalog/plan journals remain filesystem-owned. Keep due-region/root discovery
+rotation, completed measurements, receipts, failed-region backoff, and drained
+tombstone pruning.
 
-Admin authentication reuses the complete pre-existing four-file
-`request-maintenance` dependency instead of directly duplicating its files. The
-passive dashboard keeps registry persistence with the passive owner; public
-trigger registration does not load the worker or registry storage. Its
-structural footprint is reported for review under the current plan comparison.
+Admin authentication reuses the whole preexisting `request-maintenance`
+closure. Dashboard remains passive and public request admission must not
+eagerly load worker/registry storage. Only successful normal home/gallery/Smart
+Gallery GETs offer work after rendering through `site-maintenance-work`.
+Thumbnail preferences do not gate cached-artifact opportunities. Seed the
+canonical Features preference only if absent; OFF preserves checkpoints and
+manual operations.
 
-`cache_lifecycle.php` and its sibling parts retain sole ownership of producer
-proof, inventory, detachment and reclamation. `visitor.php` admits ordinary
-successful home/gallery/Smart Gallery GET opportunities registered by the
-existing site request trigger. The reviewed `site-maintenance-work` module loads
-only after rendering. Thumbnail settings/windows do not gate these
-opportunities.
-Installation/upgrade seeds one canonical Admin Features preference only if
-absent;
-explicit OFF remains durable and preserves manual controls and checkpoints.
-
-Work opportunities occur every thirty seconds. The DB registry rotates due
-regions without replacing unfinished cursors; healthy completed regions become
-due hourly. Policy-owned
-committed candidates can be reclaimed before scan completion, alternating
-fairly.
-At <= 128 MiB measured pending debt, response-finishing hosts admit <= 600 ms / 8
-slices; larger
-debt <= 120 ms / 2 slices; unsupported finishing <= 40 ms / 2 slices.
-Each visitor slice
-is <= 60 ms admission with <= 5000 scan observations and <= 180
-payload deletion operations, plus a bounded retired-journal sub-slice.
-Incremental
-memory and known PHP headroom admission are eight MiB. Blocking OS/DB/loader
-calls
-can exceed deadlines. Finish-response functions retain the PHP worker. Shared
-foreground leases, new-arrival signals, 30-second throttling and nonblocking
-scheduler/site/lifecycle locks limit interference; queued worker-pool requests
-are not observable. Visitors never wait for these locks. Strict central-claim
-observation fails closed on unknown storage. One public visit can start the
-autonomous `chain.php` owner: private single-use tickets authenticate
-independent
-HTTP timer hops and five-second workers without another browser request. A
-dedicated kernel lock prevents parallel chains; twenty-second maximum waits are
-reduced by the declared runtime limit. Configured-origin POST/header dispatch
-cannot use a visitor's Host header to redirect the token. A complete socket
-write
-does not prove worker arrival. Process termination or transport loss can
-interrupt
-the chain; later suitable visits recover an expired ticket, while optional
-external
-scheduling supplies independent recovery. No generic PHP mechanism guarantees
-restart after all hosting processes stop. `observability.php` coalesces actual
-removal counters through the existing Admin log owner at most once per five
-minutes, without per-file paths or idle messages. See
-`docs/CACHE_MAINTENANCE.md` for safety, metrics,
-space limits and compatibility.
+Follow [visitor and worker admission](docs/CACHE_MAINTENANCE.md#automatic-visitor-opportunities-and-optional-scheduler-monitoring):
+retain 30-second opportunity throttle, hourly healthy-region due times,
+unfinished cursors, fair early reclamation, exact work limits and private
+single-use configured-origin continuations. Blocking calls may exceed deadlines;
+finishing the response does not release the PHP worker. Foreground leases,
+new arrivals and nonblocking scheduler/site/lifecycle locks mean visitors
+never wait on those locks. PHP pool backlog is unobservable. Unknown central
+claim storage fails closed. A socket write does not prove worker arrival.
+Recover abandoned hops on later suitable visits or external scheduling. No PHP
+mechanism promises restart after all hosting processes stop. Coalesce removal logs
+at most every five minutes without file paths or idle messages.
 
 ## Scheduled Site Maintenance
 
@@ -4716,48 +3838,24 @@ reading `gps_map_enabled` directly.
 
 ## Admin Side-Panel Interaction Contract
 
-The existing Admin right-side panel is the primary UI surface for workflows
-launched through `data-gallery-side-panel-link`. With JavaScript enabled,
-actions inside that panel must stay inside it: submit through the existing
-AJAX/fetch workflow, keep the panel shell open, and update only the panel
-fragment plus any directly affected background UI. Side-panel actions must not
-redirect to their normal full-page controller route, change the browser
-location, or reload the page as their normal success path. Traditional
-POST/redirect handling is retained only for JavaScript-disabled browsers and
-intentional direct-page use.
+[PHP scope](app/AGENTS.md#admin-side-panel-interaction-priority) and
+[panel lifecycle](docs/ADMIN_PANEL_LIFECYCLE.md) own in-place operation,
+delegated rebinding, stable URL, authorized one-click semantics and native
+direct-page/no-JS fallback. The existing `data-gallery-side-panel-link` launch
+uses the shared right-side panel; update the versioned import when its module
+changes. Tests cover enhanced success and absence of reload or navigation.
+Retain existing Admin auth, CSRF, scope, path safety and mutation owners.
 
-Panel content is dynamically replaced, so feature modules must use delegated or
-otherwise rebind-safe event handling. Panel-owned form submissions must be
-intercepted before generic Admin handlers can fall through to full-page
-navigation. When changing a side-panel JavaScript module, its versioned import
-in the application entrypoint must also be updated so deployed clients do not
-reuse a stale module that lacks the current in-panel behavior. Focused tests
-should assert both the AJAX implementation and the absence of unintended
-reload/navigation paths.
+Verify rendered postconditions before public replacement. A directly observed
+physical target card is authoritative when on-page; use aggregated counts only
+when legitimate pagination keeps it off-page. Neither auxiliary count drift
+nor stale off-page create/delete responses may masquerade as observed state.
 
-A one-click/in-place workflow must not gain an unsolicited browser confirmation
-dialog or intermediate page. Destructive actions still require the normal
-server-side Admin authentication, CSRF validation, scope/authorization checks,
-path safety, and existing mutation services.
-
-The shared mutation completion coordinator verifies server-rendered
-postconditions before replacing public fragments. For physical gallery
-membership, direct observation of the target card is authoritative when the
-target is on the fetched page. Aggregate context counts are only a fallback for
-paginated contexts where the target may legitimately be off-page. This prevents
-a freshly created child card from being rejected merely because auxiliary count
-metadata differs while still detecting stale off-page create/delete responses.
-
-Server-rendered mutation forms are posted back to the browser's current origin
-using their rendered path and query, rather than blindly fetching an absolute
-configured base URL. This preserves the active Admin session when the same
-installation is reached through a valid host alias or scheme. JSON mutation
-security boundaries must return JSON for expired Admin authentication and
-invalid CSRF instead of redirecting to HTML or emitting plain text. Public
-gallery-card deletion additionally isolates accidental displayed PHP output
-before its JSON response; discarded output is sent to the PHP error log and,
-when available, the Admin log without allowing a secondary logging warning to
-corrupt the response again.
+Post rendered path/query on the current browser origin, preserving active
+sessions on valid aliases/schemes. Return JSON for expired auth or failed CSRF
+on JSON routes. Gallery-card deletion diverts accidental PHP display output
+to PHP logs, plus Admin log when available; secondary log failure cannot
+corrupt the JSON response.
 
 ## Gallery Date Ranges and EXIF Suggestions
 
@@ -4990,171 +4088,105 @@ JavaScript-only, with an explicit no-script explanation.
 
 ## Flight recording and protected report delivery
 
-The WinApp flight subsystem is local-first and read-only. The desktop profile's
-`flight_telemetry.py` subscribes through `simconnect_flight.py` for both MSFS
-2020 and MSFS 2024. OBS reads the live session while `flight_recorder.py`
-persists the admitted recording's ordered observations. Aircraft telemetry has
-separate ownership from the per-photo camera/location client and UTC writes.
-Optional `flight_simbrief.py` normalizes
-explicit latest-OFP fetches and archived JSON/XML imports; session-local
-snapshots carry planned evidence into analysis identity without replacing
-measured telemetry. `flight_navdata.py` retains bounded AIRAC-scoped coordinate
-evidence in private SQLite. `flight_maps.py` projects captured/planned routes
-over cached OSM tiles in the report worker, with attribution and an offline
-route fallback. The `FlightUI` composition/import entry remains
-`flight_ui.py`; dispatch, report actions, lifecycle, progress and adapter ports
-are implemented in `flight/ui/{dispatch,reports,lifecycle,progress,ports}.py`.
-`flight_report.py` remains a legacy navigation/import facade for report code in
-`flight/reports/`. `flight_data.py` normalizes available
-samples into one analysis model; unavailable generation/build/aircraft fields
-remain unavailable rather than being fabricated. The implementation under
-`flight/reports/` renders the same immutable analysis into one PDF per selected
-language using the bundled ReportLab/DejaVu assets and shared translations.
-Map raster dimensions derive from physical PDF placement at 300 dpi; native OSM
-tiles sit beneath vector recorded/purple-planned routes, endpoints and
-attribution.
-The overview fades its background. Timed OFP altitude/fuel points use detected
-takeoff and captured simulator clocks for unit-aware comparison on the existing
-host-elapsed charts. If that time anchor is unavailable, a labelled positional
-comparison matches at least two ordered OFP fixes within 10 NM of captured legs;
-declared gaps and position jumps still split lines. Missing comparison inputs
-remain visible in chart explanations. Regeneration applies an already loaded
-OFP to the selected saved flight before worker admission; its next-flight
-indicator and each historical flight's attachment status are separate.
-Two optional planning pages retain dispatch identity, loading, fuel components,
-weights and schedule as planned evidence. New PDF reservations may add flight
-number/ICAO pair; existing catalog filenames and receipts remain stable.
+Route via [WinApp owners](CODEMAP.md#winapp-source-ownership),
+[recording and reports](winapp/README.md#flight-recording-and-reports),
+[saved PDFs](winapp/README.md#manual-completion-and-saved-pdfs) and
+[plan analysis](winapp/README.md#plan-versus-actual-analysis-and-completed-flightplan).
+Keep simulator, native UI, installed upgrade and source/fixture evidence
+distinct. [Report qualification](TESTING.md#flight-recording-and-report-delivery)
+and [legacy recovery](docs/COMPATIBILITY_LIFECYCLE.md#windows-flight-recorder-report-delivery-and-revocation-lifecycle)
+define their evidence boundaries.
 
-`flight_comparison.py` owns a second bounded streaming pass over original saved
-samples, separate from chart reduction. Its language-neutral dataclasses retain
-phase totals, metric-specific simulator-time coverage, signed/absolute/squared
-error sums, bounded weighted histograms, graph-only deviation points and ordered
-OFP passages. No persistence or remote access occurs in that service. The
-analysis schema includes this immutable comparison; rendering adds vector
-deviation/distribution pages and ends with the completed flightplan in every
-edition. Airport anchoring, continuous timing, measured fuel mass and compatible
-pressure references gate each claim independently. New optional pressure,
-parking-brake and Zulu-calendar channels remain isolated from core acquisition.
-Historic sessions remain readable without synthesizing absent measurements.
+Flight telemetry is local-first and read-only. `flight_telemetry.py` uses
+`simconnect_flight.py` for MSFS 2020/2024. Separate the recorder's ordered
+observations and [OBS live read](docs/WINAPP_OVERLAY.md#desktop-flight-acquisition)
+from per-photo location and UTC writes. `flight_simbrief.py` imports the exact
+latest or archived plan without replacing telemetry. `flight_navdata.py`
+keeps bounded private AIRAC/SQLite evidence. Cached OSM tiles and vector
+recorded/planned routes retain attribution and an offline fallback. Report
+map raster size derives from physical placement at 300 dpi.
 
-`flight_jobs.py` owns persisted preferences, session plans and workspace leases.
-Its saved-PDF metadata reader tolerates missing pypdf with an unknown page
-count,
-so browsing/opening existing files does not depend on the rendering environment.
-`flight_render.py` coordinates one spawned renderer per selected language,
-bounded
-by the four supported languages. The parent prepares both shared map PNGs once,
-avoiding concurrent tile-cache writes; children isolate ReportLab/font state and
-receive only normalized analysis, map bytes and reserved output paths. Parent
-callbacks journal each completion in its actual finish order. All children join
-before success, error or cancellation returns; queued renders can be cancelled,
-running atomic renders finish and remain recoverable. `flight_workflow.py`
-starts
-gallery delivery only after this complete-set barrier; credentials/receipts stay
-in the parent. The launcher's existing freeze_support handles frozen startup.
+`flight_data.py` normalizes recorded evidence. `flight_comparison.py` makes a
+second bounded streaming pass, retaining phase totals, metric-specific covered
+simulator time, signed/absolute/squared errors, bounded histograms, graph-only
+points and ordered OFP passages. Analysis does not access the network or
+persist. Airport anchoring, continuous timing, fuel mass and compatible
+pressure gate claims independently. Older sessions and absent simulator
+channels stay readable without fabricated fields. Timed OFP altitude/fuel uses
+corroborated takeoff and simulator clocks on the host-elapsed plots. Without the
+time anchor, labelled positional comparison needs at least two ordered fixes
+within 10 NM of captured legs. Keep discontinuities and explained missing
+inputs. Render a completed flightplan last in every edition. Optional planning
+pages preserve dispatch/loading/fuel/weight/schedule as planned evidence.
+Regeneration binds the loaded OFP to the selected saved flight before admission,
+separately from future-flight readiness. New reservations may add flight
+number/ICAO without changing saved filename or receipt identities.
 
-`flight_ui.py` sorts cached rows by typed UTC/count/name keys without rebuilding
-native tree items on a heading click; refresh restores expanded groups and all
-selected identities. A single revision lists files directly below its flight;
-multiple revisions use expandable version groups in descending numeric catalog
-order regardless of heading direction. Groups do not change disk layout or
-receipt identities. Cached descendant files supply flight/group aggregates, and
-file IDs remain stable when a second version introduces the grouping level.
-SimBrief indicators derive from staged/current accepted
-plans, while historical plans appear only in the selected flight's details.
-`ui_theme.place_dialog` positions flight and update notices over their invoking
-window, with explicit parents for native confirmations and failures.
-`flight_workflow.py` owns durable finalization tasks and progress. Standalone
-Stop ends the watcher, its owned UTC synchronizer and flight recorder, then
-drains accepted photographs and completes required report delivery; unrelated
-AI, manual-import and preflight workers keep running. It leaves the key
-configured. Confirmed Revoke uses the same Stop flow, also stops other
-authenticated producers and finishes accepted work before requesting scoped
-server revocation. Restart recovery never silently resumes irreversible revoke
-consent. Failures remain durable, retain local telemetry/reports and expose
-retry
-or an explicit local-only resolution. Unknown waits have indeterminate progress;
-elapsed time is shown and ETA appears only when measured work supports it.
-One-click Finish authorizes this same final barrier without a modal prompt,
-enables four PDF editions and applies loaded OFP only to its current/sole
-pending
-flight. Incomplete recordings render with unchanged evidence. The exact worker
-identity owns automatic completion UI: its progress hides only after completion,
-including local credential cleanup; local PDF creation uses the same UI mode.
-Separate saved-PDF upload and direct key-management workflows retain their
-existing destination/revoke confirmation. Functional fixtures use mocked revoke
-callbacks rather than sending live revocation during source verification.
+`flight_jobs.py` owns workspace leases, preferences and plan persistence.
+Passive saved-PDF browsing tolerates absent pypdf with unknown page count.
+`flight_render.py` spawns at most four language workers from one immutable
+analysis. Parent prepares the shared map PNGs once, owns progress and journals
+actual completion order. Children receive only normalized data, map bytes and
+reserved paths. ReportLab fonts and rendering state remain isolated. Cancel
+queued work, join running atomic writers and retain recoverable outputs before
+returning. `flight_workflow.py` admits delivery only after the joined
+complete-set barrier. Credentials and receipts stay in the parent and frozen
+startup uses the launcher's existing freeze support.
 
-Recording defaults on and can be disabled independently of screenshot watching
-and Sync UTC time. Automatic report creation defaults on with EN, CS, DE and SV
-selected; both settings and language selection are persisted. A per-flight
-opt-out is explicit. No empty report is generated without a valid session.
+The Qt catalog sorts typed UTC/count/name keys without rebuilding the tree.
+Restore expanded and selected identities after refresh. One revision lists
+files directly, multiple revisions group by descending numeric revision
+independent of heading direction. Aggregates use cached descendants. Grouping
+does not change file IDs, paths or receipts. Historical OFP details follow the
+selected flight rather than current/next-flight readiness. Keep explicit
+invoking-window parenting for dialogs.
 
-The gallery-scoped WinApp token negotiates `flight_reports_v1` through the
-existing inventory response. `flight_report_status` accepts JSON
-`report_id`, `language` and `sha256`; `flight_report` accepts those fields
-plus `session_id` and a multipart field named `report`. Both actions derive
-gallery identity from the authenticated token, never require Admin access, and
-reuse the general PDF validation, protected storage and viewer delivery path.
-The stable report identity plus language and checksum makes retries
-idempotent. After an ambiguous upload result the client checks status before
-retrying. These documents remain separate from OFP attachments, inherit the
-gallery's existing visibility/access policy, and contain no raw telemetry.
-The capability adds no database schema.
+Use [durable Stop, Finish and Revoke](winapp/README.md#flight-recording-and-reports)
+and [saved-file delivery](winapp/README.md#manual-completion-and-saved-pdfs).
+Stop owns Watcher, UTC, recorder, accepted photo drain and required report
+delivery. Leave unrelated AI/Import/preflight and configured key intact.
+Confirmed Revoke also stops other authenticated producers and finishes
+accepted work before scoped server revocation. Never restore irreversible
+consent silently. Keep local artifacts, retry or explicit local-only recovery,
+phase and elapsed time, and ETA only for measured work. One-click Finish
+authorizes its exact final barrier and four editions, applies the loaded OFP
+only to its current/sole pending flight and keeps incomplete telemetry intact.
+Automatic completion hides progress only after its owning worker completes,
+including local credential cleanup. Separate saved-PDF upload/direct key
+management keep their confirmations. Fixture revoke uses mocks, never live
+revocation during source verification. Defaults remain recording/report ON,
+EN/CS/DE/SV, explicit per-flight opt-out and no invalid-session empty report.
+
+For gallery-scoped key use the [status](docs/API.MD#flight-report-status) and
+[upload](docs/API.MD#flight-report) wire contracts. Inventory negotiates
+`flight_reports_v1`; authentication captures the exact gallery without Admin
+cookies. [Delegated delivery](docs/COMPATIBILITY_LIFECYCLE.md#linked-flight-report-delivery-and-document-titles)
+instead needs same-gallery approved upload authority, reauthorized under the
+gallery lock. Read-only links and saved legacy keys confer no delegated scope.
+Check exact identity, language, checksum and bytes through status before
+retry. Unknown receipt or unsupported server retains the original locally.
+Reports are protected PDF documents inheriting gallery access and visibility.
+They add no schema, contain no raw telemetry and remain distinct from OFP.
 
 ## Upload Automation and Windows Watcher
 
-The experimental browser-approved WinApp link can separately request offline
-access in the browser consent. With explicit selection and an available Windows
-Credential Manager, `offline_linking.py` and `credential_store.py` retain the
-refresh credential for the current Windows account; a separate local binding
-contains only issuer, account ID and approved scope. Explicit reconnect holds a
-cross-process lock and pending fence across one refresh, live identity check and
-verified credential replacement. An uncertain response or failed storage blocks
-reuse of the previous refresh. Local forget removes the binding and credential
-without revoking the server grant or necessarily closing an active session.
-The existing gallery-scoped `pgu_` configuration remains independent. Discovery
-still reports `available: false`; real Windows and power-loss recovery have not
-been qualified.
+Use [API wire operations](docs/API.MD), the
+[durable queue](docs/UPLOADER_QUEUE.md), [Watcher boundaries](docs/WATCHER_LIVENESS.md),
+and [WinApp ownership and tests](CODEMAP.md#winapp-source-ownership).
+Browser account linking uses [readiness and exact issuer](#public-native-client-discovery);
+eligible installations may advertise linking. Optional/unsupported discovery
+does not disable or rewrite existing gallery-key configuration. Preserve
+[mixed-version manual upload](docs/COMPATIBILITY_LIFECYCLE.md#winapp--optional-discovery-and-mixed-version-upload-compatibility)
+and [query-first fallback](docs/COMPATIBILITY_LIFECYCLE.md#winapp-1--query-first-upload-api-and-narrow-clean-route-fallback).
+Offline access requires explicit consent and a supported user vault. Local
+binding keeps issuer, account and scope only. One exact reconnect holds the
+cross-process lock and fence through refresh, identity verification and
+credential readback. Unknown or failed replacement fences prior reuse.
+Local forget removes saved access without server revocation or necessarily
+closing the active session. Use [browser account recovery](winapp/README.md#browser-approved-gallery-account).
+Retain platform and power-loss qualification limits.
 
-The optional Watch folder **Sync UTC time** control persists `sync_utc_time`,
-defaulting to false. `winapp/uploader/simconnect_time.py` owns the manager,
-cancellable worker and independent native handle. It reuses the location
-client's DLL discovery, ctypes setup, safe callback wrapper, OPEN identity and
-exception attribution; it never invokes coordinate acquisition or shares the
-photo client's handle. Both 2020/2024 use one UTC strategy. No new Gallery API
-requests are introduced.
-
-The Qt capture owner uses the manager; status/activity uses the existing queue. Cancelled workers
-remain visible to shutdown/update drain. Cancellation and each native time send
-share a lock, preventing later writes after admission is revoked. Admission
-captures the exact active watcher. Tray start/stop uses the same window actions;
-hiding to tray preserves active work.
-
-Sim, SimStart/Stop, FlightLoaded and Pause_EX1 notifications track state. An
-initial FlightLoaded query supports attaching during a flight. Fresh ABSOLUTE
-TIME, SIMULATION RATE and CAMERA STATE replies correlate request IDs and state
-revisions. Queued transitions drain before writes; uncertain, paused,
-menu/loading/replay and non-1x states fail closed. Five settled seconds precede
-correction. Ten-second checks compare aware Windows UTC with the explicit year-1
-epoch. Deltas above 60 seconds set year, one-based ordinal day, hour and minute,
-then require fresh readback. Three failures with 30-second backoff suspend the
-connection; reconnecting resets capability. Generation-specific fallbacks await
-actual runtime evidence. Live 2020/2024 day-setter and Weather-mode acceptance
-remain unknown; `winapp/README.md` describes the live matrix.
-
-Installer workflows select x64 CPython 3.14.x explicitly. The builder/frozen EXE
-share `uploader/runtime_check.py`; a fresh pre-GUI report must confirm the
-actual bundled Python patch, implementation and pointer width before Inno
-Setup. Build mocks prove refusal and ordering. The hosted installer build
-qualifies the real onedir layout.
-The source, builder and performance jobs resolve shared application versions
-from `winapp/constraints.txt`. Installation paths are the complete source,
-core-only, or build manifest, with the benchmark observer added separately.
-Hosted source and performance reports retain observed package versions and
-check the Windows build and its measured workload use matching dependencies.
-
-Upload automation is implemented by:
+The classic automation entry points are:
 
 ```text
 app/controllers/upload_automation.php
@@ -5164,96 +4196,59 @@ winapp/gallery_watch_upload.pyw
 winapp/requirements.txt
 ```
 
-`gallery_upload_tokens` stores hashed tokens scoped to galleries. External tools
-should authenticate with those tokens and should not require admin session
-cookies.
+The controller, service/model and gallery-key API own admission. The hashed token fixes gallery authority without
+Admin cookie dependence. Verify [ingestion schema](docs/AGENT_SCHEMA_POLICY.md#destructive-and-ingestion-workflows)
+before source/derivative writes. Keep wider issue/authentication readiness and
+narrow verified revoke distinct. [Client thumbnail modes](winapp/README.md#thumbnail-modes)
+and the [multipart contract](docs/API.MD#upload) retain per-size JPG/WebP in one
+request where supported. Modern WebP policy skips otherwise valid JPG extras;
+legacy keeps both. Never refuse the original or force server derivatives solely
+because a valid extra differs from policy. Decoder/unsupported-format fallback
+remains per item. The Watcher keeps exact FIFO, source preservation and target
+ownership through physical completion and receipt, not mere request return.
 
-The Windows uploader intentionally uses one compatibility multipart contract
-across thumbnail policies. When local thumbnail generation is enabled it can
-submit both JPG and WebP variants for every supported size. The API validates
-the submitted files, then the server-side install phase applies the active
-thumbnail compatibility policy: modern WebP-only installations silently skip
-valid JPG extras, while legacy installations keep both formats. A
-policy-mismatched but otherwise valid client thumbnail must never reject the
-original API upload or force the watcher into server-side thumbnail generation.
+The default-OFF [UTC configuration](winapp/README.md#sync-utc-time-while-watching)
+uses one isolated native writer, independent of recorder/location and without
+Gallery API changes. OFF withdraws later admission and leaves admitted work
+owned through real release. Verified state, fresh correlated samples, timing
+and readback govern correction; no production claim of 2020/2024 ordinal
+setter or Weather-mode behavior follows from fixtures. Capture and tray start/
+stop share the same actions. Hide-to-tray keeps admitted work. The
+[metadata contract](winapp/README.md#simconnect-metadata) owns OPEN
+KittyHawk/11 and SunRise/12 strategies, bounded unknown detection, camera to
+aircraft fallback, request IDs, packet limits, optional caller deadline and
+the retained physical slot. Safe local diagnostics and historical
+`sim_camera_*` multipart names remain. Optional acquisition failure cannot
+block photo upload. Build verifies the native DLL exports and exact bundled
+x64 payload. See [runtime and installer](winapp/README.md#windows-installer).
 
-`winapp/uploader/simconnect_location.py` owns one shared SimConnect transport
-and
-the optional simulator-location strategies. The OPEN handshake identifies MSFS
-2020 (`KittyHawk`, application major 11) and MSFS 2024 (`SunRise`, major 12);
-conflicting or unrecognized identities use bounded capability detection. MSFS
-2020 reads user-aircraft latitude/longitude/altitude through classic SimVars.
-MSFS 2024 preserves the WORLD Camera API and falls back to aircraft position.
-The providers share a monotonic response budget and isolated connection per
-acquisition, with send-ID exception attribution, aircraft request/definition
-validation and serialized client use. Aircraft replies may carry a nonzero
-object ID; the request USER selector does not constrain that returned ID.
-The bounded decoder reads three FLOAT64 values after the 40-byte metadata
-header. Receive metadata, dispatch sequence and specific mismatch/malformed
-reasons explain ignored packets. Failure summaries place the primary reason
-before DLL paths to preserve it through redaction, and activity display removes
-duplicate SimConnect markers. Provider failures never block upload.
-Actual source and last-acquisition diagnostics remain local; historical
-`sim_camera_*` multipart fields preserve compatibility with existing galleries.
-PyInstaller bundles one x64 DLL at `_internal/runtime/simconnect/SimConnect.dll`.
-Build preflight validates the exports and bundled payload hash. Inno Setup
-distributes the common application EXE and its runtime together. See
-`winapp/README.md` for runtime discovery and the installed-dependency build mode.
+Installed updates use the independent numeric WinApp asset version, not CMS
+tags or repository markers. Bounded stable-release discovery verifies the
+highest newer candidate; duplicates require matching size and digest. Trust
+the asset digest or exact same-release `winapp-update.json.assets[]` match by
+name/version/size/SHA-256. Refuse an unverifiable highest candidate without
+downgrading. Restrict HTTPS repository/CDN origins, exclude Gallery credentials,
+and publish only verified bytes from a unique owned partial. The [update owner](#winapp-updater-and-installed-verification)
+keeps the hourly persisted automatic versus manual check, actual byte progress,
+cancellation and 120-second capture drain with verified continuation.
+Ordinary helper wait observes exact native process release. **Explicit Force
+Quit**, offered after 30 seconds, requires verified registered process, original
+handle/object and same Windows account/session. Setup independently verifies
+occupancy and replacement access. Native UAC, failure and 3010 reboot retain
+their typed durable outcomes; restart only after verified installed PE version,
+as the original user. No automatic force or rollback. Source mode offers
+verified manual launch. Build checks actual bundled x64 CPython 3.14 patch,
+implementation and pointer width through the pre-GUI exact native report before
+Inno Setup. Source/build/performance share constraints and retain measured
+dependency identity. Keep actual installed verification separate from mocks.
 
-The installed WinApp updater is independent of the CMS version.
-`uploader/self_update.py` scans bounded paginated public GitHub releases for
-`klusik/PHP_gallery`, skips drafts/prereleases, and compares numeric versions in
-`PHPGalleryUploader-<major.minor.patch>-Setup.exe`. CMS tags and the repository
-latest marker are ignored. Duplicate installers across releases are accepted
-only
-with identical SHA256 and size. The highest newer installer requires a GitHub
-`sha256:` asset digest or a same-release `winapp-update.json` whose `assets`
-array
-contains a matching `name`, `version`, `size`, and hexadecimal `sha256`; missing
-or
-conflicting integrity data refuses the update instead of offering an older one.
-HTTPS repository URLs and exact supported GitHub CDN hosts are validated. No
-gallery
-credentials are used. A unique owned partial file is finalized only after
-streaming
-size/hash verification; failed downloads never delete unrelated files.
-
-`uploader/update_ui.py` schedules startup and subsequent checks at most hourly
-in
-independent per-user state, persisting the last automatic attempt across
-restarts. Manual Check for updates bypasses the throttle. Its
-nonmodal Update/Later window displays actual downloaded bytes and supports
-download
-cancellation. Update then blocks new work and waits up to 120 seconds for safe
-worker
-drain; failure refuses installation while keeping the uploader usable.
-`uploader/update_helper.py` independently rechecks the ticket and installer,
-waits
-for exact installed-path processes to exit, and invokes Inno Setup through UAC.
-Self-update never force-terminates these processes; normal directly launched
-installers retain their existing shutdown policy. Actual installer progress uses
-a
-session-scoped local named pipe. The helper restarts the application as the
-original
-user after successful installation and matching installed PE version, preserving
-saved settings and jobs. UAC cancellation reopens the existing application;
-installer exit 3010 requests a Windows restart instead of an application
-restart. There is no automatic
-rollback. Native Python/source mode offers a verified installer for manual
-launch.
-The helper publishes a typed verified/reboot outcome only after writing its
-durable completion marker. The Qt helper closes automatically after verified
-installation and restart; failures and reboot instructions remain readable.
-
-
-Gallery-scoped API-key create/revoke forms are also embedded in the gallery
-editor. Their enhanced path uses the canonical Admin mutation success/error
-envelope and `panel.workflow=gallery-edit`; the token mutation itself has no
-public gallery context because changing an API credential does not change public
-rendering. `admin-side-panel.js` delegates the successful response to the shared
-completion coordinator and refreshes the API-key fragment from the
-server-provided panel URL while keeping the drawer mounted. The ordinary
-POST/redirect route remains the non-JavaScript/direct-page fallback.
+Admin token forms remain in the Gallery editor. The authenticated Admin/CSRF
+owner emits the canonical mutation envelope with `panel.workflow=gallery-edit`,
+empty public contexts and the server-provided refresh URL. The shared
+completion coordinator refreshes only the credential fragment while the panel
+stays mounted. Token changes never refresh public gallery content. Retain the
+ordinary direct/no-JavaScript POST/redirect and one-time credential display.
+See the [panel lifecycle](docs/ADMIN_PANEL_LIFECYCLE.md).
 
 ## Telemetry Model
 
@@ -5664,198 +4659,100 @@ explicit write prerequisite; unknown schema readiness fails closed. See
 
 ## Public Download Capabilities
 
-`app/services/download_capabilities.php` implements stateless public download
-capabilities. Tokens use a versioned `v1.<base64url-json>.<base64url-hmac>`
-envelope signed with HMAC-SHA-256 and carry only resource type, resource ID,
-scope, issue/expiry times, and a random nonce. The default lifetime is six
-hours, long enough for deliberate multi-gigabyte browser downloads without
-creating permanent bearer authority, and token length is bounded before payload
-decoding. Validation uses `hash_equals()` and rejects tampering, expiry,
-future-issued tokens outside the configured clock-skew allowance, wrong gallery
-IDs, wrong resource types, and wrong scopes without creating database state.
+This section remains the server download contract. [Viewer download boundary](docs/VIEWER_SECURITY_FOUNDATIONS.md#public-download-capability-boundary)
+owns identity separation, [Smart downloads](docs/SMART_GALLERIES.md#downloads)
+own query membership and [public SEO URLs](docs/SEO_PUBLIC_URL_CONTRACTS.md)
+own route-query admission. Keep action bearers separate from Viewer identity,
+and reauthorize the current resource/source even on reusable hits.
 
-Two scopes remain intentionally separate. `progressive` authorizes the browser
-manifest and the independently re-authorized source requests emitted by that
-manifest. The normal Stage 3 browser flow POSTs to `download_gallery_start` or
-`download_smart_gallery_start`, receives only a progressive capability, and
-sends it in `X-PHP-Gallery-Download-Capability`; progressive manifest/source
-routes require that capability before normal gallery membership and visibility
-checks run. Query transport remains a bounded compatibility path for progressive
-endpoints, but normal browser requests keep bearer material out of URLs and use
-`Referrer-Policy: no-referrer` plus private/no-store responses.
+**Authority.** `download_capabilities.php` issues bounded versioned
+`v1.<base64url-json>.<base64url-hmac>` HMAC-SHA-256 tokens over resource type/ID,
+scope, issued/expiry and nonce. Default six hours. Bound before decoding;
+`hash_equals()` and validation deny tampering, expiry, out-of-skew future issue
+and wrong resource/ID/scope. No database state.
 
-Stage 4 removes crawler-triggerable legacy archive construction. Public gallery
-and Smart Gallery hero download controls are explicit POST forms containing only
-the resource ID and a short-lived resource-scoped `legacy` capability.
-JavaScript progressively enhances the same submit button by preventing the form
-submission and starting the progressive POST handshake; without working
-JavaScript, the form naturally becomes the bounded legacy fallback. Historic
-`GET download_gallery?id=...` and `GET download_smart_gallery?id=...` requests
-remain cheap compatibility pages that authorize the resource and render a fresh
-explicit POST form, but never enumerate a manifest or call a ZIP builder. The
-actual bounded server ZIP fallback accepts POST only and requires a valid
-`legacy` capability before resource authorization, manifest bounds checking,
-archive construction, and download streaming. A progressive capability cannot
-authorize the legacy builder, and the progressive start endpoints no longer
-return legacy bearer URLs.
+**Request boundary.** Hero forms POST resource ID and short-lived `legacy`
+scope for explicit bounded builder fallback. Browser enhancement instead
+starts `download_gallery_start` or `download_smart_gallery_start`, obtaining
+`progressive` only. Progressive manifest/source requests use
+`X-PHP-Gallery-Download-Capability`; bounded query transport is compatibility
+only. Private/no-store and no-referrer. Validate method and bounded decimal
+parameters, signature/expiry/scope, resource lookup and current authorization,
+then revision, cache, bounded work and transfer. Progressive routes GET only
+(HEAD 405). Legacy GET/HEAD remains authorized confirmation-only, never manifest/
+ZIP work. Actual builder POST checks `legacy` scope and authorization, hard
+file/byte cap and live source sizes against snapshot and
+`download.legacy_max_source_bytes`. A stale manifest cannot undercount bytes.
+Progressive scope cannot build legacy and start returns no legacy bearer URL.
 
-Stage 5 bounds the remaining deliberate server-side ZIP preparation. Physical
-gallery build identity combines the existing gallery subtree signature with the
-already-authorized legacy manifest fingerprint, so empty-directory structure and
-visitor-specific file membership are both represented without hashing source
-payloads. Smart Gallery build identity is an ordered bounded result fingerprint
-derived from source image ID, stable public source version, ZIP entry path, and
-source size; capability tokens, client identity, request IDs, hosts, and
-unrelated query parameters are excluded. The Smart Gallery builder recomputes
-the current result identity before publication and rejects a changed result
-instead of publishing new content under an old fingerprint.
+**Canonical build.** Physical combines subtree structure signature and authorized
+legacy manifest fingerprint. Smart result identity includes ordered source
+image ID, stable version, entry path and size; rederive before publication to
+reject result drift. No source body hashing for identity; exclude tokens, client/
+request IDs, host and unrelated parameters. Under private `.legacy-build-state`,
+nonblocking exclusive per-key `flock()` and shared global slots permit bounded
+ZIP preparation. Completed hit before or after lock skips global slot. Process
+exit releases kernel leases; inert files do not hold them. Busy returns 503
+with bounded Retry-After (defaults: 2 slots, 5 seconds). Release admission
+before transfer, no transfer throttle. Use unique partial and atomic rename.
+No daemon/schema/external queue.
 
-Single-flight and admission state lives under the private ZIP cache in
-`.legacy-build-state`. Each canonical build key uses a non-blocking exclusive
-`flock()`, and all expensive legacy builders share a configurable slot pool
-whose default maximum is two concurrent builds. The lock files themselves are
-inert and may persist: process termination releases the kernel lock
-automatically, so stale files do not become stale leases. A completed cache hit
-is checked before and after single-flight acquisition and never consumes a
-global slot. When the same build is already running or global preparation
-capacity is full, the legacy POST returns `503 Service Unavailable` with a
-bounded `Retry-After` value instead of waiting indefinitely or starting
-duplicate work. Build admission ends before `send_download()`, so any number of
-clients may transfer an already completed archive at normal speed. Physical and
-Smart Gallery publication both use unique partial files and atomic rename
-semantics so failed preparation is never exposed as a completed artifact.
+**Immutable artifacts.** `download_artifact_cache.php` owns private
+`legacy-artifacts`. Key uses resource type/ID, revision/result fingerprint and
+canonical build key. Store bounded identity, creation, archive bytes and expected
+entries only, without bearer, visitor/client identity, URLs or source paths.
+Finish/close ZIP, validate expected count, persist metadata and atomically
+publish complete directory. Check current POST authority first; a hit skips
+construction and slots. Protect live build/serve with `flock()`.
+Cleanup only managed partials, old revisions, expired Smart results and stale
+coordination. Retention physical 7 days, Smart 24h, partial 6h, inactive
+coordination 24h. Reserve completed+active managed bytes under
+`download.legacy_artifact_cache_max_bytes` and
+`download.legacy_artifact_free_space_margin_bytes`. Capacity refusal is 507
+and `download.legacy_cache_capacity_refused`.
 
-The deployment-tunable Stage 5 defaults are
-`download.legacy_max_concurrent_builds = 2` and
-`download.legacy_busy_retry_after_seconds = 5` in
-`app/configuration_defaults.php`. No database schema, worker, daemon, Redis, or
-external queue is required.
+**Manifest cache.** `download_manifest_cache.php` stores capability-free
+normalization under private `.download-manifests`. Key = resource type/ID and
+current authorized content revision, never nonce, request/visitor/client,
+User-Agent, Host or query extras. Physical revision binds authorized ordered
+set and stable DB source identities; Smart uses bounded current canonical
+result. Validate capability/lookup/authorization/dynamic membership before
+cache. Miss checks file/realpath containment/size, then writes atomically.
+Hit reuses entry path/ID/version/size and injects current URLs only. Both
+physical/Smart source routes admit non-secret `mr` and `s` guard hints:
+mismatch invalidates exact cache revision and returns 409 only after normal
+authorization and verified cached image/version/expected-size tuple. Arbitrary
+size hints cannot evict other entries. Header and compatibility query bearers
+never enter cache; security logs record path and `?[query-redacted]`, separating
+unexpected parameter names from any bearer values. Cache error returns the
+authorized in-memory manifest, never extra/public filesystem fallback.
+`site_maintenance_process_cleanup_step()` bounds manifest and legacy/ZIP cleanup.
 
-Stage 6 makes completed legacy fallback archives immutable reusable artifacts
-rather than transient rebuild targets.
-`app/services/download_artifact_cache.php` owns a private `legacy-artifacts`
-subtree inside the configured ZIP cache. Artifact identity uses resource type,
-resource ID, resource revision/result fingerprint, and the canonical Stage 5
-build key. Metadata contains only bounded build identity, creation time, archive
-size, and expected entry count. It never stores capability tokens, visitor
-identity, client identity, public URLs, or source filesystem paths. Publication
-occurs only after ZIP creation and close succeed, expected entry-count sanity
-passes, metadata is persisted, and the complete partial directory can be
-atomically renamed into its final immutable location.
+Manifest diagnostics report candidate gallery/image rows, explicit file/size/
+realpath counters, time and memory; active Admin test adds exact SQL delta in
+`download_manifest_profile`. Headers are `X-PHP-Gallery-Manifest-Cache: hit|miss|bypass`
+and bounded Server-Timing. Keep credentials and raw client IDs out.
 
-Legacy artifact serving revalidates the current POST capability and resource
-authorization before locating the artifact. A reusable hit bypasses ZIP
-construction and global build admission, but transfer remains unthrottled. Build
-and serve leases use `flock()` so maintenance skips artifacts in active use.
-Maintenance also removes eligible partials, expired physical revisions,
-short-lived Smart Gallery result artifacts, and stale coordination state only
-inside managed download-cache roots. Capacity admission counts completed managed
-bytes plus active reservations, enforces
-`download.legacy_artifact_cache_max_bytes`, and preserves
-`download.legacy_artifact_free_space_margin_bytes`; refusal is a controlled HTTP
-507 and emits `download.legacy_cache_capacity_refused`. Default retention is
-seven days for physical artifacts and 24 hours for Smart Gallery artifacts, with
-six-hour partial retention and 24-hour inactive coordination retention.
+**Transfer and recovery.** `cms_stream_progressive_download_source()` rechecks
+capability, membership, visibility, containment, size and optional version,
+releases public session lock, sends exact Content-Length and streams
+`readfile()`. Shared hosting requires no internal redirect extension and
+no predictable static original URL. Any deployment-specific handoff must
+retain identical authorization. Threat model includes repeated URLs, live
+bearer replay, irrelevant parameter variation and concurrent work. No CAPTCHA,
+email or speed requirement. Keep independent rollback levels: cache OFF means
+authorized miss path, no immutable artifacts retains single-flight/slots,
+no single-flight still requires explicit POST-only legacy boundary. For
+corruption remove only managed cache roots, never gallery or unrelated files.
 
-Stage 7 hardens the normal progressive path against manifest amplification.
-`app/services/download_manifest_cache.php` stores only normalized
-capability-free manifest metadata under a private `.download-manifests` subtree.
-The cache key is `(resource type, resource id, content revision)` and therefore
-cannot be split by capability nonce, request ID, host, User-Agent, visitor
-identity, or arbitrary query strings. Physical revisions are derived from the
-currently authorized ordered image set and stable database-backed source
-identity. Smart Gallery revisions are derived from the current bounded canonical
-query result, so rule/result changes naturally create a different identity.
-Current capability validation, gallery/Smart Gallery lookup, visitor
-authorization, and dynamic result membership are performed before cache use on
-every protected request.
-
-A manifest cache miss performs the prior per-source `is_file()`, containment
-`realpath()` checks, and `filesize()` reads before writing normalized metadata
-atomically. A hit reuses ZIP path, image ID, stable source version, and byte
-size, then injects only the current request's source URLs. Generated source URLs
-also carry a non-secret manifest revision and expected byte-size snapshot. The
-pre-dispatch SEO request guard explicitly accepts these `mr` and `s` parameters
-on both physical and Smart Gallery source routes; otherwise valid Stage 7 source
-URLs would be rejected before controller authorization. The source route
-compares that snapshot only after current capability/resource/source
-authorization; if the independently resolved filesystem size changed, it
-verifies that the referenced cache entry really contains the same
-image/version/expected-size tuple before deleting that exact stale revision and
-returning 409. Forged size parameters therefore cannot be used as a general
-cache-eviction primitive. The normal header capability transport never enters a
-cache file; the bounded query-token compatibility transport is also added only
-while serializing the current response. Generic SEO guard rejection logging
-records only the request path plus a `?[query-redacted]` marker when a query
-string existed, while unexpected parameter names remain separate diagnostic
-fields. This prevents query-transport capabilities, share tokens, and other
-bearer values from being copied into Admin security logs. Physical manifest
-entries default to 24-hour retention and Smart Gallery entries to 15 minutes.
-`site_maintenance_process_cleanup_step()` invokes bounded manifest-cache cleanup
-alongside legacy-artifact and ordinary ZIP-cache cleanup. Cache failure is
-non-fatal: the already-authorized manifest is returned from memory, and no
-broader/public filesystem fallback is introduced.
-
-Manifest profiling is deliberately credential-free. Every authorized physical or Smart Gallery manifest request records candidate gallery/image row counts, explicit filesystem check/size/realpath counters, elapsed time, and memory usage. When an Admin test run is active, the profile also records exact SQL-query delta and is attached as the `download_manifest_profile` component. Responses expose `X-PHP-Gallery-Manifest-Cache: hit|miss|bypass` and a bounded `Server-Timing` summary. This makes the first cache miss a production-representative cost baseline and repeated hits directly comparable without persisting bearer material or raw client identifiers.
-
-The Stage 7 controller order is intentionally cheap-first: method and bounded
-decimal parameter validation, capability signature/expiry/scope validation,
-resource lookup, current visitor/resource authorization, content revision
-resolution, cache lookup, bounded manifest work, then payload transfer.
-Progressive manifest and source endpoints accept GET only; HEAD is rejected with
-405 so automated metadata probes cannot initialize expensive manifest/source
-work without receiving the payload. Legacy compatibility GET/HEAD routes remain
-confirmation-only and never build ZIPs. Actual legacy archive preparation
-remains POST-only with a resource-scoped `legacy` capability, hard file/byte
-caps, single-flight deduplication, global admission, immutable artifact reuse,
-and capacity policy. Before a new legacy artifact is built, physical and Smart
-Gallery paths revalidate current file count and actual filesystem source bytes
-against both the manifest snapshot and `download.legacy_max_source_bytes`; a
-stale cached manifest can therefore cause a controlled retry/invalidation, but
-cannot under-report bytes to bypass the server-ZIP hard limit.
-
-Original-source delivery remains PHP-mediated by design. After capability,
-membership, visibility, containment, size, and optional source-version checks,
-`cms_stream_progressive_download_source()` releases the public-media session
-lock, sends an exact `Content-Length`, and streams with `readfile()` at normal
-speed. The supported shared-hosting contract does not guarantee a protected
-`X-Sendfile`, `X-Accel-Redirect`, or equivalent internal redirect. The
-application therefore does not expose originals through predictable static paths
-or require a server extension merely to reduce PHP worker occupancy. A future
-deployment-specific handoff may replace `readfile()` only if it preserves the
-same authorization boundary.
-
-The final public-download threat model assumes unauthenticated crawlers and
-deliberate clients can repeat public URLs, vary irrelevant parameters, replay
-non-expired capabilities, and initiate concurrent requests. The security goals
-are not CAPTCHA, email confirmation, or transfer throttling. They are to make
-GET safe from server ZIP creation, require short-lived scoped authority for
-protected manifest/source/build operations, reject malformed work early, make
-expensive server ZIP work bounded and reusable, prevent attacker-controlled
-cache-key multiplication, and keep authorization current when reusable metadata
-or artifacts exist. A capability is an action bearer, not a Viewer identity and
-not a persistent access grant.
-
-Operational rollback remains layered. Disabling/removing the Stage 7 manifest
-cache returns progressive manifests to the cache-miss filesystem path without
-changing the browser protocol. Removing immutable artifact reuse still leaves
-Stage 5 single-flight and global build admission. Removing Stage 5 still leaves
-the Stage 4 POST-only explicit legacy boundary. Existing cache directories
-contain no schema state and may be left for later managed cleanup. If a cache
-entry is suspected corrupt, deleting only `.download-manifests` or the managed
-`legacy-artifacts` subtree is safe; subsequent authorized requests rebuild the
-required metadata/artifact. Do not delete gallery media or unrelated cache roots
-as part of download-cache recovery.
-
-Stage 7 adds four deployment-tunable defaults in
-`app/configuration_defaults.php`:
+Defaults are in `app/configuration_defaults.php`. Merge centrally without
+changing existing config. Override stable `runtime_limits` keys only:
+`download.legacy_max_concurrent_builds = 2`,
+`download.legacy_busy_retry_after_seconds = 5`,
 `download.manifest_cache_physical_retention_seconds = 86400`,
 `download.manifest_cache_smart_retention_seconds = 900`,
-`download.manifest_cache_max_entry_bytes = 16777216`, and
-`download.manifest_cache_cleanup_max_entries = 10000`. Existing `config.php`
-files need no change because runtime defaults are merged centrally;
-installations may override only these stable dotted `runtime_limits` keys when
-local workload/retention policy requires it.
+`download.manifest_cache_max_entry_bytes = 16777216`,
+`download.manifest_cache_cleanup_max_entries = 10000`.
 
 ## Testing
 
@@ -5928,138 +4825,45 @@ DATABASE.md
 
 ## Smart Gallery Architecture
 
-The published Smart Gallery controller passes its authorized definition and
-requested source and page to `smart_gallery_read_public_page()`. The service
-resolves rule, audience and source semantics for one synchronous read. The
-model shares the compiled rule predicate across the unfiltered grouped
-projection and the ordered, optionally filtered photo page. The service
-consumes the grouped count proof inside the same call and returns prepared
-results. The request cache still owns source rows and access lookups. Media,
-lazy lightbox, maps and downloads retain their own authorization boundaries.
-[Smart Gallery scope and count proof](docs/performance/smart-count-scope.md)
+`app/services/smart_galleries.php` owns versioned rule validation, bounded
+parameterized queries, persistence and presentation normalization. The controller
+passes an authorized definition and requested source/page into
+`smart_gallery_read_public_page()`; its model shares the compiled predicate
+between grouped unfiltered projection and filtered ordered page. Consume the
+count proof in that same call and reuse request-local source/access results.
+See [count semantics](docs/performance/smart-count-scope.md). No materialized
+membership or sync job. `images.editorial_rating` stays private and separate
+from visitor votes.
 
-`app/services/smart_galleries.php` owns the versioned rule format, allowlisted
-catalog, limits, parameterized SQL compiler, persistence, presentation
-normalization, access-aware result query, count, bounded page query, and bounded
-lazy-lightbox query. Search conversion produces the same rule representation.
-There is no membership table or synchronization job. `images.editorial_rating`
-is private metadata and remains independent from `image_votes`.
+[Stable result ordering](docs/SMART_GALLERIES.md#stable-result-ordering)
+owns `smart_gallery_result_query()`, authorized membership, 200-row pages and
+same-direction image-ID ties. Source requires public listing, visitor access,
+visible images and existing NSFW rules. Counts/returned rows share that
+decision. Retain physical gallery IDs and independent media/lightbox/map/
+download authorization, including authorized on-demand originals. The
+[sparse Lightbox contract](docs/SMART_GALLERIES.md#complete-lightbox-navigation)
+retains canonical ordering, global card indices, 80-row metadata windows and
+normal viewer lifecycle.
 
-`smart_gallery_result_query()` is the canonical membership boundary. Public mode
-intersects compiled rules with source galleries accepted by both
-`gallery_is_public_listed()` and `visitor_can_access_gallery()`, then requires
-public image visibility and applies the existing NSFW policy. Counts and
-returned rows therefore have the same authorization semantics. Returned rows
-keep their physical `gallery_id`, so existing media, thumbnail, voting, and
-source-gallery policy services remain authoritative. Every allowlisted sort
-appends `images.id` in the same direction as a stable tie breaker.
+[Presentation and editor contracts](docs/SMART_GALLERIES.md#presentation-overrides)
+own the separate version-1 JSON, safe fallback and current-write readiness.
+Apply master capabilities only to effective public/preview presentation,
+never to local editor persistence. Use the existing browser-origin-aware drawer
+and `data-smart-gallery-editor-workspace`; native forms retain no-JS support.
+[Cycle and placement contracts](docs/SMART_GALLERIES.md#cycle-safety) own mixed
+edges, exact vs descendant references, pre-mutation validation, repair,
+request cache and bounds. Root joins homepage pagination; unlisted stays
+URL-only. Physical placements stay independent top/bottom groups with their
+existing deterministic order, not physical child pagination.
 
-`smart_gallery_query_images()` caps one database page at 200 records. Public
-presentation may disable visible pagination for smaller collections, but results
-above that cap force pagination. This prevents a presentation option from
-turning a large virtual collection into an unbounded PHP/HTML response.
-
-Complete Smart Gallery lightbox traversal reuses the normal-gallery sparse-cache
-design. Public cards contain global result indexes and the Smart Gallery page
-emits the full authorized result count plus `smart_gallery_lightbox_data`. That
-endpoint caps one request at 80 metadata rows and queries the same canonical
-membership/order definition. The browser can therefore cross page boundaries
-while retaining existing lightbox pending-request and stale-response protection,
-keyboard/touch navigation, fullscreen, zoom, and slideshow lifecycle behavior.
-Original files are still requested only by the existing authorized media path
-when needed.
-
-Migration `202608170001_smart_gallery_presentation.php` adds nullable
-`presentation_json`. Presentation version 1 normalizes optional Smart Gallery
-overrides, then resolves `Smart Gallery override > Theme/site default`. Missing,
-malformed, unknown-version, and invalid keys inherit defaults. Editable
-preference resolution is deliberately separate from runtime capability
-suppression: the Admin editor reads the stored/local Lightbox, download,
-slideshow, and voting preferences, while effective public/preview presentation
-applies the current site-wide capability masters afterward. This prevents a
-temporarily disabled master capability from rewriting a Smart Gallery's local
-preference during an unrelated save. Current-version mutations include
-`presentation_json` in the Smart Gallery schema readiness contract and the model
-writes it unconditionally, so a missing migration causes the whole mutation to
-fail before persistence instead of permitting a partial save. The override model
-also reuses the canonical Theme gallery-card layout normalization for placed
-Smart Gallery cards. There is intentionally no physical-parent presentation
-inheritance because one Smart Gallery can have multiple placements. Physical
-gallery/image thumbnail bounds remain authoritative if Smart Gallery bounds
-conflict.
-
-The public renderer and Admin preview share
-`smart_gallery_render_image_cards()`. The Admin controller remains the
-non-JavaScript form owner. `admin-side-panel.js` enhances the same Smart Gallery
-links and forms in the existing drawer, uses the current browser origin for
-local-host aliases, submits through the normal POST route, follows redirects,
-extracts `data-smart-gallery-editor-workspace`, and rebinds rules/presentation
-behavior without changing the browser URL. Smart Gallery columns/rows reuse the
-bounded Admin range-control pattern and expose live items-per-page feedback.
-Rows remain stored while visible pagination is off. Thumbnail min/max settings
-reuse the canonical dual-bound slider and POST normalizer.
-
-Cycle safety is centralized in `app/services/smart_galleries.php`. The
-request-local relationship snapshot contains
-physical-parent-to-attached-Smart-Gallery edges plus
-Smart-Gallery-to-physical-gallery edges for rule branches that can positively
-include that gallery. The current or proposed physical hierarchy is used to
-expand `under` rules to the referenced gallery plus its descendants; `equals`
-remains an exact edge and does not accidentally inherit descendant semantics.
-The current rule schema has no direct Smart-Gallery-reference field. Proposed
-rule edits, attachment replacements, single gallery moves, complete Admin
-drag-and-drop parent maps, filesystem parent synchronization, and public-path
-hierarchy repair are validated before their first new hierarchy mutation.
-Existing unrelated cycles do not block a repair elsewhere; the validator
-compares current and proposed relationships and rejects newly introduced invalid
-paths. Every committed physical hierarchy change invalidates the request-local
-graph cache. A drag-and-drop request validates its complete final parent map
-once and moves folders through an explicit prevalidated batch path, deferring
-hierarchy synchronization until the final tree exists so temporary intermediate
-states cannot invalidate an otherwise valid batch.
-
-The graph walker deduplicates visited stable IDs and caps traversal at 64 edges
-of depth, 4,096 expanded nodes, 1,024 expanded Smart Gallery nodes, 20,000
-stored edges, and 50,000 source rows per entity class. One physical parent may
-submit at most 100 Smart Gallery attachments. The graph snapshot is cached per
-request and invalidated after relationship mutations. Public placement rendering
-skips invalid legacy attachment relations with bounded safe diagnostics. Flat
-direct/root Smart Gallery result evaluation does not follow attachment edges, so
-an invalid attachment does not hide an otherwise valid direct/root Smart
-Gallery; malformed rule definitions still fail closed. Smart Gallery result SQL
-itself is not recursively expanded: normal page queries remain capped at 200
-rows and lazy-lightbox windows at 80.
-
-Placement uses `placement_mode` for listing intent and
-`smart_gallery_placements` for many-to-many physical parents. `unlisted` retains
-URL-only access and `root` joins homepage gallery pagination. For `gallery`
-mode, migration `202608170002_smart_gallery_attachment_ordering.php` extends
-each composite attachment with `placement` (`top`/`bottom`, default `bottom`)
-and `placement_order` (default `0`). Physical gallery rendering loads attached
-Smart Galleries separately from ordinary child pagination, renders ordered `top`
-cards before normal subgallery/photo content, then ordered `bottom` cards
-afterward. Equal order values use Smart Gallery ID as the deterministic tie
-breaker. Editing one physical gallery replaces only that parent's junction rows
-transactionally, so the same Smart Gallery can keep independent placement/order
-values elsewhere.
-
-Smart Gallery download uses `cms_download_smart_gallery()` plus the bounded
-`build_legacy_smart_gallery_zip()` coordinator around
-`build_smart_gallery_zip()`. It reconstructs authorized membership through the
-same service query, performs a final per-image access check before adding source
-files, streams through the normal download response, and never exposes
-filesystem paths. Archive generation has independent image-count and aggregate
-source-byte caps sourced from the centralized runtime-limit configuration; the
-historical top-level `smart_gallery_zip_max_source_bytes` key is still honored
-when an older installation already overrides it. Legacy preparation uses the
-Stage 5 canonical result fingerprint, per-build single-flight lock, and global
-filesystem admission slots described above. The builder revalidates the current
-dynamic result against the expected fingerprint, writes to a unique partial
-path, and publishes with `rename()` only after `ZipArchive` finalizes
-successfully. Persistent failure diagnostics store only bounded reason/class
-metadata and never the raw exception message.
-
-Detailed behavior is documented in `docs/SMART_GALLERIES.md`.
+[Downloads](docs/SMART_GALLERIES.md#downloads) use `cms_download_smart_gallery()`
+and bounded legacy coordinator around `build_smart_gallery_zip()`. Reapply
+canonical membership and final per-file authorization. Normal streams expose
+no paths. Keep independent image/byte caps and the historical
+`smart_gallery_zip_max_source_bytes` override. Fingerprint, per-build lease and
+global filesystem slots guard admission. Revalidate exact current fingerprint,
+write one owned partial and rename only after ZIP finalization. Retain bounded
+diagnostic reason/class without raw exception text.
 
 ## Release Documentation
 
@@ -6076,882 +4880,135 @@ of release orchestration.
 
 ## Phase 1.0 Viewer Account HTTP Boundary
 
-Phase 1.0 is the first reachable viewer-account slice.
-`app/controllers/viewer_accounts.php` is the thin HTTP orchestrator for
-administrator invitations, scanner-safe invitation acceptance, email
-verification, viewer login/logout, remember-me, forgotten-password/reset, and
-the minimal authenticated account page. It delegates durable state transitions
-to the existing Phase 0 through 0.7 viewer services. No controller contains
-account-creation, password-reset, remember-token, or gallery-authorization SQL.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-10-reachable-http-boundary).
 
-The identity boundary remains strict: `current_user()` is the administrator
-principal and `current_viewer()` is the viewer principal. Viewer login never
-writes the administrator `user_id` session key, viewer logout revokes only
-viewer session/remember/pre-auth authority, and a browser may hold both
-principals at once. `visitor_can_access_gallery()` and all existing
-protected-gallery/share/media paths remain viewer-unaware, so viewer
-authentication does not unlock any gallery.
-
-Invitation and email-token GET requests are scanner-safe. Invitation GET calls
-only `viewer_invitation_inspect()`. Verification GET calls only
-`viewer_registration_verification_validate()`. Reset GET calls only
-`viewer_password_reset_inspect()`. Irreversible authority changes require
-viewer/pre-auth CSRF-protected POSTs. Verification POST exchanges the bearer
-into short-lived server-side activation authority and final activation delegates
-to `viewer_registration_activate_verified()`, preserving invitation locking,
-replay protection, durable account-cap locking, and single-account activation
-semantics.
-
-Viewer security mail reuses the existing configured PHP-mail/SMTP transport in
-the administrator password-reset mail subsystem. Viewer verification transport
-is reached only after `viewer_mail_authorize_send()` approves the
-address/visitor/global budgets; password-reset mail uses the existing reset
-request service, which performs the corresponding viewer mail authorization
-before issuing a send-eligible token. Trusted absolute URLs continue to come
-only from `viewer_security_url()` and configured `base_url`. Complete
-secret-bearing links are never added to security-event context. Dedicated
-`viewer_*` routes bypass the generic public SEO query-string guard because that
-guard is not the bearer-token validator and historically sampled rejected
-`REQUEST_URI` values into Admin security logs. Viewer pages keep their own
-strict token validation, emit `Referrer-Policy: no-referrer`, and the shared
-header does not copy a viewer bearer URL into the administrator-login `return`
-parameter.
-
-`app/services/viewer_http.php` is the browser-cookie adapter for the established
-Phase 0 remember-token service. It emits only the dedicated
-`php_gallery_viewer_remember` cookie, restores through selector/verifier
-rotation, never touches administrator persistence, and explicitly leaves recent
-reauthentication unsatisfied. Request bootstrap attempts this restore before
-cache classification. A viewer session, viewer pre-auth authority, viewer CSRF
-token, or even the presence of the viewer remember bearer forces the
-private/no-store path. Anonymous public gallery pages remain viewer-independent
-and keep their previous cache behavior.
-
-The HTTP surface now has two deliberate gates. The outer gate is the
-`viewer_accounts` entry in the canonical Admin feature registry. It defaults to
-disabled through `feature_flag.viewer_accounts.enabled`, owns every current
-`viewer_*` route plus the historical `admin_viewer_invitations` management
-route, hides the Admin Viewer accounts navigation entry, and forces
-`viewer_accounts_enabled()` plus `viewer_registration_mode()` closed regardless
-of any historical viewer configuration. Public requests to a disabled viewer
-route receive the normal not-found surface rather than a feature-advertising
-error. This wrapper lets the whole subsystem remain shipped but dormant until an
-administrator explicitly enables it from **Admin > Features**.
-
-Inside that wrapper, `config.php` remains the fallback for viewer registration
-policy, while `app_settings.viewer_accounts_admin_mode` is the single
-administrator-controlled override exposed on **Account > Viewer accounts**.
-Phase 4.1 exposes exactly `disabled`, `invite_only`, and `open` through that
-selector. `disabled` keeps the viewer frontend unavailable under the existing
-semantics; `invite_only` keeps viewer login plus Admin invitation registration;
-`open` additionally exposes anonymous verified-email registration through
-`viewer_register`/`/viewer/register`, while Admin invitation links remain valid.
-Disabling the subordinate viewer frontend also clears local viewer-only session,
-pre-auth, CSRF, and remember-cookie state during request bootstrap so anonymous
-public requests return immediately to their historical cache behavior without
-touching administrator authority. Phase 1.0 itself intentionally left the Phase
-0.7 change-password, email-change, and account-deletion lifecycle services
-unexposed and added no viewer-owned content. Later phases add the
-lifecycle/content/share surfaces described below; public viewer profiles,
-uploads, CAPTCHA/Turnstile, OIDC, TOTP, passkeys, and magic-link login remain
-unavailable.
+The master Viewer Accounts gate defaults OFF and covers both `viewer_*` and historical `admin_viewer_invitations`. Keep Viewer and Admin identity, remember cookies and session namespaces separate. Restore Viewer state before cache selection and keep Viewer state, CSRF and bearer responses private and non-storable. Invitation and emailed-token GETs inspect only. Viewer-CSRF POST owns consumption; build mail URLs from trusted configuration and keep bearer material out of generic SEO caching/rate-limit paths and Admin return targets. Registration mode governs public availability independently of the master gate.
 
 ## Phase 1.1 Viewer Favourites
 
-Phase 1.1 adds the first viewer-owned content feature without changing the Phase
-1.0 identity boundary. `app/services/viewer_favourites.php` owns favourite
-lookup and mutation, while `app/controllers/viewer_favourites.php` owns the
-private favourites page and the POST-only mutation endpoint. The existing Phase
-0 `viewer_favourites` table is reused; no new migration or parallel ownership
-model is introduced.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-11-reachable-favourites-boundary).
 
-A favourite row is only an `(viewer_account_id, image_id)` reference. Every
-add/remove request requires an authenticated `current_viewer()` principal, the
-established viewer CSRF token, an active/security-version-matching viewer
-account, and a fresh `viewer_source_image_can_reference()` decision. Adds
-serialize on the viewer account row before counting against
-`max_viewer_favourites_per_account`, so concurrent requests cannot bypass the
-per-account quota. The controller contains no favourite SQL and never writes
-administrator session state.
-
-Stored favourites never preserve gallery access. The private favourites page
-calls `viewer_source_image_can_render_reference()` and the canonical authorized
-source resolver before emitting image/gallery metadata. Normal gallery and Smart
-Gallery cards are already source-authorized by their existing renderers; they
-only receive a batched boolean favourite decoration for the current viewer. Lazy
-lightbox JSON carries the same optional boolean state after its existing source
-authorization. `visitor_can_access_gallery()` and media authorization remain
-unaware of viewer favourites.
-
-Authenticated viewers get a small favourite control on authorized gallery cards
-and in the lightbox plus a private `/viewer/favourites` landing page. The
-browser module submits the normal viewer-CSRF form asynchronously and
-synchronizes duplicate card/lightbox representations. With JavaScript disabled,
-the same POST form remains functional and falls back to the private favourites
-page. Favourite forms deliberately do not carry the current gallery URL through
-the mutation endpoint, so capability-bearing password/share URLs are not copied
-into viewer POST state.
-
-Favourite state is personalized and therefore inherits the Phase 1.0 viewer
-no-store boundary. Anonymous public rendering remains unchanged: no favourite
-query/control is emitted without a viewer principal, and favourite-state lookup
-catches storage failures so a broken optional viewer schema cannot break
-ordinary public gallery browsing. Collections, collection sharing, public
-profiles, uploads, comments, open registration, and optional viewer
-authentication mechanisms remain outside Phase 1.1.
+Viewer-CSRF POST uses the active Viewer version and current canonical source authorization. The account lock enforces quota. Resolve visibility now, omit denied metadata, and keep lazy favourites decoration private and out of anonymous requests. Optional storage uncertainty leaves ordinary browsing usable. Use a clean return target without the originating bearer.
 
 ## Phase 1.2 Viewer Account Lifecycle HTTP Wiring
 
-Phase 1.2 exposes only the existing Phase 0.7 viewer lifecycle services through
-`app/controllers/viewer_lifecycle.php`. The controller owns HTTP method checks,
-viewer/pre-auth CSRF, recent-reauthentication redirects, bounded return
-destinations, no-store rendering, generic user-facing failures, and configured
-security-mail transport. Password, email, session, remember-token,
-security-version, and account-deletion transitions remain authoritative in
-`app/services/viewer_lifecycle.php`; no lifecycle SQL is duplicated in the
-controller.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-12-reachable-account-lifecycle-boundary).
 
-Sensitive operations require recent viewer password proof. The reauthentication
-form accepts only the server-owned action identifiers `password`, `email`,
-`email_confirm`, and `delete`; it never accepts an arbitrary return URL. An
-interactive viewer password login satisfies the established
-recent-authentication contract, while remember-me restoration deliberately does
-not. Reauthentication uses the existing viewer login rate limits and viewer CSRF
-namespace and never establishes or modifies administrator identity.
-
-Password change is a viewer-CSRF POST after recent reauthentication. The
-controller delegates the new password to the existing password policy and atomic
-lifecycle service. A successful transition increments the viewer security
-version exactly through that service, revokes viewer sessions and remember
-credentials according to the Phase 0.7 contract, and signs the viewer out. The
-shared PHP session and any simultaneous administrator principal survive.
-
-Email change remains staged. The current verified email is not replaced when the
-request form is submitted. The Phase 0.7 service normalizes/validates the
-candidate address, applies uniqueness and viewer mail-abuse authorization,
-supersedes prior pending requests, and returns one short-lived verification
-secret only to the mail caller. The email link uses the trusted viewer security
-origin. Its GET route only inspects the token and exchanges it into bounded
-server-side confirmation authority. The final tokenless viewer-CSRF POST
-rechecks recent authentication and performs the atomic email transition exactly
-once. Successful change invalidates viewer authentication authority according to
-the lifecycle service and signs the viewer out without affecting administrator
-state.
-
-Self-deletion is also a viewer-CSRF POST after recent reauthentication and an
-explicit server-enforced destructive checkbox. `viewer_account_delete()` remains
-the only deletion authority. Existing foreign keys and lifecycle cleanup remove
-viewer-owned sessions, remember/reset/email-change authority, favourites,
-dormant collection data, and viewer share capabilities as defined by Phase 0.7.
-The operation does not delete gallery images, galleries, Smart Galleries, or
-existing gallery share links and does not call `session_destroy()`.
-
-Every Phase 1.2 account, reauthentication, password, email,
-verification/confirmation, and deletion response uses the established viewer
-`private, no-store` boundary plus no-referrer/noindex token-page policy.
-Lifecycle routes fail closed when viewer accounts or required viewer lifecycle
-schema are unavailable. Ordinary anonymous gallery routing and rendering remain
-independent of viewer lifecycle schema inspection. No Phase 1.2 migration is
-required; the existing `202608180004_viewer_account_lifecycle_foundations.php`
-schema is reused. Collections, collection sharing, public profiles, uploads,
-comments, open registration, and optional viewer authentication mechanisms
-remain outside Phase 1.2.
+The Viewer lifecycle HTTP boundary uses bounded reauthentication actions and current password authority, including for remembered sessions. Pending email GET inspects only; final confirmation uses a token-free Viewer-CSRF POST. Password/email changes sign out the Viewer only. Deletion requires explicit confirmation and preserves unrelated session authority and canonical content. Keep lifecycle responses private, non-storable, noindex and no-referrer.
 
 ## Phase 2.0 Private Viewer Collections
 
-Phase 2.0 activates the dormant `viewer_collections` and
-`viewer_collection_items` schema from
-`202608180001_viewer_security_foundations.php`; no new migration is required.
-`app/services/viewer_collections.php` owns viewer-scoped collection CRUD, item
-reference mutations, quotas, and transactional ordering.
-`app/controllers/viewer_collections.php` owns the private/no-store HTTP surface
-and contains no collection SQL.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-20-reachable-private-collection-boundary).
 
-Collection ownership always comes from `current_viewer()`. Reads and writes use
-both the collection identifier and the authenticated `viewer_account_id`; no
-owner id is accepted from request state. Create/rename reuse the existing
-120-code-point plain-text title validator and HTML output is escaped. Collection
-creation is bounded by `max_viewer_collections_per_account` under a locked
-viewer-account row plus a dedicated account rate limit. Item adds lock the owned
-collection before enforcing `max_viewer_items_per_collection`, and the existing
-`(viewer_collection_id, image_id)` primary key makes duplicate adds idempotent.
-
-A collection item is only a canonical image reference plus position/timestamp.
-Add operations call the canonical viewer source-image authorization before
-insertion. Detail rendering loads owner-scoped image ids/order and then applies
-the no-admin-bypass source resolver for the current request. Inaccessible/stale
-references remain stored but are omitted without title, filename, path,
-thumbnail, EXIF, gallery title, or denial reason. Password/share-session access
-can disappear and later return without collection membership ever becoming an
-access grant. Media serving and gallery authorization remain unaware of
-collection membership.
-
-The dual-principal case is explicit. A browser may hold both Admin and viewer
-state, but collection ownership is always viewer ownership and source checks use
-`visitor_can_access_gallery_without_admin_bypass()` plus the corresponding NSFW
-decision. Public physical-gallery and Smart Gallery cards expose the compact
-Add-to-collection chooser only for an authenticated viewer and recheck the
-viewer source policy whenever Admin authority could have widened the rendered
-card set. Anonymous public HTML performs no collection lookup and exposes no
-collection metadata.
-
-Rename, delete, add, remove, and reorder are POST-only and use viewer CSRF.
-Reorder validates a bounded array, rejects malformed/duplicate/foreign ids,
-locks the owned collection and item rows, and updates integer positions in one
-transaction. The owner UI may submit only currently visible ids; inaccessible
-rows keep their ordinal slots. Deleting a collection deletes only that
-collection and its dependent viewer-collection rows through existing foreign
-keys; images, galleries, Smart Galleries, favourites, gallery share links, and
-Admin authentication are untouched.
-
-All private collection routes fail closed when viewer accounts are disabled or
-collection schema cannot be verified, while ordinary anonymous gallery browsing
-remains independent. Collection sharing remains deliberately dormant: no share
-route, bearer token exchange, anonymous collection view, public profile, or
-Admin collection-management UI is introduced in Phase 2.0.
+Scope reads and mutations by the current Viewer owner with no Admin bypass. Use the account/collection locks, canonical authorized image references and idempotent membership. Preserve hidden slots when reordering visible rows. Omit inaccessible metadata and keep private responses out of shared caches. This boundary owns private collections independently of sharing.
 
 ## Pre-Phase 3 Administrator Viewer Account Provisioning
 
-The administrator can now provision and delete viewer accounts directly from
-**Account > Viewer accounts** in addition to issuing invitation links.
-`app/services/viewer_admin_accounts.php` owns these durable Admin-initiated
-account transitions, while `app/controllers/viewer_accounts.php` remains the
-HTTP/UI orchestrator. Direct provisioning does not reuse the administrator
-identity table or `current_user()` as viewer ownership; every created row still
-belongs exclusively to the separate `viewer_accounts` identity domain.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#pre-phase-3-administrator-provisioned-viewer-accounts).
 
-`202608180006_viewer_admin_account_management.php` adds only
-`viewer_accounts.must_change_password`, defaulting to `0` so existing
-invitation-created accounts retain their historical login behavior. A directly
-provisioned account is created `active` with an administrator-authorized
-verified email, a normal password hash, `security_version=1`, and
-`must_change_password=1`. The administrator may supply a policy-compliant
-temporary password or let the service generate a high-entropy value. The
-plaintext temporary password is never stored separately and is exposed only
-through the one-time Admin post-redirect result. Optional notification mail
-contains the trusted viewer-login URL but deliberately omits the temporary
-password, which must be delivered through a separate trusted channel. Direct
-provisioning uses the same locked installation-cap counter as normal activation,
-so it cannot bypass `max_viewer_accounts`. It remains available while the viewer
-frontend is disabled so an operator may stage accounts, but those accounts
-cannot sign in until the existing viewer-account feature switch is enabled.
-
-A successful temporary-password check does **not** establish `current_viewer()`,
-issue a remember credential, or grant favourite/collection mutation authority.
-Instead, `viewer_authentication.php` creates a short-lived first-login
-password-replacement state bound to the account id, current security version,
-and temporary password hash, then redirects to `/viewer/first-login`.
-`current_viewer()`, normal session establishment, viewer content mutation, and
-remember-token issuance/restoration all reject `must_change_password=1`. The
-replacement POST uses viewer CSRF, the normal viewer password policy, rejects
-reuse of the temporary password, locks and revalidates the account, clears the
-flag, increments `security_version`, revokes older viewer
-session/remember/reset/email-change authority, and only then establishes the
-normal viewer principal. Completing the normal forgotten-password reset also
-clears the flag because the temporary credential has been replaced through an
-independently verified recovery path. A simultaneous administrator principal
-remains untouched throughout this flow.
-
-Direct Admin deletion is an explicit CSRF-protected POST with confirmation. The
-service locks the target viewer account, invalidates viewer authority, revokes
-any still-active dormant collection-share capabilities created by that viewer,
-deletes only the `viewer_accounts` row, and relies on existing account-owned
-foreign keys for viewer sessions, tokens, favourites, collections, and lifecycle
-state. It never deletes canonical photographs, galleries, Smart Galleries,
-gallery share links, or administrator accounts/sessions. Knowledge of a viewer
-id is not sufficient authority because the route itself remains
-administrator-only. No public registration, collection sharing, public profile,
-upload, TOTP, OIDC, or passkey feature is introduced by this inter-step.
+Admin role and CSRF gate provisioning. Reuse verified Viewer account capacity independently of the public registration mode. Display the temporary password once after redirect; never email it. Forced replacement binds the durable version and original temporary-password hash and precedes normal Viewer identity and remember authority. Reset may clear the obligation; existing accounts default to no obligation.
 
 ## Phase 2.5 Administrator Viewer Account Security Controls
 
-Phase 2.5 keeps the historical **Account > Viewer accounts** route and adds
-three administrator-only POST actions to the existing account table: Suspend,
-Restore, and Sign out everywhere. The controller remains SQL-free and delegates
-to the existing `viewer_account_suspend()`, `viewer_account_restore()`, and
-`viewer_session_revoke_all()` service boundaries. Every mutation requires the
-established administrator principal and Admin CSRF token; viewer CSRF and viewer
-identity never authorize these operations.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-25-administrator-viewer-account-security-controls).
 
-The pre-Phase-3 master wrapper does not replace those lifecycle controls. It
-sits above the complete viewer subsystem. When the master `viewer_accounts`
-feature is off, the Viewer accounts Admin entry and route are hidden/guarded
-together with all viewer-facing routes. When the master feature is on but the
-subordinate viewer frontend mode is disabled, the Admin management page remains
-available and retains the Phase 2.5 emergency controls while public viewer
-authentication stays unavailable. Existing viewer rows, favourites, and private
-collections are not deleted by either switch.
-
-Suspension and restoration use the existing transactional account-state
-transition. They lock the viewer row, rotate `security_version`, revoke viewer
-sessions and remember credentials, invalidate outstanding reset and durable
-verification authority, cancel pending email changes, and revoke dormant
-collection-share capabilities created by the viewer. A matching local
-`viewer_auth` namespace is cleared without destroying the shared PHP session or
-the administrator `user_id`. Restoration changes only the durable status back to
-active and rotates the security version again, so no pre-suspension session,
-remember cookie, reset token, email-change authority, recent reauthentication
-state, or collection-share capability is revived.
-
-Sign out everywhere is intentionally narrower: it leaves the account status
-active and reuses central authentication invalidation to rotate
-`security_version`, revoke all viewer session rows and remember tokens, and
-invalidate outstanding reset authority. It does not delete favourites,
-collections, collection items, images, galleries, gallery share links, or Admin
-state, and it does not revoke collection-share capability merely because the
-active owner was signed out. The controls remain available even when the viewer
-frontend feature switch is disabled so an administrator can secure dormant
-viewer data.
-
-The `must_change_password` flag is untouched by all three controls. A
-temporary-password first-login state created before suspension becomes unusable
-because it is bound to both the live account status and the old security
-version; after restoration the user must still complete the existing forced
-replacement flow. No Phase 2.5 migration, public route, viewer role editor,
-impersonation feature, collection sharing UI, or anonymous collection view is
-added.
+Require the master gate, Admin role and CSRF for Admin POST security controls even when the Viewer frontend is disabled. Keep Viewer security actions out of Admin identity. Suspend/restore revokes broader Viewer authorities without clearing the temporary-password obligation. Sign out everywhere revokes authentication/reset authority and preserves collection shares and content.
 
 ## Phase 3.0 Unlisted Read-only Collection Sharing
 
-Phase 3.0 activates the already-prepared `viewer_collection_share_tokens` table
-through a dedicated `app/services/viewer_collection_shares.php` authority
-boundary and `app/controllers/viewer_collection_shares.php` HTTP boundary. No
-migration is added. The product exposes exactly one active share per viewer
-collection. Create/replace and revoke are owner-only Viewer-CSRF POST operations
-integrated into the existing private collection detail page. Create/replace
-reuses the existing `viewer_share_create_account` limiter and serializes on the
-locked viewer account, owned collection, and unrevoked share rows. Previous
-unrevoked rows are marked revoked before a new 32-byte opaque secret is
-generated. Only `security_authority_token_hash($token)` is persisted and the
-plaintext secret is returned only through one collection-scoped flash
-immediately after creation/replacement. Shares expire 30 days after issuance.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-30-unlisted-read-only-collection-sharing).
 
-The public bearer route is a reusable GET exchange, not an owner mutation. It
-rejects malformed tokens before database access, revalidates the share, owner
-account, collection, revocation state, and expiry, rotates the PHP session id
-while preserving unrelated Admin/viewer/gallery session namespaces, stores only
-a bounded narrow `viewer_collection_share_grants` reference, and responds with
-`303 See Other` to a token-free shared-collection URL. Link-scanner GETs do not
-consume or revoke the bearer token. The exchange and clean shared page use
-strict no-store, no-referrer, and noindex/nofollow policy. The initial bearer
-URL can still appear in web-server or reverse-proxy access logs; operators must
-treat those logs as sensitive, while application/security-event logging must
-never copy the raw token or complete share URL. Guessed clean collection ids are
-inert because the matching session grant is required and its durable share row
-is revalidated on every request.
-
-Collection-share authority is a third authority domain. It never sets
-`current_viewer()`, never changes `current_user()`, and never creates a gallery
-password/share grant. The clean shared read loads only the collection container
-and ordered image references, then resolves every reference with
-`viewer_source_images_resolve_authorized()` in the recipient request context.
-That resolver uses `visitor_can_access_gallery_without_admin_bypass()` and the
-no-Admin-bypass NSFW policy, so a simultaneous administrator login cannot widen
-the public shared collection. Source visibility/password/share-session changes
-are effective on the next view; inaccessible items are omitted without hidden
-filename/path/gallery metadata. Direct media and gallery routes remain
-independently authoritative and do not consult collection-share grants.
-
-Revocation, replacement, expiry, collection deletion, owner deletion, and owner
-suspension invalidate existing clean grants because clean requests re-check
-current durable state. Restoration never resurrects a share revoked during
-suspension. `viewer_session_revoke_all()` remains authentication-only and
-therefore does not revoke an active collection share for an otherwise active
-owner. `must_change_password=1` cannot create/replace shares because the
-transactional viewer mutation lock rechecks normal content authority.
-Share-schema uncertainty disables only sharing; private collections and ordinary
-anonymous gallery browsing remain independent. All four Phase 3 routes use the
-existing `viewer_` prefix and are therefore gated by the global
-`viewer_accounts` master feature, which remains disabled by default. No public
-collection directory, profile, recipient account, collaboration, open
-registration, comments, uploads, or optional viewer-auth mechanism is
-introduced.
+Keep recipient grants distinct from Admin, Viewer and gallery authority. Exchange reusable bearers through scanner-safe GET and redirect to the token-free, privately served collection. Every shared read rechecks the durable grant and recipient-context source access without Admin bypass. Protected details stay hidden and direct media routes retain their own authorization. Share-schema failure affects sharing only. Active sharing requires normal Viewer content authority, so a temporary-password obligation blocks create/replace.
 
 ## Phase 4.0 Open Registration Policy and Lifecycle Foundations
 
-Phase 4.0 extends the existing registration policy to the bounded `disabled`,
-`invite_only`, and `open` states without adding schema. The single
-`app_settings.viewer_accounts_admin_mode` override remains subordinate to the
-global `viewer_accounts` feature flag, which defaults OFF. Registration origin
-is not stored in a new discriminator:
-`viewer_registration_requests.viewer_invitation_id IS NULL` is open-origin
-staging and a non-null value is invitation-backed staging.
-`viewer_registration_request_allowed_by_current_mode()` remains authoritative at
-verification validation, verification confirmation, and final activation.
-`disabled` permits no staged request to progress, `invite_only` permits only
-invitation-backed staging, and `open` permits both origins.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-40-open-registration-policy-and-lifecycle-foundations).
 
-Mode transitions involving `open` serialize against the existing
-registration-capacity lock. Leaving open persists the restrictive policy before
-cancelling only open-origin pending/email-verified rows; entering open cancels
-stale open-origin authority before the permissive policy becomes effective.
-Invitation-backed staging is never cancelled by that cleanup. Request creation
-also re-reads policy after taking the same lock, closing the
-create-versus-mode-change race. This prevents old open-origin verification or
-activation authority from progressing after `open -> invite_only` or
-`open -> disabled` and prevents stale authority from resurrecting if open is
-later re-enabled.
+The default-off master gate bounds the independent `disabled`, `invite_only` and `open` policy. A null invitation reference marks open staging. Serialize open transitions and request creation against the capacity lock, cancel only affected open staging and revalidate current mode through verification and activation.
 
 ## Phase 4.1 Public Verified-email Open Registration HTTP Flow
 
-Phase 4.1 exposes the prepared lifecycle through one new anonymous route: page
-`viewer_register`, controller `cms_viewer_register()`, and clean route
-`/viewer/register` when URL rewriting is enabled. The route is reachable only
-when the outer Viewer Accounts feature is ON, effective registration mode is
-exactly `open`, viewer security transport is allowed, and both viewer
-authentication and registration storage are available.
-`app/services/viewer_http.php` owns this HTTP availability boundary through
-`viewer_http_registration_lifecycle_available()`,
-`viewer_http_open_registration_available()`,
-`viewer_http_invite_registration_available()`, and
-`viewer_http_registration_verification_available()`. General viewer login
-availability remains on the existing `viewer_http_auth_available()` controller
-boundary.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-41-public-verified-email-open-registration-http-flow).
 
-The public form accepts only email and the established Viewer/pre-auth CSRF
-token. Its POST calls
-`viewer_registration_request_begin($email, null, request_client_ip())`, so the
-controller cannot choose or spoof registration origin. Ordinary internal
-outcomes are collapsed to one generic public notice and no verification
-capability is rendered. Verification delivery reuses the existing
-`viewer_mail_authorize_send()` abuse budgets, `viewer_security_url()` trusted
-absolute URL builder, and configured mail transport. Open-origin mail uses
-neutral registration wording; the invitation route retains invitation wording. A
-successful transport handoff is recorded with
-`viewer_registration_mark_verification_sent()` only after the mail transport
-reports success.
-
-The existing scanner-safe verification sequence is unchanged. GET validates but
-does not consume the verification token. Explicit Viewer-CSRF POST consumes the
-verification authority and establishes only short-lived activation state.
-Password POST delegates final creation to
-`viewer_registration_activate_verified()`, which rechecks Phase 4.0 current-mode
-authority before inserting the durable viewer row. Activation clears
-registration authority and returns to viewer login; no viewer session or Admin
-identity is created by registration submission, verification GET, verification
-confirmation, or activation itself.
-
-Invitation registration remains a distinct bearer flow and is now HTTP-available
-under both `invite_only` and `open`. Its invitation token remains mandatory and
-is validated by the existing invitation service. The shared verification route
-is similarly available in both modes, but individual staged requests are still
-accepted or rejected only by the Phase 4.0 service policy. Thus an open-origin
-request cannot continue after a switch to `invite_only`, while invitation-backed
-requests continue in both `invite_only` and `open`.
-
-The Admin viewer page replaces the historical binary registration checkbox with
-one selector containing exactly Disabled, Invite only, and Open registration. It
-posts only the allowlisted values to
-`viewer_accounts_set_admin_registration_mode()` and does not write settings SQL.
-Mode-change auditing records bounded old/new mode plus the cancelled open-origin
-staging count. The global Admin Features `viewer_accounts` switch remains
-separate and OFF by default.
-
-Phase 4.1 also fixes duplicate registration submission without adding a resend
-feature. If an existing pending row has `verification_send_count > 0` and its
-verification authority is unconsumed and still within both request and token
-validity windows, `viewer_registration_request_begin()` returns mail-ineligible
-without changing the stored token hash or token expiry. If no successful send
-was recorded, or the prior token has expired, the normal retry path may mint
-fresh authority. No resend route/UI, CAPTCHA/Turnstile, public profile, or Phase
-5 authentication mechanism is introduced.
-
+Keep open registration anonymous and capability-gated. Accept email and Viewer/pre-auth CSRF, enforce the existing first-party mail authorization, and return a generic notice. Preserve an eligible, already-sent verification authority on duplicate signup. Verification GET inspects; explicit POST and final activation preserve the existing mode checks. Activation returns to Viewer login without establishing identity. Invitation-backed registration remains available under invite-only and open modes.
 
 ## Phase 4.2 First-party Verification Resend and Recovery Hardening
 
-Phase 4.2 adds one explicit anonymous recovery surface: page
-`viewer_resend_verification`, controller `cms_viewer_resend_verification()`, and
-clean route `/viewer/resend`. `viewer_http_verification_resend_available()`
-keeps that surface behind the existing Viewer Accounts master wrapper, effective
-registration mode `invite_only` or `open`, secure viewer transport, viewer
-authentication storage, and registration storage. The global Viewer Accounts
-feature remains OFF by default. The browser submits only a syntactically valid
-email lookup candidate plus the established Viewer/pre-auth CSRF token;
-registration request id, viewer id, invitation id/secret, registration origin,
-verification token, and password are not browser authority inputs.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-42-first-party-verification-resend-and-recovery-hardening).
 
-Resend authorization remains first-party and layered.
-`viewer_registration_verification_resend_prepare()` uses the existing
-`viewer_resend_verification_identifier` limiter, locks authoritative
-registration state, revalidates
-`viewer_registration_request_allowed_by_current_mode()`, and validates
-invitation-backed server state where applicable. Delivery still passes through
-`viewer_mail_authorize_send(VIEWER_MAIL_ACTION_VERIFICATION, ...)`, so the
-existing verification email/IP/subnet/global mail budgets remain authoritative
-and limiter-storage failure remains fail-closed. All syntactically valid
-CSRF-valid submissions converge on one public result regardless of lookup,
-policy, limiter, storage, account, or mail outcome. Security events contain only
-bounded action/reason classes and never email, token material, invitation
-secrets, session ids, or complete verification URLs.
-
-Migration `202608200001_viewer_registration_verification_tokens.php` adds
-normalized child verification authorities for true resend while preserving the
-Phase 4.1 primary authority columns on `viewer_registration_requests`. Each
-child stores only a unique SHA-256 token hash, request foreign key, bounded
-expiry, creation time, and nullable successful-handoff time. A prepared child is
-not valid until `sent_at` is recorded. The original primary token and its expiry
-are never rotated merely because resend was requested. Active child authority is
-capped per request, expired children are removed by bounded maintenance, and
-request deletion cascades child rows.
-
-Verification lookup accepts either the historical primary token or a
-successfully handed-off child token. Both resolve to the same staged
-registration row and retain the scanner-safe sequence: GET validates only,
-explicit Viewer-CSRF POST performs the one request-level `email_verified`
-transition and establishes only the existing short-lived activation grant, then
-password POST performs durable activation. Successful confirmation through
-either authority consumes the request-level primary state and removes all child
-siblings, so the first valid confirmation wins and no sibling can establish a
-second activation path. Historical Phase 4.1 links therefore remain usable after
-migration.
-
-Resend delivery is serialized with registration-mode transitions through the
-existing registration-capacity lock. An open-origin request may resend only
-while the effective mode is `open`; after `open -> invite_only` or
-`open -> disabled`, no new resend message is handed to transport.
-Invitation-backed pending staging may resend in both `invite_only` and `open`
-while its original invitation authority remains valid. Cancelled or
-request-lifetime-expired staging is never resurrected. If transport for a newly
-prepared token fails, only that unsent child authority is discarded; any prior
-usable primary or sent child authority remains intact. Resend, verification GET,
-and explicit verification confirmation establish neither Viewer nor Admin
-identity, and activation still returns to the separate Viewer Login flow.
-
-Phase 4.2 adds no CAPTCHA, Turnstile, reCAPTCHA, hCaptcha, external reputation
-service, remote challenge JavaScript/API, Composer/npm dependency,
-Redis/Memcached, queue, worker daemon, public profile, or Phase 5 authentication
-mechanism. The boundary remains suitable for a later fully first-party Phase 4.3
-adaptive challenge without coupling registration authority to a third-party
-service.
+Resend is a separate first-party anonymous action. Preserve prior verification authority when preparing or failing to send a new child, and accept a child only after successful handoff. The first valid confirmation consumes request-level authority and removes siblings. Recheck mode and invitation eligibility before handoff, preserve the generic public result, and keep rate-limit failure fail-closed.
 
 ## Phase 4.3 First-party Adaptive Anti-automation Gate
 
-Phase 4.3 inserts one local pre-auth authorization boundary in front of the
-expensive open-registration and verification-resend workflows.
-`app/services/viewer_anti_automation.php` owns this boundary. `/viewer/register`
-and `/viewer/resend` still verify the existing Viewer/pre-auth CSRF token first,
-validate email syntax locally, then call the anti-automation service before
-`viewer_registration_request_begin()` or
-`viewer_registration_verification_resend_prepare()`. Challenge success means
-only that the current anonymous POST may continue. Registration policy,
-invitation authority, verification authority, mail authorization, current-mode
-revalidation, capacity, token lifecycle, durable activation, Viewer login, and
-Admin identity remain owned by their existing services. Invitation registration
-and emailed verification GET/POST are deliberately unchanged.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-43-first-party-adaptive-anti-automation-gate).
 
-Every protected GET issues a short-lived signed form ticket. The authenticated
-payload is versioned and action-bound and contains only ticket kind, protected
-action, a 24-byte random nonce, server issue/expiry timestamps, and a randomized
-honeypot field identifier. Challenge tickets replace honeypot metadata with
-server-selected proof difficulty. Tickets are HMAC-authenticated through the
-existing installation-specific `viewer_security_fingerprint()` authority. The
-browser never supplies authoritative action, timestamps, nonce, or proof
-difficulty. The current PHP session stores only scoped HMAC nonce fingerprints
-plus bounded kind/action/time/difficulty metadata under the isolated
-`viewer_anti_automation` namespace. Entries are opportunistically pruned, capped
-at 12 outstanding authorities, and consumed exactly once. No session identifier
-is encoded in browser-carried state.
-
-Default normalized form lifetime is 600 seconds with hard configuration bounds
-of 120 to 1800 seconds. The default minimum form age is 2 seconds with hard
-bounds of 1 to 10 seconds. A populated randomized honeypot suppresses the
-request before rate-limit, registration, resend, or mail work. Otherwise the
-service reuses `viewer_rate_limit_consume()` with the fixed
-`viewer_automation_ip` and `viewer_automation_subnet` policies. Those buckets
-permit 8 exact-IP attempts and 48 subnet attempts per 600-second window before a
-900-second lock. Existing subject normalization/HMAC fingerprinting and bounded
-database storage therefore remain authoritative, including fail-closed storage
-behavior. The first two ordinary attempts remain challenge-free; form age below
-the configured minimum, exact-IP attempt 3 or later, or subnet attempt 12 or
-later requires a local challenge. A hard anti-automation limiter denial
-suppresses downstream work. Existing `viewer_register_*`,
-`viewer_resend_verification_identifier`, and `viewer_verify_mail_*` limits
-remain unchanged and are still evaluated by their original services after
-anti-automation authorization.
-
-Each active challenge POST remains subject to the same local anti-automation
-IP/subnet limiter before proof or fallback acceptance. The active challenge uses
-only first-party `public/assets/viewer-anti-automation.js` and native Web
-Crypto. Browser and PHP share the canonical proof input
-`viewer-aa-pow-v1\n<action>\n<challenge>\n<counter>` and SHA-256; the target is
-a server-signed number of leading zero bits. Default proof difficulty ranges
-from 12 to 15 bits with hard configuration bounds of 10 to 16 bits. Difficulty
-rises only within that range for repeated local requests. Challenge lifetime is
-180 seconds and the submitted decimal counter is capped at 1,048,575. PHP
-performs exactly one SHA-256 verification for a submitted proof and never trusts
-a browser-side solved flag. Failed submitted proof authority is consumed before
-verification and replaced with fresh bounded challenge state, preventing replay
-as a server-side brute-force oracle.
-
-JavaScript and Web Crypto are progressive enhancement rather than an identity
-prerequisite. When Web Crypto is unavailable, JavaScript fails, or JavaScript is
-disabled, the same signed challenge provides an explicit first-party fallback.
-The fallback is Viewer-CSRF protected, session-bound, single-use, short-lived,
-requires at least 3 seconds of server-measured challenge age, and consumes the
-existing anti-automation IP/subnet limiter dimensions before allowing
-continuation. No image/audio CAPTCHA, browser fingerprint, canvas/font/device
-probe, remote script, remote reputation request, Composer/npm package,
-Redis/Memcached dependency, queue, worker, or additional PHP extension is
-introduced.
-
-Public anti-enumeration semantics remain unchanged. A hard honeypot or
-anti-automation limit suppression for a syntactically valid CSRF-valid request
-returns the existing generic registration/resend completion wording without
-entering registration/resend or mail authorization. Challenge pages reveal only
-that this browser/request needs an additional local verification step and never
-disclose account, registration, invitation, origin, limiter, or mail state.
-Phase 4.2 primary token A and sibling verification authorities are untouched by
-challenge handling; scanner-safe verification GET remains inspection-only;
-first-confirmed-token-wins behavior and current-mode revalidation remain
-authoritative. Phase 4.3 adds no migration or persistent schema.
+Apply the local gate to registration and resend after Viewer/pre-auth CSRF and local syntax checks. Success permits the current POST only and leaves invitation/verification routes and downstream authority unchanged. Enforce action-bound, session-bound, short-lived, single-use tickets and existing limiter decisions. Preserve the native Web Crypto enhancement and the timed no-JavaScript fallback under the same authorization boundary.
 
 ## Explicit Viewer anti-automation ticket context
 
-The anti-automation service receives only its caller-owned private ticket map.
-The Viewer controller selects the session compartment and publishes changed
-state
-in `finally` before rendering, refusal or downstream registration/resend work.
-Disabled and no-op checks do not manufacture a session compartment. Consumption
-remains one-use across challenge replacement, signing failures and business
-exceptions; the map contains scoped nonce fingerprints, not raw nonces or
-identity.
-Ticket/action enums and immutable retention/input limits belong to
-`app/policy_constants.php`. No production session-close behavior changed.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#anti-automation-context-ownership).
+
+Only the controller selects and publishes the private ticket compartment, in `finally` before rendering, refusal or downstream registration/resend. Disabled and unchanged checks leave absent state absent. Preserve one-use consumption across signing failures and business exceptions. Centralize immutable enums and input/retention limits in `app/policy_constants.php`.
 
 ## Phase 4.4 Viewer Registration Security Operations and Phase 4 Closure
 
-Phase 4.4 adds read-only administrator observability to the existing **Admin ->
-Viewer accounts** surface. No public or Viewer route is added.
-`app/services/viewer_security_operations.php` owns the aggregate snapshot and
-the existing `cms_admin_viewer_invitations()` controller only renders its
-privacy-safe output after the established `require_admin()` and
-administrator-role boundary. The existing registration selector remains the only
-registration policy control and still exposes exactly `disabled`, `invite_only`,
-and `open`; the global Viewer Accounts feature remains the outer master switch
-and defaults OFF.
+[Viewer security contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-44-viewer-registration-security-operations-and-phase-4-closure).
 
-The current-state panel reuses existing capability helpers to report the Viewer
-Accounts master state, effective registration mode, open-registration and resend
-HTTP availability, normalized first-party anti-automation configuration, and
-Viewer auth/registration/security-event/rate-limit storage status. Storage
-status preserves `available`, `unavailable`, and `unknown` distinctions. A
-failed operations query cannot enable registration, weaken a limiter, change
-anti-automation behavior, alter mail authorization, or take down the rest of
-Viewer account administration.
-
-Capacity is read from the existing durable Viewer and staged-registration
-storage. The panel shows current durable account count versus
-`max_viewer_accounts`, current staged registration count versus
-`max_pending_registration_requests`, and aggregate open-origin versus
-invitation-backed staging counts. No email dimension is exposed. The singleton
-capacity counters are read only for consistency diagnostics inside the service
-and are never reconciled or mutated by rendering the page.
-
-Recent activity is derived only from a fixed allowlist in
-`viewer_security_events`: `viewer.registration_requested`,
-`viewer.verification_sent`, `viewer.verification_resend_requested`,
-`viewer.verification_resent`, `viewer.verification_resend_suppressed`,
-`viewer.automation_challenge_required`, `viewer.automation_challenge_passed`,
-`viewer.automation_challenge_failed`, and
-`viewer.automation_request_suppressed`. The service uses bounded SQL aggregation
-for rolling 24-hour and 7-day windows and a seven-calendar-day daily table. The
-trend's **Anti-automation interventions** value is defined narrowly as
-`viewer.automation_challenge_required + viewer.automation_request_suppressed`;
-challenge pass/fail events remain separately visible in the rolling summaries
-and are not added to that intervention number. Individual event rows, account
-ids, IP/IP hashes, user-agent hashes, request ids, and context JSON are never
-rendered.
-
-Rate-limit visibility reads only the fixed Phase 4 policy subset returned by
-`viewer_rate_limit_policies()`: registration IP/subnet/identifier/global-day,
-verification-resend identifier, anti-automation IP/subnet, and the
-verification-mail email/IP/subnet/global families. An **active subject** is a
-limiter row whose `last_attempt_at` remains inside that bucket's configured
-window or whose `locked_until` is still in the future. A **currently locked
-subject** has `locked_until > now`. Stale records outside the policy window and
-without a live lock are not counted as active. The registration and
-verification-mail global-day buckets additionally show current attempts versus
-configured limit, but only when the row's `first_attempt_at` is still inside the
-current policy window. Operations queries never call
-`viewer_rate_limit_consume()`, never reset or delete limiter rows, and never run
-Viewer security maintenance.
-
-Phase 4.4 creates no migration, metrics table, event table, limiter table,
-filesystem counter, or telemetry rollup. It reuses `viewer_security_events`,
-`viewer_rate_limit_buckets`, `viewer_rate_limits`, `viewer_accounts`,
-`viewer_account_state`, `viewer_registration_requests`, and
-`viewer_registration_state`. Viewer security operations remain independent of
-the generic anonymous telemetry subsystem and its enablement, DNT, public
-collection, rollup, and retention settings. No Viewer security/account data is
-copied into telemetry storage.
-
-The operations layer is intentionally non-authoritative. Viewing it does not
-issue or consume anti-automation tickets/nonces, consume rate-limit budgets,
-mutate registration staging, rotate or consume Phase 4.2 verification
-authorities, alter invitation state, establish Viewer identity, or change
-scanner-safe verification. Phase 4.0 current-mode revalidation, Phase 4.1
-generic registration semantics, Phase 4.2 token-A/sibling authority behavior,
-Phase 4.3 first-party anti-automation, Viewer/Admin identity separation, gallery
-authorization, and Phase 3 sharing remain unchanged.
-
-Phase 4 is complete after Phase 4.4: 4.0 owns registration policy/lifecycle
-foundations, 4.1 exposes verified-email open registration, 4.2 hardens
-verification resend/recovery, 4.3 provides fully first-party adaptive
-anti-automation, and 4.4 provides aggregate administrator operations visibility.
-No third-party CAPTCHA, reputation, monitoring, analytics,
-browser-fingerprinting, Composer/npm security package, Redis/Memcached, queue,
-daemon, or Phase 5 authentication mechanism is introduced.
+Admin Viewer accounts renders existing bounded, privacy-safe aggregates through the read-only operations service. Preserve storage uncertainty, existing scope and stable metric definitions. Rendering must never mutate account, staging, ticket, mail or limiter authority, run security maintenance, or emit Viewer security data into generic telemetry. The Phase 4 boundary stays first-party.
 
 ### Cooperative galleries foundations
 
-`app/services/cooperative_galleries.php` is a dormant domain entry point with
-`validation.php`, `credentials.php`, `proposals.php`, `storage.php` and
-`sources.php` parts in
-`app/services/cooperative_galleries/`. Only the entry point is registered in the
-service loader. Its model owns isolated peer credentials and optimistic
-aggregate
-persistence. No routes, probes or network activity occur on include. See
-[the integration contract](docs/COOPERATIVE_GALLERIES.md) for authenticated
-adapter
-requirements, unanimous group approval and generation-bound friendship evidence.
+[Cooperative galleries](docs/COOPERATIVE_GALLERIES.md) owns opt-in
+[friendship/credentials](docs/COOPERATIVE_GALLERIES.md#bilateral-pairing-backend),
+[proposal consent](docs/COOPERATIVE_GALLERIES.md#proposals-and-unanimous-approval),
+[local verification and activation](docs/COOPERATIVE_GALLERIES.md#fresh-verification-activation-and-metadata-authorization),
+[bounded renewal](docs/COOPERATIVE_GALLERIES.md#automatic-verification-progress-and-scheduled-renewal)
+and [derivative delivery](docs/COOPERATIVE_GALLERIES.md#content-and-renewal-contract).
 
-The separate `cooperative_pairing.php` service now supplies opt-in bilateral
-friendship
-orchestration. Its model serializes peer/lifecycle transitions, its controller
-owns
-Admin/CSRF and bounded peer HTTP boundaries, and `outbound_http.php` owns pinned
-public
-HTTPS JSON transport plus shared favicon DNS validation. Capability
-`cooperative_galleries`
-is OFF by default and preserves state on disable. Network operations never run
-inside
-local transactions; encrypted recovery state supports retries, immediate local
-revocation
-and fresh pairing with monotonic generations. Album-group transport and UI
-remain separate.
+The service umbrella registers only `cooperative_galleries.php`; model owns
+isolated peer credentials and optimistic JSON persistence. Include triggers no
+routes, schema/network work or activation. `cooperative_pairing.php` owns
+opt-in bilateral orchestration; controllers enforce Admin/CSRF and bounded
+peer credentials. Shared `outbound_http.php` pins public HTTPS and owns
+favicon DNS validation. OFF by default and non-destructive. Keep encrypted
+recovery and monotonic generations; no network during local transactions.
 
-Initial album proposal exchange is owned by `cooperative_proposals.php` and its
-sibling
-parts, loaded after bilateral pairing. Its HTTP controller owns Admin/CSRF and
-bearer
-boundaries, while `cooperative_galleries.php` retains immutable proposal and
-persistence
-primitives. Stored JSON exchange state contains local decisions and direct
-observations;
-no received group snapshot or forwarded vote becomes authority. Separate
-nonce-bound
-verification rounds can activate initial membership locally with a 120-second
-lease
-measured from collection start. Every metadata authorization rechecks the
-source,
-local credential generations and exact revision. Membership expansion, media
-transport
-and UI orchestration remain separate. See `docs/COOPERATIVE_GALLERIES.md` for
-renewal,
-partial activation and bounded remote-revocation semantics.
+`cooperative_proposals.php` loads after pairing and alone owns proposal
+transport and observations. No received snapshot or forwarded approval
+supplies authority. Nonce/CAS reserves local verification before outbound work,
+bounds stale/crashed claims and protects changes. Verify exact source,
+revision and credential generations; 120-second technical lease starts at
+collection, separate from consent and never extended by retry. Active-only
+`scripts/cooperative_renew.php` handles one explicit group with finite work on
+each installation. Admin advance does one CAS-protected step; browsing
+cannot approve.
 
-Cooperative verification maintenance selects a single CAS-protected operation
-per Admin
-`advance` action. The active-only `scripts/cooperative_renew.php` CLI runs a
-finite pass
-for one explicit group, skips fresh leases, renews in the final minute, resumes
-durable
-rounds and stops on unavailable consent or transport. A scheduler must invoke it
-on each
-participating installation; browser visits never silently approve membership.
+`admin_cooperative_proposals.php` and `review.php` keep read-only Admin
+projection separate from explicit actions, JSON and current authority. The
+`composition.php` adapter takes bounded non-authorizing `pga1.` references,
+verifies direct friendships and delegates source and immutable proposal.
+Neither reference nor proposal implies consent/delivery/export.
+`controllers/cooperative_metadata.php` is POST-only system bearer with
+exact grant/lease/source checks. Project only opaque album ID/bounded title
+over private no-store JSON; no raw rows, photos, media URLs, renewal or network.
+Public content uses paired-origin catalog reads, source-issued encrypted
+derivative capabilities and per-read source/image authorization. Keep
+no-JS pagination and at most one verification step per approved request.
+Catalog admission uses a separate group-wide reservation, one second after
+success and 30 seconds after failure; no lease extension. Expansion creates
+a new unanimous group. Account transport belongs to `configured_mail.php`
+with Admin auth compatibility wrappers.
 
-The cooperative proposal review is a separate capability-owned Admin HTML route
-using
-`admin_cooperative_proposals.php` controller/view and the domain `review.php`
-part. It
-reuses cooperative form delegation and the shared mutation coordinator; API-only
-callers
-retain JSON responses. The review is read-only until an explicit action and
-separates
-local consent, historical observations, membership and current authorization.
-
-The metadata-only cooperative composer uses non-authorizing `pga1.` album
-references.
-`composition.php` validates bounded locator input and direct friendships, then
-delegates
-source preparation and immutable proposal creation to the existing owners. The
-Admin
-picker and form projections remain read-only until explicit POST; reference
-creation and
-proposal creation never imply consent, network delivery or public export.
-
-Cooperative album metadata has a separate POST-only, system-bearer HTTP boundary
-in
-`controllers/cooperative_metadata.php`. The domain `metadata.php` part reuses
-exact grant,
-lease and anonymous public-source checks and projects only an opaque album ID
-and bounded
-title. It never serializes raw rows, returns media addresses, renews authority
-or performs
-outbound requests. Responses remain private/no-store through the shared JSON
-adapter.
-
-The public cooperative content layer uses source-issued encrypted derivative
-capabilities with per-request source/image policy checks. Its controller and
-view
-own the shared page and no-JavaScript pagination; source fetching has a fixed
-paired
-origin. On-demand maintenance advances at most one verification operation.
-Expansion
-creates a new unanimous successor group; no approval is reused. The
-configured_mail.php
-service owns existing Account SMTP/PHP-mail delivery; admin_auth.php helpers
-retain
-compatibility wrappers. See docs/COOPERATIVE_GALLERIES.md for current behavior.
-
-Verification reserves a nonce-bound operation in the persisted aggregate before
-network
-work. A worker failure leaves a finite ownership deadline and retry cooldown;
-stale
-replies cannot replace concurrent consent or a newer operation. Public remote
-catalogs
-have a separate group-wide admission reservation with one-second spacing after
-success
-and thirty-second backoff after failure. Neither mechanism extends the security
-lease.
-Cooperative media strips JPEG application/comment segments and WebP EXIF/XMP/ICC
-chunks
-from bounded existing derivatives before output, without generating files on
-GET.
-
-New photographs use thumbnail filenames containing a full SHA-256 digest of the
-normalized source path including its extension. Existing photographs retain
-their
-stored derivatives and metadata versions. A per-image naming marker separates
-these
-schemes; legacy reads require verified unique ownership of the stem in the
-gallery,
-including private and NSFW siblings. An ambiguous historical derivative is
-refused
-without requiring whole-gallery regeneration or scheduling automatic
-replacement.
-Ownership observes bounded collision candidates through the gallery/filename and
-relative-path indexes; page preloading batches selected sources instead of
-loading
-every photograph in the gallery. Copies and clones preserve existing derivative
-bytes under the new destination names without decoding or re-encoding
-photographs.
-Explicit deletion or rename invalidates confirmed shared cache files before
-changing
-source ownership, so removal of a private sibling cannot authorize its old
-pixels for
-a remaining public image. Unknown membership blocks that mutation. Cooperative
-reads
-also verify the bounded source fingerprint after authority checks before
-returning bytes.
-Explicit deletion or rename invalidates confirmed shared cache files before
-changing
-source ownership, so removal of a private sibling cannot authorize its old
-pixels for
-a remaining public image. Unknown membership blocks that mutation. Cooperative
-reads
-also verify the bounded source fingerprint after authority checks before
-returning bytes.
+Existing bounded derivatives strip JPEG APP/comment and WebP EXIF/XMP/ICC
+before output; GET generates none. New names hash the full normalized source
+path including extension with per-image naming marker. Preserve original
+legacy bytes/version and admit stems only after unique ownership across all
+siblings (including private/NSFW). Ambiguity refuses without mass regeneration
+or automatic replacement. Use bounded gallery/filename/relative-path candidate
+indexes and batch selected preload sources; copy/clone existing bytes without
+re-encoding. Rename/delete removes proven shared cache artifacts before owner
+mutation; unknown membership refuses. Retained public siblings never inherit
+private pixels. Recheck bounded byte fingerprint after authority.
 
 ## Admin Settings and dashboard workspace
 

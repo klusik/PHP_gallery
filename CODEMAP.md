@@ -45,37 +45,20 @@ Windows install evidence and portable fixtures have separate scopes.
 
 ### Add an admin setting
 
-1. Identify the existing canonical service normalizer/setter and whether the
-   setting is global, per-gallery, sensitive, file-backed or destructive.
-2. Add or update the specialized page first.
-3. Register the global setting in `app/services/admin_settings_registry.php` as
-   summary-only, with a stable ID and specialized route.
-4. Enable `central_editable` only when central save can delegate to the exact
-   same service boundary and preserve all feature/schema guards and side
-   effects.
-5. Add English, Czech, German, and Swedish PHP/JSON translation keys,
-   navigation/rendering tests, and update `docs/ADMIN_SETTINGS_INVENTORY.md`.
-
+- Identify the canonical service normalizer/setter and classify the setting as global, per-gallery, sensitive, file-backed or destructive. Add or update the specialized page first.
+- Register global settings with a stable ID and specialized route in `app/services/admin_settings_registry.php`. Use summary-only registration first. Follow the [central edit eligibility rule](docs/ADMIN_SETTINGS_INVENTORY.md#future-registration-rule) before enabling `central_editable`.
+- Follow the [EN/CS/DE/SV catalog contract](app/AGENTS.md#translation-catalog-ownership) and [PHP fallback generation](ARCHITECTURE.md#translation-compatibility). Add navigation/rendering tests and update the [settings inventory](docs/ADMIN_SETTINGS_INVENTORY.md).
 
 ### Add a database column
 
-1. Create a migration under the [migration authoring contract](DATABASE.md#migration-authoring-guidelines).
-2. Use `ALTER TABLE ... ADD COLUMN ...` and indexes where needed.
-3. Add compatibility checks through `db_column_exists()` only if the code may
-   run before migrations complete.
-4. Do not edit historical migrations.
-5. Update `DATABASE.md`.
+- Follow [migration authoring](DATABASE.md#migration-authoring-guidelines). Add the column and needed indexes in a new migration. Preserve historical migrations.
+- Use `db_column_exists()` only where code can run before migration. Update [the schema reference](DATABASE.md).
 
 ### Add a public JSON endpoint
 
-1. Add the canonical route and security boundary in
-   `app/bootstrap/dispatch.php`; update the reviewed dependency/root inputs and
-   regenerate `app/runtime/modules.php`.
-2. Add controller handler under `app/controllers/`.
-3. Put reusable orchestration and validation in `app/services/`, and
-   SQL/persistence in the existing domain owner under `app/models/`.
-4. Return a stable JSON shape.
-5. Check visibility and access before exposing records.
+- Register the canonical route and security boundary in `app/bootstrap/dispatch.php`. Update the reviewed dependency/root inputs and regenerate `app/runtime/modules.php`.
+- Use `app/controllers/` for HTTP, `app/services/` for reusable orchestration and validation, and the existing domain model for SQL/persistence.
+- Return a stable JSON shape. Check visibility and access before exposing records.
 
 ### Add image metadata
 
