@@ -1,5 +1,50 @@
 # Patch notes
 
+## Version 1.15.6
+
+Improved Admin Logs exports and reduced unnecessary writes during maintenance
+and public media delivery. [#609](https://github.com/klusik/PHP_gallery/issues/609)
+
+### Highlights
+
+#### Admin Logs
+
+- Added a complete ZIP download that streams the verified manifest and existing
+  parts. Individual part downloads remain available.
+- Added preset and custom time ranges. Log rows, group details, copied text,
+  and scoped exports share the selected filters. The export panel refreshed the
+  displayed quota as jobs completed or were removed.
+
+### Technical Details
+
+#### Maintenance and diagnostics
+
+- Skipped unchanged thumbnail metadata and viewer counter updates. Guarded
+  thumbnail writes against source replacement and removed redundant maintenance
+  checkpoints while preserving resumable work.
+- Reduced repeated diagnostic payloads for storage refresh and cache work.
+  Correlated updater recovery with the earlier failure of the same job.
+
+#### Media and telemetry
+
+- Returned media headers on `HEAD` without streaming a body or recording a
+  transfer. Served existing thumbnails on ordinary public requests and kept
+  on-demand repair available to authenticated administrators.
+- Grouped compatible browser telemetry measurements while preserving exact
+  decimal aggregates. Limited recurring telemetry and thumbnail warmup reports.
+
+#### Tests and documentation
+
+- Extended coverage for time ranges, scoped export results, media delivery, and
+  telemetry. Updated the Admin Logs guidance in all four manual editions.
+
+### User Impact
+
+- Administrators gained a single download for multipart exports and could
+  narrow log review and exports to the same time range.
+- Visitors retrieved prepared thumbnails without triggering generation during
+  the request.
+
 ## Version 1.15.5
 
 This release added resumable Admin Logs exports, reduced routine maintenance log volume, and moved complete integration qualification onto GitHub Actions.
