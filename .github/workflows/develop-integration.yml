@@ -491,12 +491,6 @@ jobs:
 
       # The same read-only job gates FULL and publication through inherited BASIC.
       # Run the canonical profiles against final A before any source can publish.
-      - uses: actions/setup-python@v6
-        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
-        id: qualification-python
-        with:
-          python-version-file: .github/ci-python-version
-
       - name: Verify the exact qualification checkout
         if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
@@ -510,6 +504,14 @@ jobs:
           test "$(git rev-parse refs/remotes/origin/develop)" = "$DEVELOP_SHA"
           test -z "$(git status --porcelain)"
           git switch -c "${SOURCE_BRANCH#refs/heads/}"
+          # Bind the prerequisite to the authenticated hosted checkout step.
+          PHP_GALLERY_SOURCE_BASE="$DEVELOP_SHA" php scripts/audit.php --suite=shared-thumbnail-contracts
+
+      - uses: actions/setup-python@v6
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        id: qualification-python
+        with:
+          python-version-file: .github/ci-python-version
 
       - name: Run canonical authoring
         if: ${{ needs.select.outputs.reuse_hosted != 'true' }}

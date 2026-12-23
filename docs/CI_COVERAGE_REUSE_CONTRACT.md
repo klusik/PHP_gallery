@@ -87,6 +87,17 @@ BASIC.
 A separate authority checkout scans clean A with BASIC; candidate execution has
 read-only permissions and no persisted write credentials.
 
+Fresh hosted qualification runs `shared-thumbnail-contracts` during the
+authenticated exact-checkout step, before web, Qt and DB provisioning. The
+central audit requires a complete successful child result for anonymous
+missing-derivative handling and for the route probe's authenticated setup
+request. The live probe uses the same preparation helper. Its actual HTTP
+response, WebP generation, seeded social-preview image, grouped-log persistence,
+engine-specific SQL and race coverage stay with their fixture owners.
+BASIC stays source-only. FULL still requires the same native owners. The sealed
+hosted receipt authenticates the checkout step under its original workflow
+revision. Approval-only resume follows the existing sealed admission contract.
+
 FULL runs the complete required matrix on A: shared source contracts, portable
 Node/WinApp, required Linux/Windows packaging, one complete shared-fixture
 central PHP regression/runtime report for each of MySQL 8.4, MariaDB 10.11 and

@@ -1047,6 +1047,14 @@ for (const [label,change] of [
     const digest='sha256:'+uploadDigest;
     // Exercise the workflow-to-helper boundary with the actual bare upload-action output.
     const workflow=readFileSync(new URL('../.github/workflows/develop-integration.yml',import.meta.url),'utf8');
+    const hostedJob=workflow.match(/^  inherited-basic:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
+    const checkoutStep=hostedJob.match(/- name: Verify the exact qualification checkout\n([\s\S]*?)(?=^      - )/m)?.[1] ?? '';
+    assert.match(checkoutStep,/if: \$\{\{ needs\.select\.outputs\.reuse_hosted != 'true' \}\}/);
+    assert.match(checkoutStep,/set -euo pipefail[\s\S]*git rev-parse HEAD[\s\S]*PHP_GALLERY_SOURCE_BASE="\$DEVELOP_SHA" php scripts\/audit\.php --suite=shared-thumbnail-contracts/);
+    const preflightPosition=hostedJob.indexOf('--suite=shared-thumbnail-contracts');
+    assert.ok(preflightPosition>=0 && preflightPosition<hostedJob.indexOf('Install Linux web and Qt system packages')
+        && preflightPosition<hostedJob.indexOf('Provision isolated runtime and database'),
+    'Shared checkout contracts must block hosted provisioning before its first expensive step');
     const fullJob=workflow.match(/^  full:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
     assert.match(fullJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m,
         'FULL must wait for selected source, prepared candidate and independent BASIC');

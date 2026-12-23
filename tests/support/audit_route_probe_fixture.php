@@ -65,6 +65,34 @@ require_once dirname(__DIR__, 2) . '/scripts/audit_lib.php';
 use function PhpGallery\Audit\run_process;
 
 /**
+ * Validate the thumbnail probe contract and derive its authenticated preparation request.
+ *
+ * @param array<string,mixed> $definition Registered thumbnail probe definition.
+ * @param int $imageId Disposable image identity.
+ * @return string Administrator preparation URI for exactly the measured derivative.
+ */
+function audit_route_probe_thumbnail_preparation(array $definition, int $imageId): string
+{
+    $uri = $definition['request_uri'] ?? null;
+    check(
+        ($definition['route'] ?? null) === 'public_thumb'
+            && ($definition['auth_mode'] ?? null) === 'anonymous'
+            && ($definition['expected_outcome'] ?? null) === 'success'
+            && ($definition['response_kind'] ?? null) === 'image'
+            && is_string($uri)
+            && preg_match('~^/gallery/\{gallery_path\}/\{image_slug\}/thumb-([1-9][0-9]*)\.(jpg|webp)$~D', $uri, $variant) === 1,
+        'Thumbnail fixture requires an anonymous public image route with an exact size and format.',
+    );
+
+    return '/index.php?' . http_build_query([
+        'page' => 'thumb',
+        'id' => $imageId,
+        'size' => $variant[1],
+        'format' => $variant[2],
+    ]);
+}
+
+/**
  * Run each registered route through an isolated child against the active owned workflow fixture.
  *
  * @param array<string,array<string,mixed>> $definitions Stable route probe definitions from the audit registry.
@@ -213,11 +241,11 @@ function audit_route_probe_fixture_run(
         if (isset($definitions['thumb'])) {
             // Prepare the derivative before measuring anonymous read-only delivery.
             $thumbnail = $client->request(
-                '/index.php?page=thumb&id=' . (int) $image['id'] . '&size=300&format=webp',
+                audit_route_probe_thumbnail_preparation($definitions['thumb'], (int) $image['id']),
             );
             check(
                 $thumbnail['status'] === 200,
-                'Disposable administrator could not prepare the route probe thumbnail.',
+                'Thumbnail preparation expected HTTP 200, got ' . $thumbnail['status'] . '.',
             );
         }
         check(

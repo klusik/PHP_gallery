@@ -204,6 +204,12 @@ function featureFixture(hosted=false) {
         const g=featureFixture();g.jobs[0].conclusion=conclusion;
         assert.throws(()=>loadFeatureExecution(g.repository,'100',g.expected,g),/BLOCKED/,'a bad mandatory owner cannot be inherited');
     }
+    const failedEngine=featureFixture();
+    const mysqlOwner=failedEngine.jobs.find(job=>job.name.includes('mysql:8.4'));
+    assert.ok(mysqlOwner,'the sealed fixture includes the distinct MySQL workflow owner');
+    mysqlOwner.conclusion='failure';
+    assert.throws(()=>loadFeatureExecution(failedEngine.repository,'100',failedEngine.expected,failedEngine),/BLOCKED/,
+        'A failed MySQL owner blocks reuse after successful hosted checkout admission');
     for (const change of [
         value=>{value.run.triggering_actor={login:'attacker'};},
         value=>{value.run.event='push';},value=>{value.run.run_attempt=2;},

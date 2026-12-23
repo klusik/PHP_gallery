@@ -178,6 +178,7 @@ function failure_inventory_rows(?array $report, string $path, ?string $root = nu
             ($entry['application_regression_confirmed'] ?? false) === true => 'application_regression',
             ($entry['environment_problem'] ?? false) === true && $phase === 'startup' => 'startup_failure',
             ($entry['environment_problem'] ?? false) === true => 'infrastructure_failure',
+            $phase === 'fixture-setup' => 'fixture_failure',
             default => 'unclassified_failure',
         };
         $references = array_values(array_filter([
@@ -416,7 +417,7 @@ function failure_inventory_publish(array $report, string $path): void
         $fields = [
             'owner' => $row['owner'], 'suite' => $suite, 'test' => $row['test'],
             'status' => $row['status'], 'cause' => $row['cause'], 'phase' => $row['phase'],
-            'exit' => $row['exit_code'], 'sha' => $row['source']['head_sha'] ?? null,
+            'exit' => $row['exit_code'], 'duration_seconds' => $row['duration_seconds'], 'sha' => $row['source']['head_sha'] ?? null,
             'dependency' => $row['dependency'], 'php' => PHP_VERSION, 'database' => $row['environment']['database'],
             'assertion' => $row['assertion_location'], 'expected' => $row['expected'], 'actual' => $row['actual'],
             'reason' => $row['reason'],

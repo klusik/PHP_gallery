@@ -501,6 +501,7 @@ $knownSuites = [
     'generated-source-check',
     'git-diff-check',
     'ci-workflow-contract',
+    'shared-thumbnail-contracts',
     'readability-contract',
     'readability-advisory',
 ];
@@ -556,7 +557,7 @@ $isMinimalProfile =
     || $isAuthoringProfile
     || in_array(
         $profileLabel,
-        ['suite:packaging', 'suite:production-package'],
+        ['suite:packaging', 'suite:production-package', 'suite:shared-thumbnail-contracts'],
         true,
     );
 $authoringEnvironment = null;
@@ -3783,6 +3784,7 @@ function audit_run_winapp_frozen_installer(?array $python): array
  * @param string $relativeScript Repository-relative script path.
  * @param list<string> $arguments Script arguments.
  * @param int $timeout Timeout in seconds.
+ * @param list<string> $requiredTests Exact ordered result identities when structured child evidence is mandatory.
  * @return array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array<string,mixed>} Normalized task result for the selected PHP utility.
  */
 function audit_run_php_command(
@@ -3791,6 +3793,7 @@ function audit_run_php_command(
     string $relativeScript,
     array $arguments = [],
     int $timeout = AUDIT_PHP_COMMAND_TIMEOUT_SECONDS,
+    array $requiredTests = [],
 ): array {
     global $root;
     $path = $root . '/' . $relativeScript;
@@ -3825,7 +3828,43 @@ function audit_run_php_command(
             [],
             'Timed out after ' . $timeout . ' seconds.',
             $logPath,
-            ['problems' => [$relativeScript . ' timed out.']],
+            [
+                'problems' => [$relativeScript . ' timed out.'],
+                'process' => ['timed_out' => true, 'exit_code' => $process['exit_code']],
+            ],
+        );
+    }
+    if ($requiredTests !== []) {
+        $report = json_decode(trim($process['stdout']), true);
+        $tests = $report['tests'] ?? [];
+        $valid = is_array($tests) && array_is_list($tests)
+            && array_column($tests, 'id') === $requiredTests
+            && count($tests) === count($requiredTests);
+        if ($valid) {
+            foreach ($tests as $test) {
+                if (!in_array($test['status'] ?? null, ['PASS', 'FAIL'], true)) {
+                    $valid = false;
+                    break;
+                }
+            }
+        }
+        $passed = $valid && !in_array('FAIL', array_column($tests, 'status'), true)
+            && $process['exit_code'] === 0;
+        return task_result(
+            $id,
+            $label,
+            $passed ? STATUS_PASS : STATUS_FAIL,
+            (float) $process['duration'],
+            [],
+            !$valid ? 'Missing or invalid required child results.' : 'Exit code ' . $process['exit_code'] . '.',
+            $logPath,
+            [
+                'process' => ['exit_code' => $process['exit_code']],
+                'tests' => $valid ? array_map(
+                    static fn(array $test): array => $test + ['exit_code' => $process['exit_code']],
+                    $tests,
+                ) : [['id' => $relativeScript, 'status' => 'INCOMPLETE', 'phase' => 'child-evidence']],
+            ],
         );
     }
     if ((int) $process['exit_code'] !== 0) {
@@ -4693,6 +4732,7 @@ function audit_suite_console_label(string $suiteId): string
         'js-lint' => 'JavaScript syntax',
         'js-lint-changed' => 'JavaScript syntax (changed)',
         'ci-workflow-contract' => 'CI workflow contracts',
+        'shared-thumbnail-contracts' => 'Shared thumbnail contracts',
         'readability-contract' => 'Readability report contracts',
         'readability-advisory' => 'Advisory readability report',
         'release-consistency' => 'Release consistency',
@@ -4893,6 +4933,13 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             $registry['website_tests'],
             $node,
             $browser,
+        ),
+        'shared-thumbnail-contracts' => audit_run_php_command(
+            'shared-thumbnail-contracts',
+            'Shared thumbnail contracts',
+            'tests/thumbnail_editor_preload_test.php',
+            ['--shared-contracts'],
+            requiredTests: $registry['shared_thumbnail_contracts'],
         ),
         'ci-workflow-contract' => audit_run_php_command(
             'ci-workflow-contract',

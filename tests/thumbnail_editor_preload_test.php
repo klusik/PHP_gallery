@@ -10,6 +10,26 @@
  * License: MIT License (see LICENSE file in repository)
  */
 declare(strict_types=1);
+namespace Gallery\Core {
+    /**
+     * Return the isolated request identity.
+     * @return array{id:int,role:string}|null Signed-in administrator or anonymous visitor.
+     */
+    function current_user(): ?array
+    {
+        return $GLOBALS['preload_user'] ?? null;
+    }
+
+    /**
+     * Return the request method at the isolated HTTP boundary.
+     * @return string GET for derivative reads.
+     */
+    function request_method(): string
+    {
+        return 'GET';
+    }
+}
+
 namespace Gallery\Services {
     /** Admit the synthetic source identity.
      * @param array{id:int} $image Fixture image.
@@ -55,19 +75,107 @@ namespace Gallery\Services {
 }
 
 namespace Gallery\Services {
-    /** Keep ordinary visual-preview request semantics in the fixture.
+    /** Select ordinary visual-preview request semantics in the fixture.
      * @param array<string,string> $query Synthetic request parameters.
-     * @return bool True for ordinary preview compatibility coverage.
+     * @return bool Whether the isolated request uses the preview policy.
      */
     function public_visual_preview_is_active(array $query): bool
     {
-        return true;
+        return ($query['fixture_preview'] ?? '') === '1';
+    }
+}
+
+namespace Gallery\Services {
+    /**
+     * Record a write-path entry without requiring a live metadata database.
+     * @param array{id:int} $image Fixture image.
+     * @param int $size Requested derivative size in pixels.
+     * @param string $format Requested derivative format.
+     * @return void Increments the fixture write counter.
+     */
+    function thumbnail_metadata_delete_variant(array $image, int $size, string $format): void
+    {
+        $GLOBALS['preload_writes']++;
+        throw new \LogicException('A read-only request entered the derivative write path.');
     }
 }
 
 namespace {
     require_once dirname(__DIR__) . '/app/services/thumbnail_generation.php';
     require_once dirname(__DIR__) . '/app/controllers/public_media.php';
+    if (($argv[1] ?? null) === '--shared-contracts') {
+        require_once __DIR__ . '/support/audit_route_probe_fixture.php';
+        $definitions = require dirname(__DIR__) . '/scripts/audit_route_probe_registry.php';
+        $checks = [];
+        $uri = null;
+        $_GET = [];
+        $started = microtime(true);
+        try {
+            $uri = \GalleryWorkflow\audit_route_probe_thumbnail_preparation($definitions['thumb'], 1);
+            $expected = '/index.php?page=thumb&id=1&size=300&format=webp';
+            if ($uri !== $expected) {
+                throw new \RuntimeException('Expected ' . $expected . ', got ' . $uri . '.');
+            }
+            $GLOBALS['preload_user'] = ['id' => 1, 'role' => 'admin'];
+            if (!\Gallery\Controllers\cms_public_media_can_repair()) {
+                throw new \RuntimeException('Expected an authenticated GET to permit fixture preparation.');
+            }
+            $checks[] = ['id' => 'thumb-probe-preparation', 'status' => 'PASS',
+                'duration_seconds' => microtime(true) - $started];
+        } catch (\Throwable $exception) {
+            $checks[] = ['id' => 'thumb-probe-preparation', 'status' => 'FAIL', 'phase' => 'fixture-setup',
+                'expected' => 'authenticated preparation of the same anonymous probe variant',
+                'actual' => $uri ?? ($definitions['thumb']['request_uri'] ?? 'missing probe definition'),
+                'reason' => $exception->getMessage(), 'duration_seconds' => microtime(true) - $started];
+        } finally {
+            unset($GLOBALS['preload_user']);
+        }
+
+        $fixture = sys_get_temp_dir() . '/gallery-thumb-preflight-' . bin2hex(random_bytes(8));
+        if (!mkdir($fixture, 0700)) {
+            $checks[] = ['id' => 'anonymous-missing-derivative', 'status' => 'FAIL', 'phase' => 'fixture-setup',
+                'environment_problem' => true, 'reason' => 'Cannot create an isolated derivative directory.'];
+        } else {
+            $GLOBALS['preload_fixture'] = $fixture;
+            $GLOBALS['preload_probes'] = [];
+            $GLOBALS['preload_writes'] = 0;
+            $_GET = [];
+            $started = microtime(true);
+            $result = null;
+            $error = null;
+            try {
+                $result = \Gallery\Controllers\cms_resolve_thumbnail_response_file(
+                    ['id' => 1], ['folder_path' => 'fixture'], 300, 'webp',
+                );
+            } catch (\Throwable $exception) {
+                $error = $exception->getMessage();
+            } finally {
+                $derivativeExists = is_file($fixture . '/300.webp');
+                if ($derivativeExists) {
+                    unlink($fixture . '/300.webp');
+                }
+                rmdir($fixture);
+            }
+            $passed = $error === null && $result === null && !$derivativeExists
+                && $GLOBALS['preload_probes'] === [[300, 'webp']] && $GLOBALS['preload_writes'] === 0;
+            $checks[] = [
+                'id' => 'anonymous-missing-derivative',
+                'status' => $passed ? 'PASS' : 'FAIL',
+                'phase' => 'application-contract',
+                'assertion_location' => 'cms_resolve_thumbnail_response_file',
+                'expected' => 'missing derivative returns null with zero write-path entries',
+                'actual' => 'result=' . get_debug_type($result)
+                    . ', lookup=' . json_encode($GLOBALS['preload_probes'], JSON_THROW_ON_ERROR)
+                    . ', derivative created=' . ($derivativeExists ? 'yes' : 'no')
+                    . ', write-path entries=' . $GLOBALS['preload_writes'],
+                'reason' => $error,
+                'application_regression_confirmed' => !$passed && $GLOBALS['preload_writes'] > 0,
+                'duration_seconds' => microtime(true) - $started,
+            ];
+        }
+        echo json_encode(['tests' => $checks], JSON_THROW_ON_ERROR), PHP_EOL;
+        exit(in_array('FAIL', array_column($checks, 'status'), true) ? 1 : 0);
+    }
     if (
         !function_exists('imagecreatetruecolor')
         || !function_exists('imagejpeg')
@@ -130,7 +238,7 @@ namespace {
         );
         unlink($fixture . '/300.jpg');
         unlink($fixture . '/300.webp');
-        $_GET = [];
+        $_GET = ['fixture_preview' => '1'];
         $result = \Gallery\Controllers\cms_resolve_thumbnail_response_file(
             $image,
             $gallery,

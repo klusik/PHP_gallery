@@ -46,6 +46,8 @@ $sourcePreflight = [
 ];
 
 $registry = [
+    // Required checkout preflight evidence before hosted runtime provisioning.
+    'shared_thumbnail_contracts' => ['thumb-probe-preparation', 'anonymous-missing-derivative'],
     'profiles' => [
         // Opt-in advice only; never part of BASIC/FULL/release qualification.
         'readability' => [
