@@ -10,7 +10,7 @@
  */
 import {isDeepStrictEqual} from 'node:util';
 import {validIntegrationBranch} from './integration-branches.mjs';
-import {readCoverageArtifact} from './artifact-transport.mjs';
+import {readCoverageArtifact,verifyDiagnosticArchive} from './artifact-transport.mjs';
 import {evidenceMatrixOwners,fullMatrixLogicalOwners} from './ci-owner-contract.mjs';
 import {maintenanceRows} from './maintenance-authority.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
@@ -289,14 +289,20 @@ export const HOSTED_QUALIFICATION_STEPS=Object.freeze([
     'Remove disposable database service',
 ]);
 
+/** Versioned hosted scope retained with its independent provider artifact identity.
+ * @typedef {{schema_version:1,candidate_sha:string,base_sha:string,tree_sha:string,main_sha:string,
+ *     comparison_base:string,artifact_id:number,artifact_digest:string}} HostedInputs
+ */
+
 /** Authenticate hosted qualification from native steps and the retained provider artifact.
  * @param {string} repository Exact owner/repository.
  * @param {FullExecution} execution Hosted producer run, attempt and workflow identity.
  * @param {Record<string,unknown>[]} jobs Provider job inventory for that exact attempt.
  * @param {function(string):Record<string,unknown>} call Read-only provider transport.
- * @returns {{run_id:string,run_attempt:string,workflow_sha:string,job_id:number,artifact_id:number,artifact_digest:string}} Hosted proof bound to the execution seal's A/P/tree and BASIC.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} [adapters={}] Independent archive transport.
+ * @returns {{run_id:string,run_attempt:string,workflow_sha:string,job_id:number,artifact_id:number,artifact_digest:string,inputs?:HostedInputs}} Hosted proof bound to the execution seal's A/P/tree and BASIC.
  */
-export function hostedQualificationReceipt(repository,execution,jobs,call) {
+export function hostedQualificationReceipt(repository,execution,jobs,call,adapters={}) {
     // Historical runs executed every hosted step in the inherited BASIC job.
     const hosted=jobs.filter(job=>job.name===HOSTED_QUALIFICATION_JOB);
     const matches=hosted.length ? hosted : jobs.filter(job=>job.name==='Inherited BASIC authority');
@@ -308,8 +314,8 @@ export function hostedQualificationReceipt(repository,execution,jobs,call) {
             const steps=job.steps.filter(step=>step.name===name);
             return steps.length!==1 || steps[0].status!=='completed' || steps[0].conclusion!=='success';
         })) throw new Error('BLOCKED missing successful native hosted qualification stages.');
-    const artifacts=maintenanceRows(call,`repos/${repository}/actions/runs/${execution.run_id}/artifacts`,'artifacts')
-        .filter(artifact=>artifact.name==='develop-integration-hosted-qualification');
+    const retained=maintenanceRows(call,`repos/${repository}/actions/runs/${execution.run_id}/artifacts`,'artifacts');
+    const artifacts=retained.filter(artifact=>artifact.name==='develop-integration-hosted-qualification');
     const artifact=artifacts[0];
     if (artifacts.length!==1 || !Number.isSafeInteger(artifact.id) || !/^sha256:[a-f0-9]{64}$/.test(artifact.digest ?? '')) {
         throw new Error('BLOCKED missing or ambiguous hosted qualification artifact.');
@@ -321,7 +327,25 @@ export function hostedQualificationReceipt(repository,execution,jobs,call) {
         || metadata.workflow_run?.head_sha!==execution.workflow_sha) {
         throw new Error('BLOCKED hosted qualification artifact provenance differs or expired.');
     }
-    return {...execution,job_id:job.id,artifact_id:artifact.id,artifact_digest:artifact.digest};
+    const receipt={...execution,job_id:job.id,artifact_id:artifact.id,artifact_digest:artifact.digest};
+    const scopeSteps=job.steps.filter(step=>step.name==='Retain hosted qualification inputs');
+    const scopes=retained.filter(row=>row.name==='develop-integration-hosted-inputs');
+    if (scopeSteps.length===0 && scopes.length===0) return receipt;
+    if (scopeSteps.length!==1 || scopeSteps[0].status!=='completed' || scopeSteps[0].conclusion!=='success'
+        || scopes.length!==1 || scopes[0].workflow_run?.head_sha!==execution.workflow_sha) {
+        throw new Error('BLOCKED hosted qualification input scope is missing or ambiguous.');
+    }
+    const scope=scopes[0];
+    const {entries}=readCoverageArtifact(repository,scope.id,execution.run_id,scope.digest,
+        scope.name,['hosted-inputs.json'],{...adapters,api:call});
+    const inputs=JSON.parse(entries.get('hosted-inputs.json').toString('utf8'));
+    if (inputs?.schema_version!==1 || Object.keys(inputs).length!==6
+        || ![inputs.candidate_sha,inputs.base_sha,inputs.tree_sha,inputs.main_sha,inputs.comparison_base]
+            .every(sha=>/^[a-f0-9]{40}$/.test(sha ?? ''))) {
+        throw new Error('BLOCKED invalid hosted qualification input scope.');
+    }
+    verifyDiagnosticArchive(repository,metadata,adapters);
+    return {...receipt,inputs:{...inputs,artifact_id:scope.id,artifact_digest:scope.digest}};
 }
 
 /** Load a sealed exact-candidate execution before scheduling another expensive FULL.
@@ -366,7 +390,7 @@ export function loadFeatureExecution(repository,runId,expected,adapters) {
             || (origin.conclusion==='success' && failures.length!==0)) {
             throw new Error('BLOCKED original hosted run did not finish qualification before any failure.');
         }
-        const observed=hostedQualificationReceipt(repository,record.feature_qualification.execution,jobs,call);
+        const observed=hostedQualificationReceipt(repository,record.feature_qualification.execution,jobs,call,adapters);
         if (!isDeepStrictEqual(record.feature_qualification.hosted,observed)) {
             throw new Error('BLOCKED sealed hosted qualification differs from provider provenance.');
         }

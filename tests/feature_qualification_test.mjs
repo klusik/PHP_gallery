@@ -64,10 +64,11 @@ import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
 }
 
 /** Build real in-memory archives and independently mutable provider evidence for a feature execution.
+ * @param {boolean} [scoped=false] Include complete hosted scope and archive bytes.
  * @param {boolean} hosted Include modern hosted evidence in the retained seal.
  * @returns {{repository:string,expected:{candidate:string,tree:string,base:string},record:Record<string,unknown>,run:Record<string,unknown>,jobs:Record<string,unknown>[],api:function(string):Record<string,unknown>,download:function(string,number):Buffer}} Inert exact-source execution and provider records; no Git or network writes occur.
  */
-function featureFixture(hosted=false) {
+function featureFixture(hosted=false,scoped=false) {
     const repository='owner/gallery',candidate='a'.repeat(40),tree='b'.repeat(40),base='c'.repeat(40),authority=hosted?candidate:'d'.repeat(40);
     const run={id:100,run_attempt:1,head_sha:authority,head_branch:'feature/test-changes',
         path:'.github/workflows/develop-integration.yml',event:'workflow_dispatch',status:'completed',conclusion:'failure',
@@ -118,6 +119,20 @@ function featureFixture(hosted=false) {
         record.feature_qualification.hosted={...record.feature_qualification.execution,
             job_id:1200,artifact_id:hostedArtifact.id,artifact_digest:hostedArtifact.digest};
     }
+    const inputs={schema_version:1,candidate_sha:candidate,base_sha:base,tree_sha:tree,
+        main_sha:'7'.repeat(40),comparison_base:'7'.repeat(40)};
+    const scopeBytes=coverageFixtureZip([['hosted-inputs.json',Buffer.from(JSON.stringify(inputs))]]);
+    const hostedBytes=coverageFixtureZip([['report.json',Buffer.from('{"status":"PASS"}')]]);
+    const scopeArtifact={...hostedArtifact,id:501,name:'develop-integration-hosted-inputs',
+        size_in_bytes:scopeBytes.length,digest:'sha256:'+createHash('sha256').update(scopeBytes).digest('hex')};
+    if (scoped) {
+        hostedArtifact.size_in_bytes=hostedBytes.length;
+        hostedArtifact.digest='sha256:'+createHash('sha256').update(hostedBytes).digest('hex');
+        Object.assign(record.feature_qualification.hosted,{artifact_digest:hostedArtifact.digest,
+            inputs:{...inputs,artifact_id:scopeArtifact.id,artifact_digest:scopeArtifact.digest}});
+        jobs.find(job=>job.name==='Inherited BASIC authority').steps.push({
+            name:'Retain hosted qualification inputs',status:'completed',conclusion:'success'});
+    }
     const bytes=coverageFixtureZip([['develop-execution.json',Buffer.from(JSON.stringify(record))]]);
     const digest='sha256:'+createHash('sha256').update(bytes).digest('hex');
     const metadata=(id,name,data,hash)=>({id,name,digest:hash,expired:false,size_in_bytes:data.length,workflow_run:{id:100}});
@@ -137,7 +152,11 @@ function featureFixture(hosted=false) {
             size:workflowBlob.length,content:workflowBlob.toString('base64')};
         if (path.endsWith('/actions/runs/100')) return structuredClone(run);
         if (path.endsWith('/actions/runs/100/attempts/1/jobs?per_page=100&page=1')) return {total_count:jobs.length,jobs:structuredClone(jobs)};
-        if (path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')) return {total_count:hosted?3:2,artifacts:[executionArtifact,proofArtifact,...(hosted?[hostedArtifact]:[])]};
+        if (path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')) {
+            const artifacts=[executionArtifact,proofArtifact,...(hosted?[hostedArtifact]:[]),...(scoped?[scopeArtifact]:[])];
+            return {total_count:artifacts.length,artifacts};
+        }
+        if (path.endsWith('/actions/artifacts/501')) return scopeArtifact;
         if (path.endsWith('/actions/artifacts/500')) return hostedArtifact;
         if (path.endsWith('/actions/artifacts/200')) return executionArtifact;
         if (path.endsWith('/actions/artifacts/400')) return proofArtifact;
@@ -145,7 +164,8 @@ function featureFixture(hosted=false) {
         throw new Error('Unexpected fixture API: '+path);
     };
     return {repository,expected:{candidate,tree,base},record,run,jobs,api,hostedArtifact,
-        download:(_repository,id)=>id===200?bytes:id===400?proofBytes:basicBytes};
+        download:(_repository,id)=>new Map([[200,bytes],[300,basicBytes],[400,proofBytes],
+            [500,hostedBytes],[501,scopeBytes]]).get(id)};
 }
 
 {
@@ -165,6 +185,29 @@ function featureFixture(hosted=false) {
     assert.equal(canReuseHostedQualification(record,'f'.repeat(40),policy),false);
     assert.equal(canReuseHostedQualification(record,f.expected.candidate,path=>path.includes(f.expected.tree)
         ? {sha:f.expected.tree,truncated:false,tree:[{...policyFile,sha:'2'.repeat(40)}]} : policy(path)),false);
+    const modern=featureFixture(true,true);
+    const scoped=loadFeatureExecution(modern.repository,'100',modern.expected,modern).record;
+    assert.deepEqual(scoped.feature_qualification.hosted,modern.record.feature_qualification.hosted);
+    assert.throws(()=>loadFeatureExecution(modern.repository,'100',modern.expected,{...modern,
+        download:(repository,id)=>id===500?Buffer.alloc(modern.hostedArtifact.size_in_bytes):modern.download(repository,id),
+    }),/diagnostic archive bytes/);
+    const main='7'.repeat(40);
+    /** Read current hosted comparison scope and reject historical tree comparisons.
+     * @param {string} path Exact provider ref path.
+     * @returns {{object:{sha:string}}} Current main ref.
+     */
+    const currentScope=path=>{
+        assert.ok(path.endsWith('/git/ref/heads/main'));
+        return {object:{sha:main}};
+    };
+    assert.equal(canReuseHostedQualification(scoped,f.expected.candidate,currentScope),true);
+    assert.equal(canReuseHostedQualification(scoped,f.expected.candidate,()=>({object:{sha:baseTree}})),false);
+    assert.equal(canReuseHostedQualification(scoped,f.expected.candidate,currentScope,'feature/other'),false);
+    for (const key of ['candidate_sha','base_sha','tree_sha','schema_version']) {
+        const changed=structuredClone(scoped);
+        changed.feature_qualification.hosted.inputs[key]=baseTree;
+        assert.equal(canReuseHostedQualification(changed,f.expected.candidate,currentScope),false);
+    }
     for (const change of [{candidate:'f'.repeat(40)},{tree:'f'.repeat(40)},{base:'f'.repeat(40)}]) {
         assert.throws(()=>loadFeatureExecution(f.repository,'100',{...f.expected,...change},f),/BLOCKED/);
     }

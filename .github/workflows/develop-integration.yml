@@ -559,6 +559,14 @@ jobs:
           test "$(git rev-parse refs/remotes/origin/develop)" = "$DEVELOP_SHA"
           test -z "$(git status --porcelain)"
           git switch -c "${SOURCE_BRANCH#refs/heads/}"
+          main="$(git rev-parse refs/remotes/origin/main)"
+          comparison="$(git merge-base --all HEAD "$main")"
+          [[ "$comparison" =~ ^[a-f0-9]{40}$ ]]
+          jq -n --arg candidate "$CANDIDATE" --arg base "$DEVELOP_SHA" \
+            --arg tree "$(git rev-parse HEAD^{tree})" --arg main "$main" \
+            --arg comparison "$comparison" \
+            '{schema_version:1,candidate_sha:$candidate,base_sha:$base,tree_sha:$tree,
+              main_sha:$main,comparison_base:$comparison}' > "$RUNNER_TEMP/hosted-inputs.json"
 
       - uses: actions/setup-python@v6
         if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
@@ -661,6 +669,17 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           test -z "$(git status --porcelain)"
+          test "$(git rev-parse refs/remotes/origin/main)" = "$(jq -r .main_sha "$RUNNER_TEMP/hosted-inputs.json")"
+          test "$(git rev-parse refs/remotes/origin/develop)" = "$(jq -r .base_sha "$RUNNER_TEMP/hosted-inputs.json")"
+
+      - name: Retain hosted qualification inputs
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: develop-integration-hosted-inputs
+          path: ${{ runner.temp }}/hosted-inputs.json
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Retain hosted authoring and integration reports
         if: ${{ always() && needs.select.outputs.reuse_hosted != 'true' }}

@@ -326,12 +326,25 @@ export function requireMatchingQualificationAuthority(record,authority,call) {
  * @param {Record<string,unknown>} record Authenticated prior execution seal.
  * @param {string} authority Current selected workflow SHA.
  * @param {GithubApi} call Independent provider reader.
+ * @param {string} [branch=record.source_branch] Current source branch, also used by hosted authoring.
  * @returns {boolean} Whether the exact original workflow and protected execution inputs allow hosted reuse.
  */
-export function canReuseHostedQualification(record,authority,call) {
-    if (!record.feature_qualification?.hosted || record.feature_qualification.execution.workflow_sha!==authority
-        || authority!==record.candidate_sha) return false;
+export function canReuseHostedQualification(record,authority,call,branch=record.source_branch) {
+    const hosted=record.feature_qualification?.hosted;
+    if (!hosted || record.feature_qualification.execution.workflow_sha!==authority
+        || authority!==record.candidate_sha || branch!==record.source_branch) return false;
     const repository=record.repository;
+    if (hosted.inputs) {
+        const inputs=hosted.inputs;
+        if (inputs.schema_version!==1 || inputs.candidate_sha!==record.candidate_sha
+            || inputs.base_sha!==record.expected_develop_sha || inputs.tree_sha!==record.candidate_tree
+            || hosted.workflow_sha!==authority) return false;
+        // Exact W and A freeze runner, runtime, fixture, audit and checkout contracts.
+        // The independently resolved main ref is the remaining authoring input.
+        const main=call(`repos/${repository}/git/ref/heads/main`)?.object?.sha;
+        return main===inputs.main_sha;
+    }
+    // Historical receipts have no captured comparison scope. Keep their narrower rule.
     const base=call(`repos/${repository}/commits/${record.expected_develop_sha}`);
     if (base?.sha!==record.expected_develop_sha) throw new Error('BLOCKED hosted qualification base is unavailable.');
     return sameQualificationAuthority(call,repository,base.commit.tree.sha,record.candidate_tree);
@@ -1038,7 +1051,7 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
     const prior=context.qualifiedRun ? loadFeatureExecution(repository,String(context.qualifiedRun),
         {candidate:sourceSha,tree:source.commit.tree.sha,base:expectedDevelopSha},{api:path=>call(path)}) : null;
     if (prior) requireMatchingQualificationAuthority(prior.record,context.headSha,call);
-    const reuseHosted=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call);
+    const reuseHosted=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,branch);
     const runs=completeRows(call,'repos/'+repository+'/actions/workflows/candidate-preparation.yml/runs?branch='
         +encodeURIComponent(branch)+'&head_sha='+sourceSha,'workflow_runs');
     const exact=runs.filter(run=>run.head_branch===branch && run.head_sha===sourceSha
@@ -1220,7 +1233,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     verifyFeatureJobInventory(jobs,allowed,Number(runId),Number(attempt));
     let hosted=null;
     if (context.hostedEvidence) {
-        const reuse=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call);
+        const reuse=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,request.branch);
         if (reuse) {
             if (basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
                 throw new Error('BLOCKED resumed BASIC report differs from the original authenticated bytes.');
@@ -1229,6 +1242,8 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
             const hostedJob=jobs.find(row=>row.name===HOSTED_QUALIFICATION_JOB);
             const expectedSteps=[
                 ...HOSTED_QUALIFICATION_STEPS.map(name=>[hostedJob,name,'skipped']),
+                ...(prior.record.feature_qualification.hosted.inputs
+                    ? [[hostedJob,'Retain hosted qualification inputs','skipped']] : []),
                 [hostedJob,'Reuse authenticated hosted qualification','success'],
                 [basicJob,'Verify candidate and shared qualification contracts','skipped'],
                 [basicJob,'Evaluate source against trusted BASIC authority','skipped'],
@@ -1244,6 +1259,10 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
         } else {
             const receipt=hostedQualificationReceipt(repository,{run_id:runId,run_attempt:attempt,
                 workflow_sha:context.headSha},jobs,call);
+            if (receipt.inputs && (receipt.inputs.candidate_sha!==request.candidateSha
+                || receipt.inputs.base_sha!==request.expectedDevelopSha || receipt.inputs.tree_sha!==tree)) {
+                throw new Error('BLOCKED fresh hosted qualification scope differs from candidate inputs.');
+            }
             // Retain a reusable receipt only alongside the original FULL.
             if (!prior) hosted=receipt;
         }

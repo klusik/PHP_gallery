@@ -305,12 +305,17 @@ evidence and cannot grant authority by declaring its own PASS.
 When resuming sealed FULL, compare the immutable original and current workflow
 and audit inputs under `.github/` and `scripts/`. Changed or unverifiable
 authority requires fresh qualification. Historical seals remain readable under
-their originating owner contract. Reusing the hosted receipt also requires the
-exact prepared SHA as the selected workflow revision in both runs, the same A/P/tree and identical protected `.github/` and `scripts/`
-entries against P. This conservative boundary preserves installed workflow and
-audit authority. A historical seal without a hosted receipt, or a valid seal
-outside that boundary, runs the existing hosted gate. A malformed, missing
-or expired claimed receipt blocks. A failed original run can supply hosted
+their originating owner contract. Scoped hosted receipts require the same
+source branch, exact prepared A as W in both runs, and the same A/P/tree.
+Immutable W and A bind the runner, runtime, fixture and audit contracts.
+The producer records its fetched main SHA and unique authoring merge base
+before running the suites and rechecks main and develop in the immutable
+checkout afterward. Verify the scope artifact and the complete hosted
+report archive against their provider digests. Require live main to match
+the captured main SHA for reuse. The historical P-to-A protected-path
+comparison still applies to older receipts without a scope. Absent receipts
+or incompatible inputs run the hosted gate. A malformed, missing or expired
+claimed receipt blocks. A failed original run can supply hosted
 evidence only if the protected publisher alone failed after successful
 qualification and sealing.
 

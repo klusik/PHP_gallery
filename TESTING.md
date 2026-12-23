@@ -663,6 +663,17 @@ artifact identity. Reports distinguish unchanged, reduction, governed review and
 hard failure. Required owners/direct-load rules, absolute ceilings and real
 route probes cannot be approved away. [Runtime-plan architecture](ARCHITECTURE.md).
 
+Before dispatching or retrying integration, confirm that the selected SHA is the
+final prepared A above the observed P. Check the retained
+`develop-integration-inherited-basic` artifact for a verified comparator report
+for that exact pair. When it requires explicit review, supply the authorized
+`runtime_plan_review` JSON at dispatch with `candidate_sha`, `report_sha256`,
+`decision: approve` and the review reason. For a new pair, derive the report
+with P's `.github/scripts/runtime-plan-admission.mjs`, comparator and baseline.
+If preparation changes A, get fresh BASIC and recompute the review on that SHA.
+The active dispatch input is immutable. Use `qualified_run` with the review
+when complete execution is already sealed.
+
 ### Route lifecycle performance probes
 
 The `runtime-performance` owner uses real loopback `public/index.php` and one
