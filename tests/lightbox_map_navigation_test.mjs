@@ -153,7 +153,7 @@ function fixture() {
         displayedLightboxPhoto: {index: 0, card: visible},
         lightboxNavigation: createLightboxNavigationLifecycle(),
         lightboxEndpoint: '/index.php?page=gallery_lightbox_data&id=7', lightboxTotal: 200, lightboxWindowSize: 60,
-        lightboxOrderRefreshGeneration: 0, lightboxMapSplitGeneration: 0,
+        lightboxOrderRefreshGeneration: 0, lightboxMapSplitGeneration: 0, lightboxMapSplitOpening: false,
         overlay, lightboxMapSplit: split, lightboxMapSplitCanvas: null, fullscreen: false,
         // Modal focus has real-browser coverage; this adapter owns navigation only.
         closePublicModal: () => {},
@@ -219,6 +219,7 @@ function fixture() {
     vm.runInContext(mapPopupDelay + '\n' + productionFunction('lightboxPreviewSource', process.argv.includes('--baseline'))
         + '\n' + productionFunction('lightboxCardPageUrl', process.argv.includes('--baseline'))
         + '\n' + names.map(name => productionFunction(name)).join('\n') + '\n'
+        + productionFunction('disposeLightboxMapSplit', true) + '\n'
         + productionFunction('cancelMapPhotoNavigation', true) + '\n'
         + productionFunction('mapPhotoNavigationIsCurrent', true), context);
     return {

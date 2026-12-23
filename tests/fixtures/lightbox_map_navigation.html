@@ -55,9 +55,15 @@ License: MIT License (see LICENSE file in repository)
     const requests = [];
     let galleryMapPayload = null;
     let galleryMapRequests = 0;
+    /** @type {Map<string, function(Response):void>} Pending map responses keyed by endpoint path. */
+    const heldMapResponses = new Map();
     const originalFetch = window.fetch;
     window.fetch = async (url, options = {}) => {
         const parsed = new URL(url, location.href);
+        if (parsed.pathname.startsWith('/held-map/')) {
+            check(!heldMapResponses.has(parsed.pathname), 'one request per shared map endpoint');
+            return new Promise(resolve => heldMapResponses.set(parsed.pathname, resolve));
+        }
         if (parsed.pathname === '/route-map') {
             galleryMapRequests += 1;
             return new Response(JSON.stringify(galleryMapPayload), {headers: {'Content-Type': 'application/json'}});
@@ -184,8 +190,8 @@ License: MIT License (see LICENSE file in repository)
             map: (canvas) => {
                 const map = {
                     _container: canvas, _mapPane: {}, lines: [], markers: [], tileLayers: 0,
-                    bounds: null, center: null, zoom: 5,
-                    on: () => {}, invalidateSize: () => {},
+                    bounds: null, center: null, zoom: 5, removals: 0, invalidations: 0,
+                    on: () => {}, invalidateSize: () => { map.invalidations += 1; },
                     fitBounds: (bounds) => {
                         map.bounds = bounds;
                         map.center = {lat: bounds[0][0], lng: bounds[0][1]};
@@ -194,7 +200,7 @@ License: MIT License (see LICENSE file in repository)
                     getCenter: () => map.center, getZoom: () => map.zoom,
                     zoomIn: () => { map.zoom += 1; }, zoomOut: () => { map.zoom -= 1; },
                     addControl: (control) => canvas.append(control.onAdd()),
-                    remove: () => { map._mapPane = null; },
+                    remove: () => { map.removals += 1; map._mapPane = null; },
                 };
                 maps.push(map);
                 return map;
@@ -294,6 +300,157 @@ License: MIT License (see LICENSE file in repository)
         delete window.galleryLeafletLoading;
         document.querySelector('[data-lightbox-action="fullscreen"]').click();
 
+        const viewerMapButton = document.querySelector('[data-lightbox-map]');
+        const closeSplitButton = document.querySelector('[data-lightbox-map-split-close]');
+        const splitCanvas = split.querySelector('[data-lightbox-map-split-canvas]');
+        /**
+         * Release one held map request with a distinct marker.
+         * @param {string} endpoint Path of the captured map request.
+         * @param {number} latitude Latitude distinguishing this map from another presentation.
+         * @returns {void} Delivers the response through production fetch processing.
+         */
+        function releaseMap(endpoint, latitude) {
+            check(heldMapResponses.has(endpoint), 'expected a held map response');
+            heldMapResponses.get(endpoint)(new Response(JSON.stringify({
+                title: endpoint, points: [{...photoPoint, lat: latitude}],
+            }), {headers: {'Content-Type': 'application/json'}}));
+        }
+
+        // Exercise both response orders with different endpoints and explicit close/re-entry.
+        delete card.dataset.mapPoint;
+        overlay.classList.add('is-fullscreen');
+        for (const newerFirst of [false, true]) {
+            const olderEndpoint = `/held-map/older-${newerFirst}`;
+            const newerEndpoint = `/held-map/newer-${newerFirst}`;
+            overlay.dataset.lightboxGalleryMapUrl = olderEndpoint;
+            viewerMapButton.click();
+            check(heldMapResponses.has(olderEndpoint) && split.hidden, 'first presentation must be pending');
+            viewerMapButton.click();
+            overlay.dataset.lightboxGalleryMapUrl = newerEndpoint;
+            if (newerFirst) card.dataset.mapPoint = JSON.stringify({...photoPoint, lat: 51});
+            viewerMapButton.click();
+            delete card.dataset.mapPoint;
+            check(heldMapResponses.has(newerEndpoint), 'toggle must close pending work and admit the next open');
+            const before = maps.length;
+            if (newerFirst) {
+                releaseMap(newerEndpoint, 51);
+                await tick(); await tick();
+                releaseMap(olderEndpoint, 48);
+            } else {
+                releaseMap(olderEndpoint, 48);
+                await tick();
+                check(split.hidden && maps.length === before, 'stale response cannot render while newer work is pending');
+                releaseMap(newerEndpoint, 51);
+            }
+            await tick(); await tick();
+            const currentMap = overlay.galleryLeafletSplitMap;
+            check(maps.length === before + 1 && currentMap?.markers[0]?.position[0] === 51,
+                'only the newest presentation may mount a map');
+            closeSplitButton.click(); closeSplitButton.click();
+            check(split.hidden && currentMap.removals === 1 && !overlay.galleryLeafletSplitResizeObserver,
+                'repeated close must dispose each map and disconnect its observer once');
+        }
+
+        // Record the observer boundary so a queued delivery can be replayed after replacement.
+        const NativeResizeObserver = window.ResizeObserver;
+        const splitObservers = [];
+        window.ResizeObserver = function (callback) {
+            const observer = new NativeResizeObserver(callback);
+            const observe = observer.observe.bind(observer);
+            const disconnect = observer.disconnect.bind(observer);
+            const record = {deliver: () => callback([], observer), disconnections: 0};
+            observer.observe = (target, options) => {
+                if (target === splitCanvas) splitObservers.push(record);
+                observe(target, options);
+            };
+            observer.disconnect = () => {
+                record.disconnections += 1;
+                disconnect();
+            };
+            return observer;
+        };
+
+        // Force one layout to stay pending while a new open reuses the same payload.
+        const sharedEndpoint = '/held-map/shared';
+        overlay.dataset.lightboxGalleryMapUrl = sharedEndpoint;
+        splitCanvas.style.display = 'none';
+        viewerMapButton.click(); viewerMapButton.click(); viewerMapButton.click();
+        const beforeLayout = maps.length;
+        releaseMap(sharedEndpoint, 52);
+        await tick();
+        check(!split.hidden && maps.length === beforeLayout, 'hidden canvas must hold layout work');
+        closeSplitButton.click();
+        splitCanvas.style.removeProperty('display');
+        viewerMapButton.click();
+        await tick(); await tick();
+        check(maps.length === beforeLayout + 1 && overlay.galleryLeafletSplitMap?.markers[0]?.position[0] === 52,
+            'reopening must reuse the response and discard the old layout continuation');
+        const retiredObserver = splitObservers.at(-1);
+        const retiredMap = overlay.galleryLeafletSplitMap;
+        closeSplitButton.click();
+        viewerMapButton.click(); await tick(); await tick();
+        const replacementMap = overlay.galleryLeafletSplitMap;
+        const retiredInvalidations = retiredMap.invalidations;
+        const replacementInvalidations = replacementMap.invalidations;
+        retiredObserver.deliver();
+        check(retiredObserver.disconnections === 1 && retiredMap.invalidations === retiredInvalidations
+            && replacementMap.invalidations === replacementInvalidations,
+            'queued observer delivery cannot mutate either a retired map or its replacement');
+        window.ResizeObserver = NativeResizeObserver;
+        closeSplitButton.click();
+
+        // Leaflet rejection for the current generation must leave its toggle usable.
+        window.L = null;
+        const failedScript = document.createElement('script');
+        failedScript.dataset.galleryLeafletJs = 'true';
+        document.head.append(failedScript);
+        viewerMapButton.click(); await tick();
+        check(window.galleryLeafletLoading, 'Leaflet must be waiting for the script');
+        failedScript.dispatchEvent(new Event('error')); await tick();
+        check(!failedScript.isConnected && !window.galleryLeafletLoading && split.hidden,
+            'failed runtime must release its script, shared loader and split state');
+        window.L = leaflet;
+        viewerMapButton.click(); await tick(); await tick();
+        check(!split.hidden && overlay.galleryLeafletSplitMap, 'failed runtime must release pending open');
+        closeSplitButton.click();
+
+        // An ordinary photo commit invalidates a held gallery response and shows unavailable.
+        const nextCard = card.cloneNode();
+        nextCard.id = 'next-map-fixture-photo';
+        nextCard.dataset.imageId = '2';
+        nextCard.dataset.lightboxIndex = '1';
+        nextCard.dataset.pageUrl = '/photo/2';
+        nextCard.href = '/photo/2';
+        nextCard.dataset.title = 'Photo 2';
+        document.body.append(nextCard);
+        document.querySelector('[data-lightbox-action="close"]').click();
+        await tick();
+        teardownGalleryLightbox();
+        setupGalleryLightbox(); card.click(); await tick();
+        overlay.classList.add('is-fullscreen', 'is-css-fullscreen');
+        overlay.dataset.lightboxGalleryMapUrl = '/held-map/before-photo-change';
+        viewerMapButton.click();
+        delete overlay.dataset.lightboxGalleryMapUrl;
+        mapButton.remove();
+        document.querySelector('[data-lightbox-action="next"]').click();
+        await tick(); await tick();
+        check(overlay.dataset.currentImageId === '2' && !split.hidden && split.classList.contains('is-map-unavailable'),
+            'photo commit must replace a pending map with the unavailable state');
+        const beforeUnavailable = maps.length;
+        releaseMap('/held-map/before-photo-change', 53);
+        await tick();
+        check(maps.length === beforeUnavailable && split.hasAttribute('aria-disabled'),
+            'late response must keep the unavailable presentation');
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+        check(split.hidden && !overlay.classList.contains('is-css-fullscreen'), 'Escape must close the CSS fullscreen split');
+        document.querySelector('[data-lightbox-action="close"]').click();
+        await tick();
+        nextCard.remove();
+        document.body.append(mapButton);
+        teardownGalleryLightbox();
+        card.dataset.mapPoint = JSON.stringify(photoPoint);
+        setupGalleryLightbox(); card.click(); await tick();
+
         // A completed map must release its runtime, geometry and unavailable state
         // through browser-owned exit as well as the explicit fullscreen control.
         overlay.classList.add('is-fullscreen');
@@ -313,7 +470,7 @@ License: MIT License (see LICENSE file in repository)
         document.querySelector('[data-lightbox-action="close"]').click();
         await tick();
         check(overlay.hidden && location.href === galleryUrl,
-            'closing the fullscreen-exit scenario must restore its gallery URL');
+            `closing the fullscreen-exit scenario must restore its gallery URL (hidden=${overlay.hidden}, actual=${location.href}, expected=${galleryUrl})`);
         teardownGalleryLightbox();
         delete card.dataset.mapPoint;
         for (const withRoute of [true, false]) {
@@ -388,8 +545,19 @@ License: MIT License (see LICENSE file in repository)
         check(galleryMapRequests === requestsBeforeEmpty + 1 && maps.length === countBeforeEmpty, 'no route and no usable GPS must retain the empty state');
         check(document.querySelector('[data-map-overlay]').hidden, 'empty data must not open a misleading map');
         check(location.href === galleryUrl, 'gallery map actions must preserve the URL');
+        teardownGalleryLightbox();
+        document.body.append(compactCard); config.dataset.lightboxTotal = '1';
+        setupGalleryLightbox(); nativePhoto.click(); await tick();
+        overlay.classList.add('is-fullscreen');
+        viewerMapButton.click(); await tick(); await tick();
+        const teardownMap = overlay.galleryLeafletSplitMap;
+        check(teardownMap && !split.hidden, 'full viewer teardown must start with a mounted split');
+        teardownGalleryLightbox(); teardownGalleryLightbox();
+        check(overlay.hidden && split.hidden && splitCanvas.innerHTML === '' && teardownMap.removals === 1
+            && !overlay.galleryLeafletSplitResizeObserver,
+            'full viewer teardown must reset the retained split DOM and release its runtime once');
         check(errors.length === 0, `browser errors: ${errors.join('; ')}`);
-        result.textContent = 'BROWSER PASS: real module setup, card open, cross-page fetch, detached cache reuse, superseding clicks, CSS split persistence, split close, fullscreen-exit handler, ordinary next navigation, viewer close/reopen, close before dispatch, teardown, URL preservation, zero-photo route with/without viewer markup, route bounds, no synthetic photos, map controls/close/reopen/teardown, photo and route layers, photo-only map, empty map data.';
+        result.textContent = 'BROWSER PASS: real module setup, card open, cross-page fetch, detached cache reuse, superseding clicks, CSS split persistence, split close, fullscreen-exit handler, both delayed payload orders, pending toggle, shared payload reuse, stale layout, Leaflet rejection, unavailable after photo commit, ordinary next navigation, viewer close/reopen, close before dispatch, teardown, URL preservation, zero-photo route with/without viewer markup, route bounds, no synthetic photos, map controls/close/reopen/teardown, photo and route layers, photo-only map, empty map data.';
     } catch (error) {
         result.textContent = `BROWSER FAIL: ${error.stack}\n${errors.join('\n')}`;
     } finally { teardownGalleryLightbox(); window.fetch = originalFetch; }
