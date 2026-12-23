@@ -83,3 +83,35 @@ SHA. [Issue #567](https://github.com/klusik/PHP_gallery/issues/567) tracks its
 acceptance. [CI policy](CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map)
 owns authenticated recovery, shared DB fixtures, bounded checkout and native
 versus advisory results.
+
+
+### Hosted failure diagnostics
+
+The central audit uses the versioned failure inventory diagnostic contract for
+both retained owner reports and Actions failure messages. Occurrences retain
+the original result, normalized status, owner, source/run identity, phase,
+duration, coverage and available assertion/process fields. Actions shows a
+bounded redacted projection in the console and job summary. Structured
+expected/actual fields are shown when supplied by the owner. Original reports
+and private child output remain the complete evidence.
+
+Timeout, cancellation, native abort/segmentation and missing evidence describe
+observed outcomes. Startup and infrastructure clues require explicit producer
+context. A matched baseline or confirmed application regression requires
+separate evidence. An unclassified failure still fails qualification. The
+diagnostic projection grants no publication authority.
+
+Hosted disposable integration probes the canonical PHP/Node/media and
+temporary filesystem prerequisites before provisioning the DB. The complete
+local audit still checks the effective runtime, isolated database, Apache,
+Chromium and native Qt before functional execution.
+
+Chromium fixtures use a private profile and Linux XDG config/cache directories.
+A fixture publishes its exact terminal `BROWSER PASS` or `BROWSER FAIL` marker
+after the last assertion. Other page text leaves the completion wait active.
+The harness keeps atomic, per-profile checkpoints and emits structured failure
+evidence for the audit. The Actions projection includes observed endpoint-file
+state, CDP method/deadline state, and browser exit/signal where available.
+A missing endpoint, an unverified endpoint and a post-connect command timeout
+represent different observations. Compare those with the retained stage timings
+and sanitized stderr before attributing failures or changing deadlines.

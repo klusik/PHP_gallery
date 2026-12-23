@@ -13,7 +13,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -277,6 +277,9 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
     let errors = '';
     let phase = 'startup';
     let startupFailure = null;
+    let endpointState = 'not-checked';
+    let protocolFailure = null;
+    let failureEvidence = null;
     let fixtureResult = '';
     let timeoutDetail = '';
     let cleanupFailure = null;
@@ -295,9 +298,13 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         const record = JSON.stringify({schema_version: 1, identity, stage, outcome,
             elapsed_ms: Math.round(performance.now() - phaseStartedAt), result: String(fixtureResult).slice(0, 500),
             cleanup: cleanupFailure ? sanitizeBrowserEvidence(cleanupFailure.message || String(cleanupFailure), resolvedProfile) : null,
-            state: readDiagnosticState(options.diagnosticState),
+            failure: failureEvidence, state: readDiagnosticState(options.diagnosticState),
             stderr_tail: sanitizeBrowserEvidence(errors, resolvedProfile).slice(-1200), stages: stageEvidence}) + '\n';
-        checkpointChain = checkpointChain.then(() => writeFile(checkpointPath, record));
+        checkpointChain = checkpointChain.catch(() => {}).then(async () => {
+            const temporaryCheckpoint = checkpointPath + '.tmp';
+            await writeFile(temporaryCheckpoint, record);
+            await rename(temporaryCheckpoint, checkpointPath);
+        });
         return checkpointChain;
     };
     const recordStage = async (stage, outcome = 'observed') => {
@@ -319,14 +326,14 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             producer: 'php_gallery_browser_fixture', directory: path.basename(profile), created_at: Math.floor(Date.now() / 1000)}));
         const diagnosticsRoot = path.join(root, 'cache', 'test-audit');
         await mkdir(diagnosticsRoot, {recursive: true});
-        checkpointPath = path.join(diagnosticsRoot, 'browser-fixture-' + process.pid + '-' + Math.floor(Date.now()) + '.json');
+        checkpointPath = path.join(diagnosticsRoot, 'browser-fixture-' + path.basename(profile) + '.json');
         await recordStage('profile-created');
         checkpointTimer = setInterval(() => writeCheckpoint(phase).catch(() => {}), fixtureResultPollMs * 10);
         browser = spawn(executable, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
             '--disable-background-networking', '--disable-extensions', '--disable-component-update',
             '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0',
             '--user-data-dir=' + profile, 'about:blank'], {windowsHide: true,
-            env: {...process.env, ...(process.platform === 'linux' ? {XDG_CACHE_HOME: profile} : {})}});
+            env: {...process.env, ...(process.platform === 'linux' ? {XDG_CACHE_HOME: profile, XDG_CONFIG_HOME: profile} : {})}});
         // Preserve only bounded diagnostic tails; fixture results come from the owned DevTools page.
         browser.stdout.on('data', data => { output = (output + data).slice(-2000); });
         browser.stderr.on('data', data => { errors = (errors + data).slice(-2000); });
@@ -342,7 +349,7 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
 
         const startupBudget = Math.max(1000, Math.min(120000, options.startupTimeoutMs ?? startupTimeoutMs));
         activeDeadline = performance.now() + startupBudget;
-        const endpoint = await waitForOwnedEndpoint(profile, () => startupFailure, browser, activeDeadline);
+        const endpoint = await waitForOwnedEndpoint(profile, () => startupFailure, browser, activeDeadline, state => { endpointState = state; });
         await recordStage('endpoint-discovered');
         debuggingSocket = new WebSocket(endpoint);
         await waitForSocketOpen(debuggingSocket, Math.min(debuggingConnectTimeoutMs, remaining(activeDeadline)));
@@ -393,10 +400,15 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
          * @return {Promise<Record<string, unknown>>} DevTools response payload.
          */
         function command(method, params = {}, sessionId = undefined) {
+            if (debuggingSocket.readyState !== WebSocket.OPEN) {
+                protocolFailure = {method, state: 'socket-not-open'};
+                return Promise.reject(new Error('Owned Chromium debugging socket is not open for ' + method));
+            }
             const id = ++sequence;
             return new Promise((resolve, reject) => {
                 const timer = setTimeout(() => {
                     pendingRequests.delete(id);
+                    protocolFailure = {method, state: 'deadline'};
                     const expression = typeof params.expression === 'string'
                         ? params.expression.replace(/\s+/g, ' ').slice(0, protocolFailureContextLength)
                         : '';
@@ -728,7 +740,13 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             error = new Error('Owned fixture application assertion failed: ' + fixtureResult.slice(0, 500));
             error.browserFailureCategory = 'application';
         }
-        if (error instanceof Error) error.message = '[' + browserFailureCategory(error, phase) + '] ' + error.message;
+        const category = browserFailureCategory(error, phase);
+        failureEvidence = {
+            category, phase, endpoint_state: endpointState, cdp: protocolFailure,
+            process_exit: browser?.exitCode ?? null, process_signal: browser?.signalCode ?? null,
+        };
+        console.log('BROWSER FAILURE ' + JSON.stringify(failureEvidence));
+        if (error instanceof Error) error.message = '[' + category + '] ' + error.message;
         const primaryError = error;
         primaryFailure = primaryError;
         try {
@@ -739,7 +757,7 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             cleanupFailure = failure;
         }
         const diagnostic = sanitizeBrowserEvidence(errors.slice(-1500) || output.slice(-1500), resolvedProfile);
-        if (primaryError instanceof Error) primaryError.message += '\nBrowser fixture evidence: ' + JSON.stringify({identity, phase, elapsed_ms: Math.round(performance.now() - phaseStartedAt), result: String(fixtureResult).slice(0, 500), timeout_detail: String(timeoutDetail).slice(0, 500), state: readDiagnosticState(options.diagnosticState), stages: stageEvidence, cleanup: cleanupFailure?.message || 'settled', stderr: diagnostic, checkpoint: checkpointPath});
+        if (primaryError instanceof Error) primaryError.message += '\nBrowser fixture evidence: ' + JSON.stringify({identity, phase, elapsed_ms: Math.round(performance.now() - phaseStartedAt), failure: failureEvidence, result: String(fixtureResult).slice(0, 500), timeout_detail: String(timeoutDetail).slice(0, 500), state: readDiagnosticState(options.diagnosticState), stages: stageEvidence, cleanup: cleanupFailure?.message || 'settled', stderr: diagnostic, checkpoint: checkpointPath});
         throw error;
     } finally {
         clearInterval(checkpointTimer);
@@ -768,7 +786,9 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         if (cleanupFailure && primaryFailure instanceof Error && !primaryFailure.message.includes('Cleanup failure:')) {
             primaryFailure.message += '\nCleanup failure: ' + cleanupFailure.message;
         }
-        if (cleanupFailure) await writeCheckpoint('cleanup-failed', 'failed').catch(() => {});
+        if (cleanupFailure || primaryFailure) {
+            await writeCheckpoint(cleanupFailure ? 'cleanup-failed' : phase, 'failed').catch(() => {});
+        }
         if (cleanupFailure && !primaryFailure) {
             const error = cleanupFailure instanceof Error ? cleanupFailure : new Error(String(cleanupFailure));
             error.message = '[teardown] ' + error.message + '\nBrowser fixture evidence: ' + JSON.stringify({identity, phase, elapsed_ms: Math.round(performance.now() - phaseStartedAt), stages: stageEvidence, cleanup: cleanupFailure.message || String(cleanupFailure), checkpoint: checkpointPath});
@@ -783,10 +803,12 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
  * @param {function():Error|null} startupError Original spawn failure, if one occurred while endpoint discovery was pending.
  * @param {import('node:child_process').ChildProcess} browser Exact owned Chromium process.
  * @param {number} deadline Monotonic performance.now() deadline for owned endpoint discovery.
+ * @param {function(string):void} observeState Receiver for the most recent endpoint observation.
  * @return {Promise<string>} WebSocket endpoint for its owned browser process.
  */
-async function waitForOwnedEndpoint(profile, startupError, browser, deadline) {
+async function waitForOwnedEndpoint(profile, startupError, browser, deadline, observeState) {
     let lastFileState = 'missing';
+    observeState(lastFileState);
     while (performance.now() < deadline) {
         const failure = startupError();
         if (failure) throw failure;
@@ -799,12 +821,16 @@ async function waitForOwnedEndpoint(profile, startupError, browser, deadline) {
             if (/^[1-9][0-9]{0,4}$/.test(port) && Number(port) <= 65535 && /^\/devtools\/browser\/[A-Za-z0-9_-]+$/.test(socketPath || '')) {
                 lastFileState = 'valid';
                 const endpoint = `ws://127.0.0.1:${port}${socketPath}`;
-                if (await verifyOwnedEndpoint(Number(port), endpoint, Math.min(debuggingEndpointVerificationTimeoutMs, remaining(deadline)))) return endpoint;
+                if (await verifyOwnedEndpoint(Number(port), endpoint, Math.min(debuggingEndpointVerificationTimeoutMs, remaining(deadline)))) {
+                    observeState('verified');
+                    return endpoint;
+                }
                 lastFileState = 'valid-but-unreachable';
             } else lastFileState = 'malformed';
         } catch (error) {
             lastFileState = error?.code === 'ENOENT' ? 'missing' : 'unreadable';
         }
+        observeState(lastFileState);
         await new Promise(resolve => setTimeout(resolve, navigationPollIntervalMs));
     }
     throw new Error('Owned Chromium debugging endpoint unavailable after its startup deadline (endpoint_file=' + lastFileState + ')');

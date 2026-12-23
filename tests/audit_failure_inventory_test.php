@@ -58,6 +58,46 @@ try {
         'Assertion evidence retains available expected and actual values.');
     inventory_check(str_contains(failure_inventory_summary($rows), 'FAIL ×2'),
         'Equivalent failures share a compact signature.');
+    $browser = \PhpGallery\Audit\failure_inventory_browser(
+        'BROWSER FAILURE {"category":"protocol-timeout","phase":"result","endpoint_state":"verified",'
+        . '"cdp":{"method":"Runtime.evaluate","state":"deadline"},"process_exit":null,"process_signal":null}',
+    );
+    inventory_check($browser['cdp_method'] === 'Runtime.evaluate'
+        && $browser['endpoint_state'] === 'verified'
+        && \PhpGallery\Audit\failure_inventory_browser('BROWSER FAILURE {"category":"invented"}') === [],
+        'Keep typed browser evidence and refuse an unknown category.');
+    $summaryPath = tempnam(sys_get_temp_dir(), 'gallery-actions-summary-');
+    inventory_check(is_string($summaryPath), 'Create a private job summary file.');
+    $oldSummary = getenv('GITHUB_STEP_SUMMARY');
+    putenv('GITHUB_STEP_SUMMARY=' . $summaryPath);
+    try {
+        $report = [
+            'profile' => 'hosted-full-db',
+            'source' => $source,
+            'tasks' => [['id' => 'php-regression', 'status' => 'FAIL', 'details' => ['tests' => [
+                ['name' => 'fixture_test.php', 'status' => 'FAIL', 'exit_code' => -11,
+                    'phase' => 'teardown', 'expected' => true, 'actual' => false,
+                    'reason' => "token=synthetic-secret\n::warning::unsafe"],
+                ['name' => 'startup_test.php', 'status' => 'BLOCKED', 'phase' => 'startup',
+                    'environment_problem' => true],
+                ['name' => 'protocol_test.php', 'status' => 'FAIL', 'browser' => $browser],
+            ]]]],
+        ];
+        \PhpGallery\Audit\failure_inventory_publish($report, $path);
+        $summary = file_get_contents($summaryPath);
+        inventory_check(str_contains($summary, '"cause":"native_crash"')
+            && str_contains($summary, '"cause":"startup_failure"')
+            && str_contains($summary, '"cause":"protocol_timeout"')
+            && str_contains($summary, '"browser_cdp_method":"Runtime.evaluate"')
+            && str_contains($summary, '"expected":true') && str_contains($summary, '"actual":false')
+            && str_contains($summary, '"status":"FAIL"') && str_contains($summary, '"exit":-11')
+            && str_contains($summary, '"phase":"teardown"') && str_contains($summary, $source['head_sha'])
+            && !str_contains($summary, 'synthetic-secret') && !str_contains($summary, "\n::warning"),
+            'Actions summary preserves the observed failure and bounds/redacts fixture text.');
+    } finally {
+        putenv($oldSummary === false ? 'GITHUB_STEP_SUMMARY' : 'GITHUB_STEP_SUMMARY=' . $oldSummary);
+        unlink($summaryPath);
+    }
     $selection = failure_inventory_select(['schema_version' => 1, 'occurrences' => $rows],
         ['browser-map', 'winapp-partitioned'], ['winapp-partitioned'], $source);
     inventory_check($selection === ['browser-map' => array_column($children, 'name'), 'winapp-partitioned' => null],

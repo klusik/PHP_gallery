@@ -506,13 +506,19 @@ jobs:
           PHP_GALLERY_PYTHON: ${{ steps.qualification-python.outputs.python-path }}
         run: |
           set -euo pipefail
-          test "$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')" = '8.5'
           browser="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           php_module="$(find /usr/lib/apache2/modules -name 'libphp*.so' | sort -V | tail -1)"
           test -x "$browser"
           test -f "$php_module"
           audit_tmp="$(mktemp -d "$RUNNER_TEMP/gallery-hosted-audit.XXXXXX")"
           export TMPDIR="$audit_tmp"
+          php -r '
+              require "scripts/audit_lib.php";
+              require "scripts/audit_local_integration.php";
+              foreach (PhpGallery\Audit\audit_local_runtime(getcwd(), $argv[1]) as $observation) {
+                  echo $observation, PHP_EOL;
+              }
+          ' "$(command -v node)"
           python_bin="$(php scripts/gallery_workflow_run.php --prepare-local-python)"
           test -x "$python_bin"
           {

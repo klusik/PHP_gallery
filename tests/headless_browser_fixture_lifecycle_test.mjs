@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {spawn} from 'node:child_process';
-import {chmod, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {chmod, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
@@ -177,6 +177,44 @@ try {
             assert.match(error.message, /endpoint_file=malformed/);
             return true;
         });
+
+        const stalledChromium = path.join(temporaryRoot, 'stalled-chromium.mjs');
+        const profileLedger = path.join(temporaryRoot, 'profiles.jsonl');
+        // Real loopback HTTP and WebSocket handshake. Deliberately leave CDP requests unanswered.
+        await writeFile(stalledChromium, [
+            '#!/usr/bin/env node',
+            "import {appendFileSync, writeFileSync} from 'node:fs';",
+            "import {createServer} from 'node:http';",
+            "import {createHash} from 'node:crypto';",
+            "import path from 'node:path';",
+            "const profile=process.argv.find(value=>value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);",
+            "const endpoint='/devtools/browser/stalled';",
+            "const server=createServer((_request,response)=>response.end(JSON.stringify({webSocketDebuggerUrl:'ws://127.0.0.1:'+server.address().port+endpoint})));",
+            "server.on('upgrade',(request,socket)=>{",
+            "    const key=createHash('sha1').update(request.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');",
+            "    socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: '+key+'\\r\\n\\r\\n');",
+            "    socket.resume();",
+            "});",
+            "server.listen(0,'127.0.0.1',()=>{",
+            `    appendFileSync(${JSON.stringify(profileLedger)}, JSON.stringify({profile, config:process.env.XDG_CONFIG_HOME, cache:process.env.XDG_CACHE_HOME, port:server.address().port})+'\\n');`,
+            "    writeFileSync(path.join(profile,'DevToolsActivePort'), server.address().port+'\\n'+endpoint);",
+            "});",
+        ].join('\n') + '\n', {mode: 0o700});
+        const assertions = ['parallel-a', 'parallel-b'].map(identity => assert.rejects(
+            runHeadlessBrowserFixture(stalledChromium, 'http://127.0.0.1:1/', 'fixture-fault-', {identity}),
+            /\[protocol-timeout\].*Target.getTargets/,
+        ));
+        await Promise.all(assertions);
+        const instances = (await readFile(profileLedger, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+        assert.equal(new Set(instances.map(instance => instance.port)).size, assertions.length);
+        assert.equal(new Set(instances.map(instance => instance.profile)).size, assertions.length);
+        for (const instance of instances) {
+            if (process.platform === 'linux') {
+                assert.equal(instance.config, instance.profile);
+                assert.equal(instance.cache, instance.profile);
+            }
+            await assert.rejects(stat(instance.profile), {code: 'ENOENT'});
+        }
     }
     if (process.platform === 'linux') {
         const draining = await startDrainingProcessTree();

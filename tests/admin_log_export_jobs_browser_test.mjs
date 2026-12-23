@@ -155,10 +155,10 @@ try {
                 await waitFor("document.querySelector('[data-export-job-storage]')?.textContent === '0/2 retained · 0 active · 0.0/448 MiB'");
                 assert.equal(deleted, true);
                 assert.equal(maxInFlight, 1);
-                await evaluate("document.querySelector('#results').textContent = 'PASS Admin export jobs browser'");
+                await evaluate("document.querySelector('#results').textContent = 'BROWSER PASS Admin export jobs browser'");
             },
         });
-    assert.match(result, /PASS Admin export jobs browser/);
+    assert.equal(result, 'BROWSER PASS Admin export jobs browser');
     console.log(result);
 } finally {
     await new Promise(resolve => server.close(resolve));
