@@ -100,6 +100,10 @@ hash, version, and native check results.
 
 - When bypassing a worker constructor, initialize its full current lifecycle
   state and preserve existing consumer assertions.
+- For close and restart fixtures, observe the affected controllers' shutdown
+  and deliver native widget deletion within the owning case. Verify that the
+  wrapper is invalid after deferred deletion. Require the child to exit
+  successfully after its assertions and fixture cleanup.
 - Give widget constructor spies distinct instances per call. Model the invoking
   toplevel's numeric geometry for dialog placement. Assert the parent's row and
   each child control's row separately after nesting.
