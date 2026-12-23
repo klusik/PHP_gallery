@@ -50,6 +50,14 @@ const PROCESS_POLL_MS = 25;
  */
 const RENDERER_DRAIN_MS = 150;
 
+/**
+ * Place the first CDP response beyond the original shared startup deadline.
+ * Type: integers. Units: milliseconds. Scope: synthetic late endpoint fixture.
+ * Consumers: delayed endpoint advertisement, startup bound and first response.
+ * Rationale: exercise independent protocol readiness without spending a full browser startup budget.
+ */
+const LATE_STARTUP = Object.freeze({endpoint: 800, deadline: 2000, response: 1450});
+
 const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'php-gallery-browser-owner-'));
 const childPidFile = path.join(temporaryRoot, 'child.pid');
 const childReadyFile = path.join(temporaryRoot, 'child.ready');
@@ -189,15 +197,23 @@ try {
             "import path from 'node:path';",
             "const profile=process.argv.find(value=>value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);",
             "const endpoint='/devtools/browser/stalled';",
-            "const server=createServer((_request,response)=>response.end(JSON.stringify({webSocketDebuggerUrl:'ws://127.0.0.1:'+server.address().port+endpoint})));",
+            "const late=path.basename(profile).startsWith('fixture-late-');",
+            "const mismatch=path.basename(profile).startsWith('fixture-mismatch-');",
+            "const advertised=mismatch?'/devtools/browser/foreign':endpoint;",
+            "const server=createServer((_request,response)=>response.end(JSON.stringify({webSocketDebuggerUrl:'ws://127.0.0.1:'+server.address().port+advertised})));",
             "server.on('upgrade',(request,socket)=>{",
             "    const key=createHash('sha1').update(request.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');",
             "    socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: '+key+'\\r\\n\\r\\n');",
+            "    if(late) socket.once('data',()=>{",
+            "        const payload=Buffer.from(JSON.stringify({id:1,error:{code:-32000,message:'Synthetic late CDP response'}}));",
+            `        setTimeout(()=>socket.write(Buffer.concat([Buffer.from([129,payload.length]),payload])),${LATE_STARTUP.response});`,
+            "    });",
             "    socket.resume();",
             "});",
             "server.listen(0,'127.0.0.1',()=>{",
             `    appendFileSync(${JSON.stringify(profileLedger)}, JSON.stringify({profile, config:process.env.XDG_CONFIG_HOME, cache:process.env.XDG_CACHE_HOME, port:server.address().port})+'\\n');`,
-            "    writeFileSync(path.join(profile,'DevToolsActivePort'), server.address().port+'\\n'+endpoint);",
+            "    const announce=()=>writeFileSync(path.join(profile,'DevToolsActivePort'), server.address().port+'\\n'+endpoint);",
+            `    if(late) setTimeout(announce,${LATE_STARTUP.endpoint}); else announce();`,
             "});",
         ].join('\n') + '\n', {mode: 0o700});
         const assertions = ['parallel-a', 'parallel-b'].map(identity => assert.rejects(
@@ -215,6 +231,12 @@ try {
             }
             await assert.rejects(stat(instance.profile), {code: 'ENOENT'});
         }
+        await assert.rejects(runHeadlessBrowserFixture(stalledChromium,
+            'http://127.0.0.1:1/', 'fixture-late-', {identity: 'late-cdp', startupTimeoutMs: LATE_STARTUP.deadline}),
+        /Owned Chromium DevTools Target.getTargets failed: Synthetic late CDP response/);
+        await assert.rejects(runHeadlessBrowserFixture(stalledChromium,
+            'http://127.0.0.1:1/', 'fixture-mismatch-', {identity: 'mismatched-endpoint', startupTimeoutMs: LATE_STARTUP.deadline}),
+        /"endpoint_probe":"endpoint-mismatch"/);
     }
     if (process.platform === 'linux') {
         const draining = await startDrainingProcessTree();
