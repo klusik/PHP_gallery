@@ -490,6 +490,15 @@ export function proveQualificationEquivalence(base,candidate,authority,policyPat
  * @typedef {{changes:Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>,source_blobs:Record<string,string|null>,equivalent:function(string):boolean}} RuntimePlanPolicyEvidence
  */
 
+/** Admit a structural observation after the publisher authenticates the report and policy inputs.
+ * @param {{status:string,problems:string[]}} report Verified comparison under the frozen develop policy.
+ * @param {Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>} policyChanges Changed protected inputs independently read from provider trees.
+ * @returns {boolean} Whether existing owner dispatch and exact qualification suffice for the structural observation.
+ */
+export function isAutomaticRuntimePlanAdmission(report,policyChanges) {
+    return report.status==='REVIEW_REQUIRED' && report.problems.length===0 && policyChanges.length===0;
+}
+
 /** Independently derive exact changed protected policy blobs from immutable provider trees.
  * @param {string} repository Exact owner/repository.
  * @param {string} base Frozen develop commit P.
@@ -907,7 +916,8 @@ function loadTrustedBasicEvidence(request,context,call) {
     } else if (JSON.stringify(admission.policy_changes)!==JSON.stringify(policyEvidence.changes)) {
         throw new Error('BLOCKED runtime-plan policy-change receipt differs from immutable P/A provider trees.');
     }
-    if (admission.status==='REVIEW_REQUIRED' && context.stage==='publication' && !admission.review) {
+    if (admission.status==='REVIEW_REQUIRED' && context.stage==='publication' && !admission.review
+        && !isAutomaticRuntimePlanAdmission(admissionRecord.comparator,policyEvidence.changes)) {
         if (admissionRecord.comparator.status!=='PASS'
             || policyEvidence.source_blobs.base_plan===null
             || policyEvidence.source_blobs.base_plan!==policyEvidence.source_blobs.candidate_plan

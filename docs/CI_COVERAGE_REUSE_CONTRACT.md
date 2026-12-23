@@ -407,6 +407,12 @@ GitHub independently requires its exact-candidate matrix status and a
 fast-forward to develop. A valid runtime graph cannot waive review of changed
 runner policy. [Original review and permitted reuse](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence).
 
+An authenticated owner dispatch covers structural observations from the
+frozen develop comparator when it reports zero problems and immutable
+provider trees confirm that every protected policy input is unchanged.
+Publication still needs the exact candidate's successful native owners,
+retained evidence and live ref leases. The original report stays in the seal.
+
 An installed verifier can prove an attribution-only change in a protected PHP
 file. It accepts same-line plain-prose edits in the leading Purpose and
 Responsibilities block. The publisher independently compares complete

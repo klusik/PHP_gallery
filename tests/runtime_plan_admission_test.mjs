@@ -16,6 +16,8 @@ import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {bindRuntimePlanAdmission,sha256Evidence,verifyRuntimePlanAdmissionRecord} from '../.github/scripts/runtime-plan-admission.mjs';
 
+import {isAutomaticRuntimePlanAdmission} from '../.github/scripts/develop-integration.mjs';
+
 const base='a'.repeat(40),candidate='b'.repeat(40),baseline='d'.repeat(64);
 const expected={base_sha:base,candidate_sha:candidate,policy_sha:base,baseline_sha256:'sha256:'+baseline};
 const report={schema_version:1,scope:'runtime-plan-qualification',base_sha:base,candidate_sha:candidate,
@@ -43,6 +45,11 @@ assert.throws(()=>bindRuntimePlanAdmission({...report,problems:{}},expected,byte
 assert.throws(()=>bindRuntimePlanAdmission(report,{...expected,base_sha:'bad'},bytes),/BLOCKED/);
 const policyChange=[{path:'scripts/runtime_plan_metrics.php',base_sha256:'sha256:'+'1'.repeat(64),
     candidate_sha256:'sha256:'+'2'.repeat(64)}];
+const structuralObservation={...reviewReport,problems:[]};
+assert.equal(isAutomaticRuntimePlanAdmission(structuralObservation,[]),true);
+assert.equal(isAutomaticRuntimePlanAdmission(reviewReport,[]),false);
+assert.equal(isAutomaticRuntimePlanAdmission(structuralObservation,policyChange),false);
+assert.equal(isAutomaticRuntimePlanAdmission({...report,status:'FAIL'},[]),false);
 assert.equal(bindRuntimePlanAdmission(report,expected,bytes,{
     candidate_sha:candidate,report_sha256:sha256Evidence(bytes),decision:'approve',
     reason:'Reviewed the comparator change and its independent baseline evidence.'},policyChange).status,'REVIEW_REQUIRED');
