@@ -280,6 +280,7 @@ jobs:
         with:
           php-version: '8.5'
           extensions: pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          ini-values: memory_limit=512M
           coverage: none
 
       # Select the Node runtime for repository MJS helpers/fixtures.
@@ -1117,7 +1118,7 @@ jobs:
         with:
           php-version: '8.5'
           extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring, intl
-          ini-values: error_reporting=E_ALL, display_errors=On
+          ini-values: error_reporting=E_ALL, display_errors=On, memory_limit=512M
           coverage: none
 
       # Select the Node runtime for repository MJS helpers/fixtures.
@@ -1155,6 +1156,9 @@ jobs:
             exit 1
           fi
           "$browser_path" --version
+          for family in 'Liberation Sans' 'DejaVu Sans'; do
+            fc-match --format='%{family}\n' "$family" | tr ',' '\n' | grep -Fx "$family"
+          done
           printf 'PHP_GALLERY_BROWSER=%s\n' "$browser_path" >> "$GITHUB_ENV"
 
       # The browser-map suite owns fixture discovery and pass/fail policy;
@@ -1176,5 +1180,5 @@ jobs:
             cache/test-audit/latest.json
             cache/test-audit/latest.md
             cache/test-audit/**/browser-map.log
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7

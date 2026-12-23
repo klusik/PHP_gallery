@@ -290,6 +290,37 @@ function completeTree(call,repository,treeSha) {
     return files;
 }
 
+/** Compare complete protected qualification inputs from two immutable trees.
+ * @param {GithubApi} call Independent provider reader.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} originalTree Original workflow commit tree.
+ * @param {string} currentTree Current workflow commit tree.
+ * @returns {boolean} Whether all workflow and audit paths retain identical identity.
+ */
+function sameQualificationAuthority(call,repository,originalTree,currentTree) {
+    const original=completeTree(call,repository,originalTree);
+    const current=completeTree(call,repository,currentTree);
+    return [...new Set([...original.keys(),...current.keys()])].every(path=>
+        !path.startsWith('.github/') && !path.startsWith('scripts/') || original.get(path)===current.get(path));
+}
+
+/** Require reused FULL to match the workflow and audit authority of hosted qualification.
+ * @param {Record<string,unknown>} record Authenticated prior execution seal.
+ * @param {string} authority Current selected workflow SHA.
+ * @param {GithubApi} call Independent provider reader.
+ * @returns {void} Throws if the original FULL used different or unverifiable authority.
+ */
+export function requireMatchingQualificationAuthority(record,authority,call) {
+    const repository=record.repository,original=record.feature_qualification.execution.workflow_sha;
+    if (original===authority) return;
+    const before=call(`repos/${repository}/commits/${original}`);
+    const after=call(`repos/${repository}/commits/${authority}`);
+    if (before?.sha!==original || after?.sha!==authority
+        || !sameQualificationAuthority(call,repository,before.commit?.tree?.sha,after.commit?.tree?.sha)) {
+        throw new Error('BLOCKED prior FULL has different qualification authority. Qualify the current candidate.');
+    }
+}
+
 /**
  * Admit hosted reuse only under the installed workflow and audit authority.
  * @param {Record<string,unknown>} record Authenticated prior execution seal.
@@ -303,11 +334,7 @@ export function canReuseHostedQualification(record,authority,call) {
     const repository=record.repository;
     const base=call(`repos/${repository}/commits/${record.expected_develop_sha}`);
     if (base?.sha!==record.expected_develop_sha) throw new Error('BLOCKED hosted qualification base is unavailable.');
-    const oldTree=completeTree(call,repository,base.commit.tree.sha);
-    const newTree=completeTree(call,repository,record.candidate_tree);
-    const authorityPaths=new Set([...oldTree.keys(),...newTree.keys()]);
-    return [...authorityPaths].every(path=>!path.startsWith('.github/') && !path.startsWith('scripts/')
-        || oldTree.get(path)===newTree.get(path));
+    return sameQualificationAuthority(call,repository,base.commit.tree.sha,record.candidate_tree);
 }
 
 /** Select the same tracked WinApp inputs that trigger installer rebuilding.
@@ -1010,6 +1037,7 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
     if (!context.featureQualification) requireInheritedBasicAuthority(call,repository,source.commit.tree.sha,recovery ? source.commit.tree.sha : base.commit.tree.sha,context.authorityUpdate);
     const prior=context.qualifiedRun ? loadFeatureExecution(repository,String(context.qualifiedRun),
         {candidate:sourceSha,tree:source.commit.tree.sha,base:expectedDevelopSha},{api:path=>call(path)}) : null;
+    if (prior) requireMatchingQualificationAuthority(prior.record,context.headSha,call);
     const reuseHosted=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call);
     const runs=completeRows(call,'repos/'+repository+'/actions/workflows/candidate-preparation.yml/runs?branch='
         +encodeURIComponent(branch)+'&head_sha='+sourceSha,'workflow_runs');
@@ -1154,6 +1182,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     if (request.qualifiedRun) {
         prior=loadFeatureExecution(repository,String(request.qualifiedRun),
             {candidate:request.candidateSha,tree,base:request.expectedDevelopSha},{api:path=>call(path)});
+        requireMatchingQualificationAuthority(prior.record,context.headSha,call);
         execution=prior.record.feature_qualification.execution;owners=prior.record.native_owners;
     }
     verifyFeatureOwners(repository,execution,owners,path=>call(path));

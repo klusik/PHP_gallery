@@ -1071,6 +1071,9 @@ for (const [label,change] of [
     assert.match(hostedJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m);
     assert.match(hostedJob,/^    if: \$\{\{ !cancelled\(\) && needs\.inherited-basic\.result == 'success' \}\}$/m);
     assert.match(hostedJob,/Run canonical authoring[\s\S]*Provision isolated runtime and database[\s\S]*Run canonical local-integration on Actions/);
+    assert.match(hostedJob,/Run canonical local-integration on Actions[\s\S]*?PHP_GALLERY_INTEGRATION_FULL_SIBLING: '1'\n        run: php scripts\/gallery_workflow_run\.php --audit-local-integration/);
+    assert.equal(workflow.split('PHP_GALLERY_INTEGRATION_FULL_SIBLING').length,2,
+        'Only the hosted fixture step delegates suites to independent required FULL owners.');
     assert.doesNotMatch(admissionJob,/Provision isolated runtime and database|Run canonical authoring/);
     assert.equal(workflow.split('--suite=shared-thumbnail-contracts').length,2,'Shared preflight has one owner');
     const fullJob=workflow.match(/^  full:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';

@@ -439,6 +439,15 @@ if ($options['suite'] === null) {
     );
     $suiteIds = $ownership['suites'];
     $delegatedToPreflight = $ownership['delegated_to_preflight'];
+    // Only the hosted fixture job has a mandatory native FULL sibling whose
+    // evidence is joined at the execution seal. Local diagnostics stay complete.
+    if ($isLocalIntegrationProfile && $diagnosticInventory === null && !$localPreflightOnly
+        && getenv('PHP_GALLERY_INTEGRATION_FULL_SIBLING') === '1'
+        && getenv('GITHUB_ACTIONS') === 'true'
+        && getenv('GITHUB_REPOSITORY') === 'klusik/PHP_gallery'
+        && getenv('GITHUB_JOB') === 'hosted-qualification') {
+        $suiteIds = array_values(array_diff($suiteIds, array_keys($registry['develop_integration_full_suites'])));
+    }
 }
 
 if (
@@ -2120,7 +2129,7 @@ function audit_run_node_suite(
     ?string $node,
     ?string $browser = null,
 ): array {
-    global $root, $runDirectory, $isLocalIntegrationProfile, $diagnosticSelection;
+    global $root, $runDirectory, $isLocalIntegrationProfile, $diagnosticSelection, $profileLabel;
     $started = microtime(true);
     $selectedChildren = $diagnosticSelection[$suiteId] ?? null;
     if ($selectedChildren !== null) {
@@ -2180,6 +2189,8 @@ function audit_run_node_suite(
         $suiteId === 'website'
         || ($suiteId === 'browser-map' && browser_required())
         || $suiteId === 'browser-linking';
+    $required = $requiredBrowser || $isLocalIntegrationProfile
+        || ($profileLabel === 'portable' && $suiteId === 'node-full');
     $jobs = [];
     $outputs = [];
     $testResults = [];
@@ -2250,7 +2261,7 @@ function audit_run_node_suite(
         $name = $jobNames[$index];
         $timeout = $jobs[$name]['timeout'];
         $temporaryOutput = $outputs[$name];
-        $status = process_status($process, $requiredBrowser || $isLocalIntegrationProfile);
+        $status = process_status($process, $required);
         $resultIndex = count($testResults);
         $testResults[] = [
             'name' => $name,

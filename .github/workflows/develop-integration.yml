@@ -649,6 +649,8 @@ jobs:
 
       - name: Run canonical local-integration on Actions
         if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        env:
+          PHP_GALLERY_INTEGRATION_FULL_SIBLING: '1'
         run: php scripts/gallery_workflow_run.php --audit-local-integration
 
       - name: Verify the qualification checkout remained immutable

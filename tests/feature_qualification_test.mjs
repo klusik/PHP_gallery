@@ -20,7 +20,7 @@ import {releaseStableMain,verifyMaintenanceMainBridge} from '../.github/scripts/
 import {fullMatrixLogicalOwners,fullMatrixOwners} from '../.github/scripts/ci-owner-contract.mjs';
 import {coverageFixtureZip} from './support/coverage_artifact_fixture.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
-import {canReuseHostedQualification} from '../.github/scripts/develop-integration.mjs';
+import {canReuseHostedQualification,requireMatchingQualificationAuthority} from '../.github/scripts/develop-integration.mjs';
 import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
 
 {
@@ -258,6 +258,18 @@ function featureFixture(hosted=false) {
     const ownerRows=f.record.native_owners;
     assert.equal(verifyFeatureOwners(f.repository,f.record.feature_qualification.execution,ownerRows,f.api).length,19,
         'The v5 execution retains 18 native matrix owners and the seal control job.');
+    for (const name of ['Portable Node and WinApp','Required Chromium fixtures','Shared source contracts']) {
+        const ownerName='Develop integration / '+name;
+        const missing=ownerRows.filter(row=>row.name!==ownerName);
+        assert.throws(()=>verifyFeatureOwners(f.repository,f.record.feature_qualification.execution,missing,f.api),/BLOCKED/);
+        for (const outcome of ['failure','cancelled','skipped']) {
+            const invalid=path=>path.includes('/attempts/1/jobs?')
+                ? {...f.api(path),jobs:f.jobs.map(job=>job.name===ownerName?{...job,conclusion:outcome}:job)}
+                : f.api(path);
+            assert.throws(()=>verifyFeatureOwners(f.repository,f.record.feature_qualification.execution,ownerRows,invalid),
+                /BLOCKED unsuccessful feature FULL owner/);
+        }
+    }
     for (const outcome of ['failure','timed_out','cancelled','skipped',null]) {
         const advisory=featureFixture();
         advisory.jobs.push({id:1200,name:'Develop integration / Advisory macOS production package',
@@ -275,6 +287,31 @@ function featureFixture(hosted=false) {
         }
     }
     assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,{...f,download:()=>Buffer.from('corrupt archive')}),/BLOCKED/);
+}
+
+{
+    const f=featureFixture();
+    const original=f.record.feature_qualification.execution.workflow_sha;
+    const subsequent='9'.repeat(40),originalTree='8'.repeat(40),currentTree='7'.repeat(40);
+    const workflowEntry={path:'.github/workflows/develop-integration.yml',mode:'100644',type:'blob',sha:'6'.repeat(40)};
+    for (const workflowChanged of [false,true]) {
+        const api=path=>{
+            if (path.endsWith('/commits/'+original)) return {sha:original,commit:{tree:{sha:originalTree}}};
+            if (path.endsWith('/commits/'+subsequent)) return {sha:subsequent,commit:{tree:{sha:currentTree}}};
+            if (path.endsWith('/git/trees/'+originalTree+'?recursive=1')) {
+                return {sha:originalTree,truncated:false,tree:[workflowEntry]};
+            }
+            assert.ok(path.endsWith('/git/trees/'+currentTree+'?recursive=1'));
+            const nextWorkflow=workflowChanged?{...workflowEntry,sha:'5'.repeat(40)}:workflowEntry;
+            return {sha:currentTree,truncated:false,tree:[nextWorkflow,
+                {path:'app/core-manifest.json',mode:'100644',type:'blob',sha:'4'.repeat(40)}]};
+        };
+        if (workflowChanged) {
+            assert.throws(()=>requireMatchingQualificationAuthority(f.record,subsequent,api),/BLOCKED prior FULL/);
+        } else {
+            assert.doesNotThrow(()=>requireMatchingQualificationAuthority(f.record,subsequent,api));
+        }
+    }
 }
 
 {

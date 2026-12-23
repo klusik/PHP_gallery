@@ -10,7 +10,7 @@ Follow [push procedure](../TESTING.md#remote-work-checkpoints) and the
 | Feature push or final squash | Hosted BASIC first runs full `python-import-policy` including Qt-only with separate JSON, then changed PHP/JS/MJS syntax and named declarations against the frozen ancestor. Count languages separately. Record evaluator/parser/config-triggered whole-tree fallback. Missing base, incomplete inputs or failure blocks. Preserve historical BASIC task lists for inherited readers. |
 | Prepared candidate | [Authenticate exact source](#exact-source-admission): newest authorized run for branch and prepared SHA, including queued/running/successful states. Terminal failure/cancel blocks. Ambiguous dispatch requires bounded workflow path/event/branch/SHA/actor/attempt reconciliation before any write. Unresolved visibility blocks with a specific diagnostic. New SHA needs fresh BASIC. |
 | Before FULL | Read-only `candidate-preflight`: exact checkout, generated freshness, workflow integrity and immutable-base changed native headers. Shared owner still checks whole-tree source/header/declaration/inventory/policy; preflight success never narrows it. |
-| Exact complete qualification | Owner-authorized read-only GitHub Actions executes authoring and disposable local integration after fresh BASIC, before FULL, on final prepared SHA. Retain source-bound reports in `develop-integration-hosted-qualification`. |
+| Exact complete qualification | Owner-authorized read-only GitHub Actions executes authoring and disposable local integration alongside FULL after common admission and early preflight, on final prepared SHA. Retain source-bound reports in `develop-integration-hosted-qualification`. |
 
 Website preview is independent. Bot writes delegate reusable matrix without
 recursive qualification. Central audit/registries remain sole owners pending
@@ -201,6 +201,23 @@ final one-commit candidate that integration will fast-forward.
 
 ## Platform and owner map
 
+During develop integration the hosted fixture delegates only the suites in
+`develop_integration_full_suites`. The execution seal requires the hosted job
+and every native owner on the exact candidate, base and tree.
+
+| Delegated suite | Required native FULL owner | Coverage |
+| --- | --- | --- |
+| `node-full` | Portable Node and WinApp | Same registered non-browser cases, arguments and timeouts on Linux with Node 22 and PHP 8.5. Every case must execute successfully. |
+| `browser-map` | Required Chromium fixtures | Same registered browser cases and private loopback profiles, including Lightbox and the WinApp overlay. Chromium, rendering fonts and pinned raster dependencies are required. |
+| `source-contract-inventory`, `python-import-policy`, `ci-workflow-contract` | Shared source contracts | Whole-tree inventory and import policy plus repository workflow-integrity assertions. |
+
+Hosted authoring retains early source feedback. The hosted fixture retains
+changed-source scope, generated-state freshness, native Qt, DB and Apache
+coverage and the Chromium startup probe used by its real-app journeys.
+Standalone local integration still executes all its registered suites.
+Native real-app browser journeys and per-engine database evidence remain
+required.
+
 - Contract 5 has 18 mandatory native owners, including Linux/Windows
   packaging. Three database lanes retain complete central runtime/regression
   reports. Authenticate each service image against its engine axis and prove
@@ -285,8 +302,11 @@ workflow SHA and require it to remain available. Native job and step
 conclusions establish execution. The hosted report is retained diagnostic
 evidence and cannot grant authority by declaring its own PASS.
 
-Reuse requires the exact prepared SHA as the selected workflow revision in
-both runs, the same A/P/tree and identical protected `.github/` and `scripts/`
+When resuming sealed FULL, compare the immutable original and current workflow
+and audit inputs under `.github/` and `scripts/`. Changed or unverifiable
+authority requires fresh qualification. Historical seals remain readable under
+their originating owner contract. Reusing the hosted receipt also requires the
+exact prepared SHA as the selected workflow revision in both runs, the same A/P/tree and identical protected `.github/` and `scripts/`
 entries against P. This conservative boundary preserves installed workflow and
 audit authority. A historical seal without a hosted receipt, or a valid seal
 outside that boundary, runs the existing hosted gate. A malformed, missing
