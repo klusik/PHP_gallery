@@ -20,7 +20,7 @@ import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
 import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS,equivalentQualificationHeader} from './runtime-plan-admission.mjs';
 import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
-    verifyFeatureJobInventory,hostedQualificationReceipt,HOSTED_QUALIFICATION_STEPS} from './feature-qualification.mjs';
+    verifyFeatureJobInventory,hostedQualificationReceipt,HOSTED_QUALIFICATION_JOB,HOSTED_QUALIFICATION_STEPS} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {validIntegrationBranch} from './integration-branches.mjs';
@@ -1170,7 +1170,8 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     } else if (prior && Object.hasOwn(prior.record.feature_qualification,'runtime_proof')) {
         throw new Error('BLOCKED historical execution has unexpected runtime-route proof schema.');
     }
-    const auxiliary=['Select squashed source','Prepare integration artifacts','Publish prepared integration candidate','Inherited BASIC authority'];
+    const auxiliary=['Select squashed source','Prepare integration artifacts','Publish prepared integration candidate',
+        'Inherited BASIC authority',HOSTED_QUALIFICATION_JOB];
     if (context.stage!=='execution') auxiliary.push('Retain integration execution');
     for (const name of auxiliary) {
         const matches=jobs.filter(job=>job.name===name);
@@ -1195,13 +1196,16 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
             if (basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
                 throw new Error('BLOCKED resumed BASIC report differs from the original authenticated bytes.');
             }
-            const job=jobs.find(row=>row.name==='Inherited BASIC authority');
-            const expectedSteps=new Map([
-                ...HOSTED_QUALIFICATION_STEPS.map(name=>[name,'skipped']),
-                ['Evaluate source against trusted BASIC authority','skipped'],
-                ['Restore authenticated independent BASIC','success'],
-            ]);
-            for (const [name,conclusion] of expectedSteps) {
+            const basicJob=jobs.find(row=>row.name==='Inherited BASIC authority');
+            const hostedJob=jobs.find(row=>row.name===HOSTED_QUALIFICATION_JOB);
+            const expectedSteps=[
+                ...HOSTED_QUALIFICATION_STEPS.map(name=>[hostedJob,name,'skipped']),
+                [hostedJob,'Reuse authenticated hosted qualification','success'],
+                [basicJob,'Verify candidate and shared qualification contracts','skipped'],
+                [basicJob,'Evaluate source against trusted BASIC authority','skipped'],
+                [basicJob,'Restore authenticated independent BASIC','success'],
+            ];
+            for (const [job,name,conclusion] of expectedSteps) {
                 const steps=job.steps?.filter(step=>step.name===name);
                 if (steps?.length!==1 || steps[0].status!=='completed' || steps[0].conclusion!==conclusion) {
                     throw new Error('BLOCKED resumed stage differs from the authenticated reuse decision: '+name);

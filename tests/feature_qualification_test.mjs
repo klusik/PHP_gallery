@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {loadFeatureExecution,verifyFeatureBasic,verifyFeatureOwners,
-    verifyFeatureJobInventory,HOSTED_QUALIFICATION_STEPS} from '../.github/scripts/feature-qualification.mjs';
+    verifyFeatureJobInventory,HOSTED_QUALIFICATION_JOB,HOSTED_QUALIFICATION_STEPS} from '../.github/scripts/feature-qualification.mjs';
 import {bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {bindRuntimePlanAdmission} from '../.github/scripts/runtime-plan-admission.mjs';
 import {loadDevelopSource} from '../.github/scripts/coverage-artifacts.mjs';
@@ -187,6 +187,26 @@ function featureFixture(hosted=false) {
     f.run.conclusion='failure';
     f.jobs.find(job=>job.name==='Publish develop integration').conclusion='skipped';
     assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/before any failure/);
+}
+
+{
+    const f=featureFixture(true);
+    const hosted=f.jobs.find(job=>job.name==='Inherited BASIC authority');
+    hosted.name=HOSTED_QUALIFICATION_JOB;
+    const shared={...hosted,id:1202,name:'Inherited BASIC authority',steps:[
+        {name:'Verify candidate and shared qualification contracts',status:'completed',conclusion:'success'},
+    ]};
+    f.jobs.push(shared);
+    assert.deepEqual(loadFeatureExecution(f.repository,'100',f.expected,f).record.feature_qualification.hosted,
+        f.record.feature_qualification.hosted);
+    hosted.run_attempt=2;
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/BLOCKED/);
+    hosted.run_attempt=1;
+    hosted.run_id=101;
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/BLOCKED/);
+    hosted.run_id=100;
+    f.jobs.splice(f.jobs.indexOf(hosted),1);
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/hosted qualification stages/);
 }
 
 {

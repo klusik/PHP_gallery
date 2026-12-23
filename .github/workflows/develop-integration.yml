@@ -12,8 +12,8 @@
 # License: MIT License (see LICENSE file in repository)
 
 # Reading path: select -> prepare -> publish-candidate -> inherited-basic
-# -> full -> retain-execution -> publish-develop. Dependencies, rather than
-# the order of job declarations below, determine execution order.
+# Hosted qualification and FULL then run independently and join at
+# retain-execution before publish-develop.
 # S is the selected source commit, P the frozen develop base, A the final
 # prepared candidate. Fresh BASIC and every required FULL owner must bind A.
 # The workflow-ref selector chooses the automation revision; source_branch
@@ -323,7 +323,7 @@ jobs:
     needs: [select, publish-candidate]
     if: ${{ !cancelled() && !inputs.recover_existing && needs.select.result == 'success' && needs.publish-candidate.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -489,8 +489,63 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # The same read-only job gates FULL and publication through inherited BASIC.
-      # Run the canonical profiles against final A before any source can publish.
+      - name: Verify candidate and shared qualification contracts
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        env:
+          CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CANDIDATE_TREE: ${{ needs.publish-candidate.outputs.candidate_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^)" = "$DEVELOP_SHA"
+          test "$(git rev-parse refs/remotes/origin/develop)" = "$DEVELOP_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          PHP_GALLERY_SOURCE_BASE="$DEVELOP_SHA" php scripts/audit.php --suite=shared-thumbnail-contracts
+
+      - name: Retain shared qualification failure report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: develop-integration-shared-preflight
+          path: cache/test-audit/
+          if-no-files-found: ignore
+          retention-days: 90
+
+  hosted-qualification:
+    name: Hosted authoring and local integration
+    needs: [select, publish-candidate, inherited-basic]
+    if: ${{ !cancelled() && needs.inherited-basic.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        with:
+          ref: ${{ needs.publish-candidate.outputs.final_source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        with:
+          php-version: '8.5'
+          extensions: zip, mbstring
+          coverage: none
+
+      - uses: actions/setup-node@v7.0.0
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Reuse authenticated hosted qualification
+        if: ${{ needs.select.outputs.reuse_hosted == 'true' }}
+        run: echo 'The execution seal verifies the original hosted qualification.'
+
       - name: Verify the exact qualification checkout
         if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
@@ -504,8 +559,6 @@ jobs:
           test "$(git rev-parse refs/remotes/origin/develop)" = "$DEVELOP_SHA"
           test -z "$(git status --porcelain)"
           git switch -c "${SOURCE_BRANCH#refs/heads/}"
-          # Bind the prerequisite to the authenticated hosted checkout step.
-          PHP_GALLERY_SOURCE_BASE="$DEVELOP_SHA" php scripts/audit.php --suite=shared-thumbnail-contracts
 
       - uses: actions/setup-python@v6
         if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
@@ -826,8 +879,8 @@ jobs:
   # this archive permits safe publication recovery without another FULL.
   retain-execution:
     name: Retain integration execution
-    needs: [select, prepare, publish-candidate, inherited-basic, full]
-    if: ${{ !cancelled() && !inputs.recover_existing && !false && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && needs.inherited-basic.result == 'success' && (needs.full.result == 'success' || (inputs.qualified_run != '' && needs.full.result == 'skipped')) }}
+    needs: [select, prepare, publish-candidate, inherited-basic, hosted-qualification, full]
+    if: ${{ !cancelled() && !inputs.recover_existing && !false && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && needs.inherited-basic.result == 'success' && needs.hosted-qualification.result == 'success' && (needs.full.result == 'success' || (inputs.qualified_run != '' && needs.full.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -902,8 +955,8 @@ jobs:
   # Retain the integration record before deleting the unchanged feature ref.
   publish-develop:
     name: Publish develop integration
-    needs: [select, prepare, publish-candidate, full, inherited-basic, retain-execution]
-    if: ${{ !cancelled() && !inputs.qualify_only && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && (needs.full.result == 'success' || (inputs.qualified_run != '' && needs.full.result == 'skipped')) && ((needs.inherited-basic.result == 'success' && needs.retain-execution.result == 'success') || inputs.recover_existing || false) }}
+    needs: [select, prepare, publish-candidate, full, inherited-basic, hosted-qualification, retain-execution]
+    if: ${{ !cancelled() && !inputs.qualify_only && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && (needs.full.result == 'success' || (inputs.qualified_run != '' && needs.full.result == 'skipped')) && ((needs.inherited-basic.result == 'success' && needs.hosted-qualification.result == 'success' && needs.retain-execution.result == 'success') || inputs.recover_existing || false) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1109,13 +1162,14 @@ jobs:
   # healthy, sealed, recovered, or qualify-only path.
   integration-diagnostics:
     name: Adverse-path integration diagnostics
-    needs: [select, prepare, publish-candidate, inherited-basic, full, issue-445-winapp, retain-execution, publish-develop]
+    needs: [select, prepare, publish-candidate, inherited-basic, hosted-qualification, full, issue-445-winapp, retain-execution, publish-develop]
     if: >-
       always() && inputs.cleanup_run == '' && (
         contains(fromJSON('["failure","cancelled"]'), needs.select.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.prepare.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.publish-candidate.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.inherited-basic.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.hosted-qualification.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.full.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.issue-445-winapp.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.retain-execution.result) ||
@@ -1125,7 +1179,8 @@ jobs:
         (needs.prepare.result == 'success' && needs.publish-candidate.result == 'skipped') ||
         (needs.publish-candidate.result == 'success' && !inputs.recover_existing && needs.inherited-basic.result == 'skipped') ||
         (needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && inputs.qualified_run == '' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.full.result == 'skipped') ||
-        (needs.full.result == 'success' && !inputs.recover_existing && needs.retain-execution.result == 'skipped') ||
+        (needs.inherited-basic.result == 'success' && needs.hosted-qualification.result == 'skipped') ||
+        (needs.full.result == 'success' && needs.hosted-qualification.result == 'success' && !inputs.recover_existing && needs.retain-execution.result == 'skipped') ||
         (needs.retain-execution.result == 'success' && !inputs.qualify_only && needs.publish-develop.result == 'skipped')
       )
     runs-on: ubuntu-24.04

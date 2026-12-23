@@ -1063,14 +1063,16 @@ for (const [label,change] of [
     const digest='sha256:'+uploadDigest;
     // Exercise the workflow-to-helper boundary with the actual bare upload-action output.
     const workflow=readFileSync(new URL('../.github/workflows/develop-integration.yml',import.meta.url),'utf8');
-    const hostedJob=workflow.match(/^  inherited-basic:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
-    const checkoutStep=hostedJob.match(/- name: Verify the exact qualification checkout\n([\s\S]*?)(?=^      - )/m)?.[1] ?? '';
+    const admissionJob=workflow.match(/^  inherited-basic:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
+    const hostedJob=workflow.match(/^  hosted-qualification:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
+    const checkoutStep=admissionJob.match(/- name: Verify candidate and shared qualification contracts\n([\s\S]*?)(?=^      - )/m)?.[1] ?? '';
     assert.match(checkoutStep,/if: \$\{\{ needs\.select\.outputs\.reuse_hosted != 'true' \}\}/);
-    assert.match(checkoutStep,/set -euo pipefail[\s\S]*git rev-parse HEAD[\s\S]*PHP_GALLERY_SOURCE_BASE="\$DEVELOP_SHA" php scripts\/audit\.php --suite=shared-thumbnail-contracts/);
-    const preflightPosition=hostedJob.indexOf('--suite=shared-thumbnail-contracts');
-    assert.ok(preflightPosition>=0 && preflightPosition<hostedJob.indexOf('Install Linux web and Qt system packages')
-        && preflightPosition<hostedJob.indexOf('Provision isolated runtime and database'),
-    'Shared checkout contracts must block hosted provisioning before its first expensive step');
+    assert.match(checkoutStep,/set -euo pipefail[\s\S]*git rev-parse HEAD\^\{tree\}[\s\S]*PHP_GALLERY_SOURCE_BASE="\$DEVELOP_SHA" php scripts\/audit\.php --suite=shared-thumbnail-contracts/);
+    assert.match(hostedJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m);
+    assert.match(hostedJob,/^    if: \$\{\{ !cancelled\(\) && needs\.inherited-basic\.result == 'success' \}\}$/m);
+    assert.match(hostedJob,/Run canonical authoring[\s\S]*Provision isolated runtime and database[\s\S]*Run canonical local-integration on Actions/);
+    assert.doesNotMatch(admissionJob,/Provision isolated runtime and database|Run canonical authoring/);
+    assert.equal(workflow.split('--suite=shared-thumbnail-contracts').length,2,'Shared preflight has one owner');
     const fullJob=workflow.match(/^  full:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
     assert.match(fullJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m,
         'FULL must wait for selected source, prepared candidate and independent BASIC');
@@ -1088,8 +1090,8 @@ for (const [label,change] of [
             optional:{prepare:'success','inherited-basic':{result:'success'}},expected:true},
         {name:'sealed execution suppresses duplicate FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
             optional:{},qualifiedRun:'123',expected:false},
-        {name:'failed independent BASIC blocks FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
-            optional:{'inherited-basic':{result:'failure'}},expected:false},
+        ...['failure','skipped','cancelled'].map(result=>({name:'shared admission '+result+' blocks FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
+            optional:{'inherited-basic':{result}},expected:false})),
         ...['failure','skipped','cancelled'].flatMap(result=>[
             {name:'select '+result+' blocks FULL',cancelled:false,select:result,publish:'success',candidate:sourceSha,source:sourceSha,optional:{},expected:false},
             {name:'publication '+result+' blocks FULL',cancelled:false,select:'success',publish:result,candidate:sourceSha,source:sourceSha,optional:{},expected:false},
@@ -1117,11 +1119,15 @@ for (const [label,change] of [
         assert.equal(retired.stdout,'','Retired automation cannot produce a qualification result.');
     }
     const seal=workflow.match(/^  retain-execution:\n([\s\S]*?)(?=^  publish-develop:)/m)?.[1] ?? '';
-    assert.match(seal,/^    needs: \[select, prepare, publish-candidate, inherited-basic, full\]$/m);
+    assert.match(seal,/^    needs: \[select, prepare, publish-candidate, inherited-basic, hosted-qualification, full\]$/m);
     assert.match(seal,/needs\.inherited-basic\.result == 'success'/);
     assert.match(seal,/needs\.full\.result == 'success'/);
+    assert.match(seal,/needs\.hosted-qualification\.result == 'success'/);
     const publisher=workflow.match(/^  publish-candidate:\n([\s\S]*?)(?=^  full:)/m)?.[1] ?? '';
     const finalPublisher=workflow.match(/^  publish-develop:\n([\s\S]*)/m)?.[1] ?? '';
+    const publicationCondition=finalPublisher.match(/^    if: \$\{\{ ([^\n]+) \}\}$/m)?.[1] ?? '';
+    assert.match(publicationCondition,/needs\.inherited-basic\.result == 'success' && needs\.hosted-qualification\.result == 'success' && needs\.retain-execution\.result == 'success'/);
+    assert.match(publicationCondition,/needs\.full\.result == 'success' \|\| \(inputs\.qualified_run != '' && needs\.full\.result == 'skipped'\)/);
     const sourceCleanup=finalPublisher.match(/^      - id: cleanup\n([\s\S]*?)(?=^      - name: Retain cleanup)/m)?.[1] ?? '';
     assert.match(sourceCleanup, /node --input-type=module <<'NODE'\n[\s\S]+?validIntegrationBranch[\s\S]+?^ *NODE\n *\[\[/m,
         'Cleanup must close the JavaScript input before running the leased shell operations.');

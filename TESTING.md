@@ -85,10 +85,12 @@ repair. Keep preflight and platform outputs separate from independent hosted
 qualification. Follow the [installed CI contract](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
 and [scoped operations](.github/AGENTS.md#current-operational-sequence).
 Default full qualification is the authorized hosted workflow. After exact
-fresh BASIC it runs unmodified authoring and disposable integration on read-only
-hosted Ubuntu for the final prepared SHA. Both must pass before FULL and
-publication. Retain `develop-integration-hosted-qualification`, including
-fixture preflight, every suite and cleanup. Avoid duplicate full workspace audit.
+fresh BASIC and shared-contract preflight, hosted authoring and disposable
+local integration run alongside native FULL for the final prepared SHA. Both
+branches must succeed before sealing and protected publication. Hosted fixture,
+suite and cleanup evidence belongs to `develop-integration-hosted-qualification`.
+Shared preflight failures retain `develop-integration-shared-preflight` when an
+audit report is available. Avoid duplicate full workspace audit.
 
 ### Profile reference
 

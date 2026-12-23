@@ -228,12 +228,21 @@ export function loadFullOwnerRuntimeProof(repository,execution,expected,adapters
     return {artifact_id:artifact.id,artifact_digest:artifact.digest,run_id:execution.run_id};
 }
 
+/**
+ * Display name of the hosted qualification job after shared admission.
+ * Type: string. Units: native job name. Scope: develop integration.
+ * Consumers: current execution verification and retained hosted receipt verification.
+ * Rationale: bind provider evidence to the job that ran the hosted suites.
+ */
+export const HOSTED_QUALIFICATION_JOB='Hosted authoring and local integration';
+
 /** Native integration jobs permitted to be skipped in an authorized workflow mode.
  * Type: readonly string[]. Units: GitHub job labels. Scope: integration attempts.
  * Consumers: execution, publication and release evidence readers.
  * Rationale: compare the exact skipped names without changing historical owner counts.
  */
 export const INTEGRATION_OPTIONAL_JOBS=Object.freeze([
+    HOSTED_QUALIFICATION_JOB, // Skipped in historical no-write recovery.
     'Retry integrated source cleanup',
     'Adverse-path integration diagnostics',
     // Historical workflow evidence can contain this retired optional job.
@@ -266,7 +275,7 @@ export function verifyFeatureJobInventory(jobs,expected,runId,attempt) {
 
 /**
  * Hosted qualification steps required as independent provider observations.
- * Type: readonly string[]. Units: step names. Scope: one inherited BASIC job.
+ * Type: readonly string[]. Units: step names. Scope: the hosted job in its original attempt.
  * Consumers: hostedQualificationReceipt and validateFeatureIntegration.
  * Rationale: success of the outer job alone cannot establish that the hosted owners ran.
  */
@@ -288,7 +297,9 @@ export const HOSTED_QUALIFICATION_STEPS=Object.freeze([
  * @returns {{run_id:string,run_attempt:string,workflow_sha:string,job_id:number,artifact_id:number,artifact_digest:string}} Hosted proof bound to the execution seal's A/P/tree and BASIC.
  */
 export function hostedQualificationReceipt(repository,execution,jobs,call) {
-    const matches=jobs.filter(job=>job.name==='Inherited BASIC authority');
+    // Historical runs executed every hosted step in the inherited BASIC job.
+    const hosted=jobs.filter(job=>job.name===HOSTED_QUALIFICATION_JOB);
+    const matches=hosted.length ? hosted : jobs.filter(job=>job.name==='Inherited BASIC authority');
     const job=matches[0];
     if (matches.length!==1 || !Number.isSafeInteger(job.id)
         || job.run_id!==Number(execution.run_id) || job.run_attempt!==Number(execution.run_attempt)
