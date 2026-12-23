@@ -11,7 +11,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {validIntegrationBranch} from './integration-branches.mjs';
 import {readCoverageArtifact,verifyDiagnosticArchive} from './artifact-transport.mjs';
-import {evidenceMatrixOwners,fullMatrixLogicalOwners} from './ci-owner-contract.mjs';
+import {evidenceMatrixOwners,fullMatrixLogicalOwners,fullMatrixOwners} from './ci-owner-contract.mjs';
 import {maintenanceRows} from './maintenance-authority.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
 import {verifyRuntimePlanAdmissionRecord} from './runtime-plan-admission.mjs';
@@ -44,7 +44,7 @@ const FULL_LOGICAL_OWNER_ROW_COUNT=27;
  * @typedef {import('./trusted-basic.mjs').TrustedBasicEvidence & {runtime_plan_admission?:Record<string,unknown>,artifact_id:number,artifact_sha256:string}} FeatureBasic
  */
 /** Feature evidence owned by a main dispatcher, with the complete candidate tree as the conservative input closure.
- * @typedef {{schema_version:1,input_tree:string,basic:FeatureBasic,execution:FullExecution,runtime_proof?:{artifact_id:number,artifact_digest:string,run_id:string}}} FeatureQualification
+ * @typedef {{schema_version:1|2,input_tree:string,basic:FeatureBasic,execution:FullExecution,hosted?:ReturnType<typeof hostedQualificationReceipt>,branch_recovery?:{branch:'full'|'hosted',origin:string},runtime_proof?:{artifact_id:number,artifact_digest:string,run_id:string}}} FeatureQualification
  */
 
 /** Verify an immutable trusted dispatcher is retained in current main history.
@@ -70,9 +70,21 @@ export function requireMainAuthority(repository,authority,call) {
  * @returns {boolean} Whether the exact producing workflow requires runtime-plan admission evidence.
  */
 export function verifyFeatureBasic(basic,identity,repository,adapters) {
+    return readFeatureBasic(basic,identity,repository,adapters,true);
+}
+
+/** Independently bind an authenticated BASIC archive and any retained receipt.
+ * @param {FeatureBasic|{artifact_id:number,artifact_sha256:string}} basic Receipt or original provider artifact identity.
+ * @param {{authority:string,source:string,tree:string,base:string,run:string}} identity Immutable inputs and producer.
+ * @param {string} repository Exact owner/repository.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Complete provider and raw-archive readers.
+ * @param {boolean} compareReceipt Whether a sealed receipt must equal the original archive.
+ * @returns {boolean} Whether the producing workflow requires runtime-plan admission evidence.
+ */
+function readFeatureBasic(basic,identity,repository,adapters,compareReceipt) {
     if (!basic || !Number.isSafeInteger(basic.artifact_id) || basic.artifact_id<1) throw new Error('BLOCKED missing independent feature BASIC.');
     const runtimeRequired=workflowRequiresRuntimePlan(repository,identity.authority,adapters.api);
-    if (runtimeRequired!==Object.hasOwn(basic,'runtime_plan_admission')) {
+    if (compareReceipt && runtimeRequired!==Object.hasOwn(basic,'runtime_plan_admission')) {
         throw new Error('BLOCKED runtime-plan evidence schema does not match the immutable producing workflow.');
     }
     const transport=readCoverageArtifact(repository,basic.artifact_id,identity.run,basic.artifact_sha256,
@@ -84,7 +96,7 @@ export function verifyFeatureBasic(basic,identity,repository,adapters) {
             JSON.parse(transport.entries.get('runtime-plan-admission.json').toString('utf8')),
             transport.entries.get('runtime-plan-admission.json.report.json'),
             {base_sha:identity.base,candidate_sha:identity.source});
-        if (!isDeepStrictEqual(basic.runtime_plan_admission,admission)) {
+        if (compareReceipt && !isDeepStrictEqual(basic.runtime_plan_admission,admission)) {
             throw new Error('BLOCKED runtime-plan admission differs from the original provider artifact.');
         }
     }
@@ -95,7 +107,7 @@ export function verifyFeatureBasic(basic,identity,repository,adapters) {
         {authority:identity.authority,source:identity.source,tree:identity.tree,base:identity.base},bytes);
     const retained={...basic};delete retained.artifact_id;delete retained.artifact_sha256;
     delete retained.runtime_plan_admission;
-    if (!isDeepStrictEqual(originalBasic,reproduced) || !isDeepStrictEqual(retained,reproduced)) {
+    if (!isDeepStrictEqual(originalBasic,reproduced) || (compareReceipt && !isDeepStrictEqual(retained,reproduced))) {
         throw new Error('BLOCKED independent feature BASIC differs from its original report.');
     }
     return runtimeRequired;
@@ -348,6 +360,112 @@ export function hostedQualificationReceipt(repository,execution,jobs,call,adapte
     return {...receipt,inputs:{...inputs,artifact_id:scope.id,artifact_digest:scope.digest}};
 }
 
+/** Bind scoped hosted evidence to immutable candidate inputs.
+ * @param {HostedInputs|undefined} inputs Validated hosted input scope from the producer.
+ * @param {{candidate:string,tree:string,base:string}} expected Selected immutable Git inputs.
+ * @returns {boolean} Whether the scoped hosted receipt covers the exact candidate.
+ */
+export function matchesHostedInputs(inputs,expected) {
+    return inputs?.schema_version===1 && inputs.candidate_sha===expected.candidate
+        && inputs.base_sha===expected.base && inputs.tree_sha===expected.tree;
+}
+
+/** One independently reusable branch from a failed, unsealed qualification.
+ * @typedef {{branch:'full'|'hosted',origin:string,execution:FullExecution,
+ *     owners?:Array<{id:number,name:string,status:string,conclusion:string}>,
+ *     runtimeProof?:ReturnType<typeof loadFullOwnerRuntimeProof>,
+ *     hosted?:ReturnType<typeof hostedQualificationReceipt>}} IndependentQualification
+ */
+
+/** Derive complete branch evidence from a single explicitly selected attempt.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} origin Explicit prior run/attempt pair.
+ * @param {{candidate:string,tree:string,base:string,branch:string,workflow:string}} expected Frozen candidate and authority.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Independent provider and archive readers.
+ * @returns {IndependentQualification} One proven successful branch. Missing or incompatible evidence throws.
+ */
+export function loadIndependentQualification(repository,origin,expected,adapters) {
+    const identity=/^([1-9]\d*)\/([1-9]\d*)$/.exec(origin ?? '');
+    if (!identity || identity[2]!=='1' || !validIntegrationBranch(expected.branch) || expected.candidate!==expected.workflow) {
+        throw new Error('BLOCKED independent recovery needs an exact prepared feature workflow and run/attempt.');
+    }
+    const [,run_id,run_attempt]=identity;
+    const call=adapters.api;
+    const run=call(`repos/${repository}/actions/runs/${run_id}`);
+    const owner=repository.split('/')[0];
+    if (run?.id!==Number(run_id) || run.run_attempt!==Number(run_attempt)
+        || run.path!=='.github/workflows/develop-integration.yml' || run.event!=='workflow_dispatch'
+        || run.head_sha!==expected.workflow || run.head_branch!==expected.branch
+        || run.status!=='completed' || run.conclusion!=='failure'
+        || run.actor?.login!==owner || run.triggering_actor?.login!==owner
+        || !['admin','maintain'].includes(call(`repos/${repository}/collaborators/${owner}/permission`)?.permission)) {
+        throw new Error('BLOCKED independent producer is foreign, superseded or unauthorized.');
+    }
+    const jobs=maintenanceRows(call,`repos/${repository}/actions/runs/${run_id}/attempts/${run_attempt}/jobs`,'jobs');
+    const names=new Set();
+    for (const job of jobs) {
+        if (names.has(job.name) || job.run_id!==Number(run_id) || job.run_attempt!==Number(run_attempt)
+            || job.workflow_name!=='Integrate into develop' || job.status!=='completed') {
+            throw new Error('BLOCKED independent producer job inventory mixes attempts or is incomplete.');
+        }
+        names.add(job.name);
+    }
+    const outcomes=new Map(jobs.map(job=>[job.name,job.conclusion]));
+    const gate='Develop integration / Complete required CI matrix';
+    if (['Select squashed source','Prepare integration artifacts','Publish prepared integration candidate',
+        'Inherited BASIC authority'].some(name=>outcomes.get(name)!=='success')
+        || outcomes.get('Retain integration execution')!=='skipped'
+        || outcomes.get('Publish develop integration')!=='skipped') {
+        throw new Error('BLOCKED prior attempt is not an admitted unsealed qualification.');
+    }
+    const hostedFailed=outcomes.get(HOSTED_QUALIFICATION_JOB)==='failure';
+    const fullSucceeded=outcomes.get(gate)==='success';
+    const required=new Set(fullMatrixOwners().map(name=>'Develop integration / '+name));
+    const fullFailed=jobs.some(job=>required.has(job.name) && job.conclusion==='failure');
+    const hostedSucceeded=outcomes.get(HOSTED_QUALIFICATION_JOB)==='success';
+    if (!(hostedFailed && fullSucceeded || hostedSucceeded && fullFailed && !fullSucceeded)) {
+        throw new Error('BLOCKED prior attempt does not contain one successful branch and one failed sibling.');
+    }
+    const execution={run_id,run_attempt,workflow_sha:expected.workflow};
+    const artifacts=maintenanceRows(call,`repos/${repository}/actions/runs/${run_id}/artifacts`,'artifacts');
+    const basicArtifacts=artifacts.filter(row=>row.name==='develop-integration-inherited-basic');
+    if (basicArtifacts.length!==1 || basicArtifacts[0].workflow_run?.head_sha!==expected.workflow) {
+        throw new Error('BLOCKED original independent BASIC artifact is missing or ambiguous.');
+    }
+    const basic=basicArtifacts[0];
+    readFeatureBasic({artifact_id:basic.id,artifact_sha256:basic.digest},
+        {authority:expected.workflow,source:expected.candidate,tree:expected.tree,base:expected.base,run:run_id},
+        repository,adapters,false);
+    if (hostedSucceeded) {
+        const hosted=hostedQualificationReceipt(repository,execution,jobs,call,adapters);
+        if (!matchesHostedInputs(hosted.inputs,expected)) {
+            throw new Error('BLOCKED the hosted branch lacks exact comparison-scope evidence.');
+        }
+        return {branch:'hosted',origin,execution,hosted};
+    }
+    const owners=jobs.filter(job=>required.has(job.name)).map(({id,name,status,conclusion})=>({id,name,status,conclusion}));
+    verifyFeatureOwners(repository,execution,owners,call);
+    const runtimeProof=loadFullOwnerRuntimeProof(repository,execution,expected,adapters);
+    return {branch:'full',origin,execution,owners,runtimeProof};
+}
+
+/** Authenticate the exact execution archive produced by one run.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} runId Original or current sealer run.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Independent provider and archive readers.
+ * @returns {{record:Record<string,unknown>,provider:{artifact_id:number,artifact_digest:string,run_id:string}}} Parsed seal and provider identity.
+ */
+export function readFeatureExecutionArchive(repository,runId,adapters) {
+    if (!/^[1-9]\d*$/.test(runId ?? '')) throw new Error('BLOCKED invalid qualification run.');
+    const artifacts=maintenanceRows(adapters.api,`repos/${repository}/actions/runs/${runId}/artifacts`,'artifacts')
+        .filter(row=>row.name==='develop-integration-execution');
+    if (artifacts.length!==1) throw new Error('BLOCKED sealed feature execution artifact is missing or duplicated.');
+    const artifact=artifacts[0];
+    const {entries,provider}=readCoverageArtifact(repository,artifact.id,runId,artifact.digest,
+        artifact.name,['develop-execution.json'],adapters);
+    return {record:JSON.parse(entries.get('develop-execution.json').toString('utf8')),provider};
+}
+
 /** Load a sealed exact-candidate execution before scheduling another expensive FULL.
  * @param {string} repository Exact owner/repository.
  * @param {string} runId Explicit original qualification run.
@@ -356,21 +474,17 @@ export function hostedQualificationReceipt(repository,execution,jobs,call,adapte
  * @returns {{record:Record<string,unknown>,provider:{artifact_id:number,artifact_digest:string,run_id:string}}} Original complete record and provider identity; publication failure alone does not invalidate successful sealed execution.
  */
 export function loadFeatureExecution(repository,runId,expected,adapters) {
-    if (!/^[1-9]\d*$/.test(runId ?? '')) throw new Error('BLOCKED invalid prior qualification run.');
     const call=adapters.api;
-    const artifacts=maintenanceRows(call,`repos/${repository}/actions/runs/${runId}/artifacts`,'artifacts')
-        .filter(row=>row.name==='develop-integration-execution');
-    if (artifacts.length!==1) throw new Error('BLOCKED sealed feature execution artifact is missing or duplicated.');
-    const artifact=artifacts[0];
-    const transport=readCoverageArtifact(repository,artifact.id,runId,artifact.digest,
-        'develop-integration-execution',['develop-execution.json'],adapters);
-    const record=JSON.parse(transport.entries.get('develop-execution.json').toString('utf8'));
+    const {record,provider}=readFeatureExecutionArchive(repository,runId,adapters);
+    const feature=record.feature_qualification;
     if (record.schema_version!==2 || record.repository!==repository || record.candidate_sha!==expected.candidate
         || record.source_sha!==expected.candidate || record.candidate_tree!==expected.tree
         || record.expected_develop_sha!==expected.base || record.source_base!==expected.base
-        || String(record.run_id)!==runId || record.feature_qualification?.schema_version!==1
-        || record.feature_qualification.input_tree!==expected.tree) throw new Error('BLOCKED prior execution inputs changed.');
-    const jobs=verifyFeatureOwners(repository,record.feature_qualification.execution,record.native_owners,call);
+        || String(record.run_id)!==runId || ![1,2].includes(feature?.schema_version)
+        || feature.input_tree!==expected.tree) throw new Error('BLOCKED prior execution inputs changed.');
+    const jobs=verifyFeatureOwners(repository,feature.execution,record.native_owners,call);
+    const mixed=feature.schema_version===2;
+    if (mixed!==Object.hasOwn(feature,'branch_recovery')) throw new Error('BLOCKED invalid branch recovery schema.');
     const run=call(`repos/${repository}/actions/runs/${runId}`);
     if (run.status!=='completed' || run.run_attempt!==Number(record.run_attempt) || run.head_sha!==record.workflow_sha) {
         throw new Error('BLOCKED prior qualification attempt is unfinished or superseded.');
@@ -378,20 +492,42 @@ export function loadFeatureExecution(repository,runId,expected,adapters) {
     const sealJobs=record.feature_qualification.execution.run_id===runId ? jobs
         : maintenanceRows(call,`repos/${repository}/actions/runs/${runId}/attempts/${record.run_attempt}/jobs`,'jobs');
     const seal=sealJobs.filter(job=>job.name==='Retain integration execution');
-    if (seal.length!==1 || seal[0].status!=='completed' || seal[0].conclusion!=='success') {
+    if (seal.length!==1 || seal[0].status!=='completed' || seal[0].conclusion!=='success'
+        || seal[0].run_id!==Number(runId) || seal[0].run_attempt!==Number(record.run_attempt)) {
         throw new Error('BLOCKED prior execution was not independently sealed.');
     }
-    if (Object.hasOwn(record.feature_qualification,'hosted')) {
-        const origin=call(`repos/${repository}/actions/runs/${record.feature_qualification.execution.run_id}`);
-        const failures=jobs.filter(job=>!['success','skipped'].includes(job.conclusion));
-        if (origin.status!=='completed' || !['success','failure'].includes(origin.conclusion)
+    if (mixed) {
+        const recovery=feature.branch_recovery;
+        const partial=loadIndependentQualification(repository,recovery?.origin,
+            {...expected,branch:record.source_branch,
+                workflow:recovery?.branch==='full'?feature.execution.workflow_sha:feature.hosted?.workflow_sha},adapters);
+        if (recovery.branch!==partial.branch || !feature.hosted
+            || (partial.branch==='full' && (!isDeepStrictEqual(feature.execution,partial.execution)
+                || !isDeepStrictEqual(record.native_owners,partial.owners)
+                || !isDeepStrictEqual(feature.runtime_proof,partial.runtimeProof)))
+            || (partial.branch==='hosted' && !isDeepStrictEqual(feature.hosted,partial.hosted))) {
+            throw new Error('BLOCKED sealed independent branch differs from its authenticated producer.');
+        }
+    }
+    if (Object.hasOwn(feature,'hosted') && feature.branch_recovery?.branch!=='hosted') {
+        const hosted=feature.hosted;
+        const producer=mixed?{run_id:hosted.run_id,run_attempt:hosted.run_attempt,workflow_sha:hosted.workflow_sha}:feature.execution;
+        if (mixed && (!matchesHostedInputs(hosted.inputs,expected) || hosted.workflow_sha!==record.workflow_sha)) {
+            throw new Error('BLOCKED sealed fresh hosted scope differs from the qualification authority.');
+        }
+        const origin=call(`repos/${repository}/actions/runs/${producer.run_id}`);
+        const hostedJobs=producer.run_id===feature.execution.run_id ? jobs
+            : maintenanceRows(call,`repos/${repository}/actions/runs/${producer.run_id}/attempts/${producer.run_attempt}/jobs`,'jobs');
+        const failures=hostedJobs.filter(job=>!['success','skipped'].includes(job.conclusion));
+        if (origin.status!=='completed' || origin.run_attempt!==Number(producer.run_attempt)
+            || origin.head_sha!==producer.workflow_sha || !['success','failure'].includes(origin.conclusion)
             || (origin.conclusion==='failure' && (failures.length!==1
                 || failures[0].name!=='Publish develop integration' || failures[0].conclusion!=='failure'))
             || (origin.conclusion==='success' && failures.length!==0)) {
             throw new Error('BLOCKED original hosted run did not finish qualification before any failure.');
         }
-        const observed=hostedQualificationReceipt(repository,record.feature_qualification.execution,jobs,call,adapters);
-        if (!isDeepStrictEqual(record.feature_qualification.hosted,observed)) {
+        const observed=hostedQualificationReceipt(repository,producer,hostedJobs,call,adapters);
+        if (!isDeepStrictEqual(hosted,observed)) {
             throw new Error('BLOCKED sealed hosted qualification differs from provider provenance.');
         }
     }
@@ -400,11 +536,11 @@ export function loadFeatureExecution(repository,runId,expected,adapters) {
     if (runtimeRequired) {
         const runtimeProof=loadFullOwnerRuntimeProof(repository,record.feature_qualification.execution,
             {candidate:expected.candidate,base:expected.base},adapters);
-        if (JSON.stringify(record.feature_qualification.runtime_proof)!==JSON.stringify(runtimeProof)) {
+        if (!isDeepStrictEqual(record.feature_qualification.runtime_proof,runtimeProof)) {
             throw new Error('BLOCKED prior execution runtime-route proof differs from its authenticated provider artifact.');
         }
     } else if (Object.hasOwn(record.feature_qualification,'runtime_proof')) {
         throw new Error('BLOCKED historical execution has unexpected runtime-route proof schema.');
     }
-    return {record,provider:transport.provider};
+    return {record,provider};
 }

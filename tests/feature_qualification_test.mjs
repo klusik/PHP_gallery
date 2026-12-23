@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {loadFeatureExecution,verifyFeatureBasic,verifyFeatureOwners,
+import {loadFeatureExecution,loadIndependentQualification,verifyFeatureBasic,verifyFeatureOwners,
     verifyFeatureJobInventory,HOSTED_QUALIFICATION_JOB,HOSTED_QUALIFICATION_STEPS} from '../.github/scripts/feature-qualification.mjs';
 import {bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {bindRuntimePlanAdmission} from '../.github/scripts/runtime-plan-admission.mjs';
@@ -66,7 +66,7 @@ import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
 /** Build real in-memory archives and independently mutable provider evidence for a feature execution.
  * @param {boolean} [scoped=false] Include complete hosted scope and archive bytes.
  * @param {boolean} hosted Include modern hosted evidence in the retained seal.
- * @returns {{repository:string,expected:{candidate:string,tree:string,base:string},record:Record<string,unknown>,run:Record<string,unknown>,jobs:Record<string,unknown>[],api:function(string):Record<string,unknown>,download:function(string,number):Buffer}} Inert exact-source execution and provider records; no Git or network writes occur.
+ * @returns {{repository:string,expected:{candidate:string,tree:string,base:string},record:Record<string,unknown>,run:Record<string,unknown>,jobs:Record<string,unknown>[],api:function(string):Record<string,unknown>,download:function(string,number):Buffer,hostedArtifact:Record<string,unknown>,logicalProof:Record<string,unknown>}} Inert exact-source execution and provider records; no Git or network writes occur.
  */
 function featureFixture(hosted=false,scoped=false) {
     const repository='owner/gallery',candidate='a'.repeat(40),tree='b'.repeat(40),base='c'.repeat(40),authority=hosted?candidate:'d'.repeat(40);
@@ -153,7 +153,9 @@ function featureFixture(hosted=false,scoped=false) {
         if (path.endsWith('/actions/runs/100')) return structuredClone(run);
         if (path.endsWith('/actions/runs/100/attempts/1/jobs?per_page=100&page=1')) return {total_count:jobs.length,jobs:structuredClone(jobs)};
         if (path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')) {
-            const artifacts=[executionArtifact,proofArtifact,...(hosted?[hostedArtifact]:[]),...(scoped?[scopeArtifact]:[])];
+            const artifacts=[executionArtifact,proofArtifact,...(hosted?[hostedArtifact]:[]),
+                ...(scoped?[scopeArtifact,{...metadata(300,'develop-integration-inherited-basic',basicBytes,basicDigest),
+                    workflow_run:{id:100,head_sha:authority}}]:[])];
             return {total_count:artifacts.length,artifacts};
         }
         if (path.endsWith('/actions/artifacts/501')) return scopeArtifact;
@@ -163,9 +165,143 @@ function featureFixture(hosted=false,scoped=false) {
         if (path.endsWith('/actions/artifacts/300')) return metadata(300,'develop-integration-inherited-basic',basicBytes,basicDigest);
         throw new Error('Unexpected fixture API: '+path);
     };
-    return {repository,expected:{candidate,tree,base},record,run,jobs,api,hostedArtifact,
+    return {repository,expected:{candidate,tree,base},record,run,jobs,api,hostedArtifact,logicalProof,
         download:(_repository,id)=>new Map([[200,bytes],[300,basicBytes],[400,proofBytes],
             [500,hostedBytes],[501,scopeBytes]]).get(id)};
+}
+
+/** Model either direction of an admitted sibling failure without a global seal.
+ * @param {'hosted'|'full'} successful Successful independent branch.
+ * @returns {ReturnType<typeof featureFixture>} Original provider run, attempts, jobs and authentic in-memory archives.
+ */
+function independentFixture(successful) {
+    const f=featureFixture(true,true);
+    const hosted=f.jobs.find(job=>job.name==='Inherited BASIC authority');
+    hosted.name=HOSTED_QUALIFICATION_JOB;
+    for (const [index,name] of ['Select squashed source','Prepare integration artifacts',
+        'Publish prepared integration candidate','Inherited BASIC authority'].entries()) {
+        f.jobs.push({name,id:1300+index,run_id:100,run_attempt:1,
+            workflow_name:'Integrate into develop',status:'completed',conclusion:'success'});
+    }
+    for (const name of ['Retain integration execution','Publish develop integration']) {
+        f.jobs.find(job=>job.name===name).conclusion='skipped';
+    }
+    const failed=successful==='hosted' ? 'Develop integration / Complete required CI matrix' : HOSTED_QUALIFICATION_JOB;
+    f.jobs.find(job=>job.name===failed).conclusion='failure';
+    return f;
+}
+
+for (const branch of ['full','hosted']) {
+    const f=independentFixture(branch);
+    const expected={...f.expected,branch:f.run.head_branch,workflow:f.run.head_sha};
+    const verified=loadIndependentQualification(f.repository,'100/1',expected,f);
+    assert.equal(verified.branch,branch);
+    assert.equal(verified.execution.run_id,'100');
+    assert.equal(verified.execution.run_attempt,'1');
+    assert.equal(branch==='full'?verified.runtimeProof.artifact_id:verified.hosted.artifact_id,branch==='full'?400:500);
+    assert.equal(branch==='full'?verified.owners.length:verified.hosted.inputs.candidate_sha,
+        branch==='full'?fullMatrixOwners().length:expected.candidate);
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/BLOCKED/);
+    for (const patch of [{candidate:'f'.repeat(40)},{tree:'f'.repeat(40)},{base:'f'.repeat(40)},
+        {workflow:'f'.repeat(40)},{branch:'feature/other'}]) {
+        assert.throws(()=>loadIndependentQualification(f.repository,'100/1',{...expected,...patch},f),/BLOCKED/);
+    }
+    assert.throws(()=>loadIndependentQualification(f.repository,'100/2',expected,f),/exact prepared/);
+    f.run.run_attempt=2;
+    assert.throws(()=>loadIndependentQualification(f.repository,'100/1',expected,f),/superseded/);
+    f.run.run_attempt=1;
+    f.run.triggering_actor.login='other';
+    assert.throws(()=>loadIndependentQualification(f.repository,'100/1',expected,f),/unauthorized/);
+    f.run.triggering_actor.login='owner';
+    const job=f.jobs.find(row=>row.name===(branch==='hosted'?HOSTED_QUALIFICATION_JOB:'Develop integration / Complete required CI matrix'));
+    job.run_attempt=2;
+    assert.throws(()=>loadIndependentQualification(f.repository,'100/1',expected,f),/mixes attempts/);
+    job.run_attempt=1;
+    job.conclusion='failure';
+    assert.throws(()=>loadIndependentQualification(f.repository,'100/1',expected,f),/one successful branch/);
+    job.conclusion='success';
+    const changedArchive=branch==='full'?400:500;
+    assert.throws(()=>loadIndependentQualification(f.repository,'100/1',expected,{...f,
+        download:(repo,id)=>id===changedArchive?Buffer.alloc(f.download(repo,id).length):f.download(repo,id),
+    }),/digest/);
+    if (branch==='hosted') {
+        job.steps.find(step=>step.name===HOSTED_QUALIFICATION_STEPS[0]).conclusion='skipped';
+        assert.throws(()=>loadIndependentQualification(f.repository,'100/1',expected,f),/successful native hosted/);
+    } else {
+        const owner=f.jobs.findIndex(row=>row.name.startsWith('Develop integration / ') && row!==job);
+        f.jobs.splice(owner,1);
+        assert.throws(()=>loadIndependentQualification(f.repository,'100/1',expected,f),/native FULL owners are mixed, missing or duplicated/);
+    }
+}
+
+for (const branch of ['full','hosted']) {
+    const f=independentFixture(branch);
+    const expected={...f.expected,branch:f.run.head_branch,workflow:f.run.head_sha};
+    const original=loadIndependentQualification(f.repository,'100/1',expected,f);
+    const record=structuredClone(f.record);
+    record.run_id='101';
+    const feature=record.feature_qualification;
+    feature.schema_version=2;
+    feature.branch_recovery={branch,origin:'100/1'};
+    const hosted=feature.hosted;
+    const runtimeBytes=coverageFixtureZip([['full-ci-logical-owner-proof.json',Buffer.from(JSON.stringify({
+        ...f.logicalProof,workflow_run:'101',
+    }))]]);
+    if (branch==='full') {
+        record.native_owners=original.owners;
+        Object.assign(hosted,{run_id:'101',job_id:3100,artifact_id:503});
+        hosted.inputs.artifact_id=502;
+    } else {
+        record.native_owners=record.native_owners.map(({id,name,status})=>({id:id+10000,name,status,conclusion:'success'}));
+        feature.execution.run_id='101';
+        feature.runtime_proof={run_id:'101',artifact_id:401,
+            artifact_digest:'sha256:'+createHash('sha256').update(runtimeBytes).digest('hex')};
+    }
+    record.feature_qualification.basic.artifact_id=301;
+    const jobIdentity={run_id:101,run_attempt:1,workflow_name:'Integrate into develop',
+        status:'completed',conclusion:'success'};
+    const jobs=[{...jobIdentity,id:3100,name:HOSTED_QUALIFICATION_JOB,steps:[
+        ...HOSTED_QUALIFICATION_STEPS,'Retain hosted qualification inputs',
+    ].map(name=>({name,status:'completed',conclusion:'success'}))},
+    {...jobIdentity,id:3101,name:'Retain integration execution'},
+    ...(branch==='hosted'?record.native_owners.map(row=>({...jobIdentity,...row})):[])];
+    const currentRun={...f.run,id:101,conclusion:'success'};
+    const sealBytes=coverageFixtureZip([['develop-execution.json',Buffer.from(JSON.stringify(record))]]);
+    const providerRun={id:101,head_sha:record.workflow_sha};
+    const artifacts=[{id:201,name:'develop-integration-execution',expired:false,size_in_bytes:sealBytes.length,
+        digest:'sha256:'+createHash('sha256').update(sealBytes).digest('hex'),workflow_run:providerRun},
+    ...[[300,301],[500,503],[501,502]].map(([originalId,id])=>({
+        ...f.api(`repos/${f.repository}/actions/artifacts/${originalId}`),id,workflow_run:providerRun,
+    })),
+    ...(branch==='hosted'?[{id:401,name:'full-ci-logical-owner-proof',expired:false,size_in_bytes:runtimeBytes.length,
+        digest:feature.runtime_proof.artifact_digest,workflow_run:providerRun}]:[])];
+    /** Read one later completed mixed seal alongside the independently authenticated origin.
+     * @param {string} path Exact fixture provider path.
+     * @returns {Record<string,unknown>} The requested provider row or collection.
+     */
+    const api=path=>{
+        if (path.endsWith('/actions/runs/101')) return currentRun;
+        if (path.includes('/actions/runs/101/attempts/1/jobs')) return {total_count:jobs.length,jobs};
+        if (path.includes('/actions/runs/101/artifacts')) return {total_count:artifacts.length,artifacts};
+        return artifacts.find(row=>path.endsWith('/actions/artifacts/'+row.id)) ?? f.api(path);
+    };
+    /** Return the original bytes associated with each fixture artifact.
+     * @param {string} repository Exact fixture repository.
+     * @param {number} id Synthetic provider identity.
+     * @returns {Buffer} Independently hashed archive bytes.
+     */
+    const download=(repository,id)=>id===201?sealBytes:id===401?runtimeBytes:f.download(repository,new Map([[301,300],[503,500],[502,501]]).get(id) ?? id);
+    const mixed=loadFeatureExecution(f.repository,'101',f.expected,{api,download}).record;
+    assert.deepEqual(mixed.feature_qualification.execution,branch==='full'?original.execution:feature.execution);
+    assert.deepEqual(mixed.feature_qualification.hosted,hosted);
+    assert.equal(canReuseHostedQualification(mixed,expected.workflow,()=>({object:{sha:hosted.inputs.main_sha}})),true);
+    assert.equal(mixed.feature_qualification.branch_recovery.origin,'100/1');
+    assert.equal(mixed.feature_qualification.hosted.run_id,branch==='hosted'?'100':'101');
+    jobs[1].conclusion='failure';
+    assert.throws(()=>loadFeatureExecution(f.repository,'101',f.expected,{api,download}),/independently sealed/);
+    jobs[1].conclusion='success';
+    f.run.run_attempt=2;
+    assert.throws(()=>loadFeatureExecution(f.repository,'101',f.expected,{api,download}),/superseded/);
 }
 
 {

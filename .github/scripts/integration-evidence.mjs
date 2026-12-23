@@ -70,7 +70,7 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
     const requiredLabels=evidenceMatrixOwners(payload.native_owners,repository,identity.workflow_sha,call);
     const authorityMode=Object.hasOwn(payload,'authority_update');
     const featureMode=payload.schema_version===2;
-    if (featureMode && (authorityMode || payload.feature_qualification?.schema_version!==1
+    if (featureMode && (authorityMode || ![1,2].includes(payload.feature_qualification?.schema_version)
         || payload.feature_qualification.input_tree!==identity.candidate_tree || sourceSha!==identity.candidate_sha)) {
         throw new Error('BLOCKED malformed versioned feature integration evidence.');
     }
@@ -204,11 +204,15 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
     }
     if (featureMode) {
         const feature=payload.feature_qualification;
-        const original=loadFeatureExecution(repository,feature.execution?.run_id,
+        const sealRun=feature.schema_version===2?identity.run_id:feature.execution?.run_id;
+        const original=loadFeatureExecution(repository,sealRun,
             {candidate:identity.candidate_sha,tree:identity.candidate_tree,base:developBase},
             {...adapters.inheritedBasicArtifacts,api:call,download:adapters.executionArtifacts?.download ?? adapters.inheritedBasicArtifacts?.download});
         if (!isDeepStrictEqual(feature.execution,original.record.feature_qualification.execution)
-            || !isDeepStrictEqual(owners,original.record.native_owners)) throw new Error('BLOCKED reused feature execution differs from its sealed source.');
+            || !isDeepStrictEqual(owners,original.record.native_owners)
+            || (feature.schema_version===2 && !isDeepStrictEqual(feature,original.record.feature_qualification))) {
+            throw new Error('BLOCKED reused feature execution differs from its sealed source.');
+        }
         verifyFeatureBasic(feature.basic,{authority:identity.workflow_sha,source:sourceSha,tree:identity.candidate_tree,
             base:developBase,run:identity.run_id},repository,{...adapters.inheritedBasicArtifacts,api:call});
         const stages=['Select squashed source','Prepare integration artifacts','Publish prepared integration candidate',

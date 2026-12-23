@@ -1080,7 +1080,7 @@ for (const [label,change] of [
     assert.match(fullJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m,
         'FULL must wait for selected source, prepared candidate and independent BASIC');
     const fullCondition=fullJob.match(/^    if: \$\{\{ ([^\n]+) \}\}$/m)?.[1] ?? '';
-    const expectedFullCondition="!cancelled() && inputs.qualified_run == '' && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha";
+    const expectedFullCondition="!cancelled() && inputs.qualified_run == '' && needs.publish-candidate.outputs.reuse_branch != 'full' && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha";
     assert.equal(fullCondition,expectedFullCondition,
         'FULL must require cancellation safety, successful direct dependencies and the BASIC-qualified final source SHA');
     assert.match(fullJob,/checkout_ref: \$\{\{ needs\.publish-candidate\.outputs\.candidate_sha \}\}/,
@@ -1093,6 +1093,10 @@ for (const [label,change] of [
             optional:{prepare:'success','inherited-basic':{result:'success'}},expected:true},
         {name:'sealed execution suppresses duplicate FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
             optional:{},qualifiedRun:'123',expected:false},
+        {name:'independent FULL suppresses duplicate FULL',cancelled:false,select:'success',publish:'success',
+            candidate:sourceSha,source:sourceSha,optional:{},reuseBranch:'full',expected:false},
+        {name:'independent hosted still requires fresh FULL',cancelled:false,select:'success',publish:'success',
+            candidate:sourceSha,source:sourceSha,optional:{},reuseBranch:'hosted',expected:true},
         ...['failure','skipped','cancelled'].map(result=>({name:'shared admission '+result+' blocks FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
             optional:{'inherited-basic':{result}},expected:false})),
         ...['failure','skipped','cancelled'].flatMap(result=>[
@@ -1106,7 +1110,8 @@ for (const [label,change] of [
     ];
     for (const scenario of fullConditionCases) {
         const needs={select:{result:scenario.select,outputs:{source_sha:scenario.source}},
-            'publish-candidate':{result:scenario.publish,outputs:{candidate_sha:scenario.candidate,final_source_sha:scenario.qualified ?? scenario.source}},
+            'publish-candidate':{result:scenario.publish,outputs:{candidate_sha:scenario.candidate,final_source_sha:scenario.qualified ?? scenario.source,
+                reuse_branch:scenario.reuseBranch ?? ''}},
             'inherited-basic':{result:'success'},...scenario.optional};
         const inputs={qualified_run:scenario.qualifiedRun ?? '',recover_existing:false};
         assert.equal(runInNewContext(executableFullCondition,{cancelled:()=>scenario.cancelled,needs,inputs}),scenario.expected,
@@ -1130,7 +1135,7 @@ for (const [label,change] of [
     const finalPublisher=workflow.match(/^  publish-develop:\n([\s\S]*)/m)?.[1] ?? '';
     const publicationCondition=finalPublisher.match(/^    if: \$\{\{ ([^\n]+) \}\}$/m)?.[1] ?? '';
     assert.match(publicationCondition,/needs\.inherited-basic\.result == 'success' && needs\.hosted-qualification\.result == 'success' && needs\.retain-execution\.result == 'success'/);
-    assert.match(publicationCondition,/needs\.full\.result == 'success' \|\| \(inputs\.qualified_run != '' && needs\.full\.result == 'skipped'\)/);
+    assert.match(publicationCondition,/needs\.full\.result == 'success' \|\| \(\(inputs\.qualified_run != '' \|\| needs\.publish-candidate\.outputs\.reuse_branch == 'full'\) && needs\.full\.result == 'skipped'\)/);
     const sourceCleanup=finalPublisher.match(/^      - id: cleanup\n([\s\S]*?)(?=^      - name: Retain cleanup)/m)?.[1] ?? '';
     assert.match(sourceCleanup, /node --input-type=module <<'NODE'\n[\s\S]+?validIntegrationBranch[\s\S]+?^ *NODE\n *\[\[/m,
         'Cleanup must close the JavaScript input before running the leased shell operations.');

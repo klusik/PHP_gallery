@@ -328,6 +328,37 @@ independently revalidate hosted reuse and verify that the native hosted steps
 were skipped exactly on that path. Reconcile provider state after any lost
 reply.
 
+### Recover one complete branch before sealing
+
+For an admitted exact prepared feature candidate with one successful branch
+and a failed sibling, dispatch the standard workflow with
+`branch_run=RUN/1`. Select the same source branch and exact workflow SHA.
+Selection verifies the original failed dispatch, the original and triggering
+maintainer, successful admission jobs, identical A/P/tree/W, the complete
+successful branch and its authenticated retained artifacts. Only an
+unsuperseded first attempt is eligible. GitHub reruns reuse original inputs and
+actor privileges and may retain upstream jobs from an earlier attempt.
+The installed evidence readers require independently authenticated producer
+attempts, so mixed native reruns are ineligible.
+
+Hosted reuse checks the successful native job and its steps, report and input
+scope, and the same live main. FULL reuse checks the required native owners
+and the complete runtime aggregate. The scheduler retains the normal
+preparation, latest BASIC, current frozen-P comparison and shared preflight.
+Incompatible or unavailable original evidence schedules both branches. A
+prepared SHA change also schedules both branches. A later evidence or lease
+change blocks sealing or publication.
+
+The schema-2 feature evidence in the existing execution seal records the
+recovered branch and prior run/attempt, the original FULL producer and owner
+IDs, and the hosted producer and artifact identities. The successful sibling
+can supply evidence only after the current attempt also passes its required
+branch. The sealer and the protected publisher independently reproduce that
+evidence. The publisher requires the complete current seal and verifies the
+existing status and lease contract. Publication-only recovery also accepts
+valid mixed seals. Release evidence readers authenticate the completed seal
+on the publishing attempt for a mixed record.
+
 ## Integration diagnostics and timing observations (#476)
 
 The ordinary adverse-path diagnostics job is read-only, has no downstream

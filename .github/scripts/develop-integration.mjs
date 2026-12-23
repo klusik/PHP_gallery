@@ -19,9 +19,11 @@ import {fullMatrixOwners,requireCurrentWorkflowOwners,advisoryMatrixOwners} from
 import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
 import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS,equivalentQualificationHeader} from './runtime-plan-admission.mjs';
-import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
+import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,readFeatureExecutionArchive,loadIndependentQualification,matchesHostedInputs,
+    loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
     verifyFeatureJobInventory,hostedQualificationReceipt,HOSTED_QUALIFICATION_JOB,HOSTED_QUALIFICATION_STEPS} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {readFileSync} from 'node:fs';
 import {validIntegrationBranch} from './integration-branches.mjs';
 
@@ -240,13 +242,13 @@ function requireFeatureDispatch(context,run,call) {
  *     check_suite:{id:number},details_url:string|null}} VerifiedCheckRun
  */
 /** Integration request bound to the user-selected feature source and observed develop lease.
- * @typedef {{branch:string,sourceSha:string,candidateSha:string,expectedDevelopSha:string,sourceBase:string,basicRunId:number|string,basicRunAttempt:number|string,integrationCheckId?:number,matrixCheckId?:number,basicArtifactId?:number,basicArtifactDigest?:string,qualifiedRun?:string}} IntegrationRequest
+ * @typedef {{branch:string,sourceSha:string,candidateSha:string,expectedDevelopSha:string,sourceBase:string,basicRunId:number|string,basicRunAttempt:number|string,integrationCheckId?:number,matrixCheckId?:number,basicArtifactId?:number,basicArtifactDigest?:string,qualifiedRun?:string,branchRun?:string}} IntegrationRequest
  */
 /** Retained protocol shared by normal integration and no-ref-write owner recovery.
  * @typedef {{schema_version:1|2,repository:string,source_branch:string,source_sha:string,candidate_sha:string,candidate_tree:string,expected_develop_sha:string,source_base:string,workflow_sha:string,workflow_path:string,run_id:string,run_attempt:string,basic_profile:string[],native_owners:Array<{id:number,name:string,status:string,conclusion:string}>,check_run_id?:number,matrix_check_run_id?:number,matrix_status_id?:number,matrix_status_target_url?:string,winapp_version?:WinappVersionProof,feature_qualification?:import('./feature-qualification.mjs').FeatureQualification,recovery_mode?:'existing-develop',observed_develop_sha?:string,ref_write?:boolean,authority_update?:{anchor:ReturnType<typeof loadIntegrationQualification>,inherited_basic:Record<string,unknown>}}} IntegrationEvidenceRecord
  */
 /** Protected workflow identity taken from the current GitHub Actions environment.
- * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,hostedEvidence?:boolean,stage?:'execution'|'publication',qualifiedRun?:string}} WorkflowContext
+ * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,hostedEvidence?:boolean,stage?:'execution'|'publication',qualifiedRun?:string,branchRun?:string}} WorkflowContext
  */
 
 /** Require an exact selected branch SHA and current observed develop SHA.
@@ -331,14 +333,13 @@ export function requireMatchingQualificationAuthority(record,authority,call) {
  */
 export function canReuseHostedQualification(record,authority,call,branch=record.source_branch) {
     const hosted=record.feature_qualification?.hosted;
-    if (!hosted || record.feature_qualification.execution.workflow_sha!==authority
+    if (!hosted || hosted.workflow_sha!==authority
         || authority!==record.candidate_sha || branch!==record.source_branch) return false;
     const repository=record.repository;
     if (hosted.inputs) {
         const inputs=hosted.inputs;
-        if (inputs.schema_version!==1 || inputs.candidate_sha!==record.candidate_sha
-            || inputs.base_sha!==record.expected_develop_sha || inputs.tree_sha!==record.candidate_tree
-            || hosted.workflow_sha!==authority) return false;
+        if (!matchesHostedInputs(inputs,{candidate:record.candidate_sha,base:record.expected_develop_sha,
+            tree:record.candidate_tree})) return false;
         // Exact W and A freeze runner, runtime, fixture, audit and checkout contracts.
         // The independently resolved main ref is the remaining authoring input.
         const main=call(`repos/${repository}/git/ref/heads/main`)?.object?.sha;
@@ -1013,7 +1014,7 @@ function loadTrustedBasicEvidence(request,context,call) {
  * @param {WorkflowContext} context Current main-owned workflow identity.
  * @param {string} repository Configured owner/repository.
  * @param {GithubApi} call Authenticated GitHub API adapter.
- * @returns {{branch:string,sourceSha:string,expectedDevelopSha:string,sourceBase:string,basicRunId:string,basicRunAttempt:string,reuseHosted:boolean,reuseBasic?:{artifactId:number,digest:string}}} Exact selected source and evidence inputs for preparation.
+ * @returns {{branch:string,sourceSha:string,expectedDevelopSha:string,sourceBase:string,basicRunId:string,basicRunAttempt:string,reuseHosted:boolean,reuseBranch?:string,reuseBasic?:{artifactId:number,digest:string}}} Exact selected source and evidence inputs for preparation.
  * @param {boolean} recovery Whether to authenticate owner recovery of an already-qualified, unchanged develop head.
  */
 export function selectDevelopIntegration(branch,context,repository,call,recovery=false) {
@@ -1052,6 +1053,24 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
         {candidate:sourceSha,tree:source.commit.tree.sha,base:expectedDevelopSha},{api:path=>call(path)}) : null;
     if (prior) requireMatchingQualificationAuthority(prior.record,context.headSha,call);
     const reuseHosted=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,branch);
+    let reuseBranch='';
+    if (context.branchRun) {
+        if (recovery || context.qualifiedRun || !context.featureQualification) {
+            throw new Error('BLOCKED independent recovery requires a standard feature qualification.');
+        }
+        try {
+            const partial=loadIndependentQualification(repository,context.branchRun,
+                {candidate:sourceSha,tree:source.commit.tree.sha,base:expectedDevelopSha,branch,workflow:context.headSha},
+                {api:path=>call(path)});
+            if (partial.branch==='hosted'
+                && call(`repos/${repository}/git/ref/heads/main`)?.object?.sha!==partial.hosted.inputs.main_sha) {
+                throw new Error('BLOCKED hosted comparison scope changed.');
+            }
+            reuseBranch=partial.branch;
+        } catch (error) {
+            process.stdout.write('Independent qualification not reused. Running both branches. '+error.message+'\n');
+        }
+    }
     const runs=completeRows(call,'repos/'+repository+'/actions/workflows/candidate-preparation.yml/runs?branch='
         +encodeURIComponent(branch)+'&head_sha='+sourceSha,'workflow_runs');
     const exact=runs.filter(run=>run.head_branch===branch && run.head_sha===sourceSha
@@ -1064,6 +1083,7 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
     if (recovery) requirePreviousFull(call,repository,sourceSha,latest);
     return {branch,sourceSha,expectedDevelopSha,sourceBase:expectedDevelopSha,
         basicRunId:String(latest.id),basicRunAttempt:String(latest.run_attempt),reuseHosted,
+        ...(reuseBranch?{reuseBranch}:{}),
         ...(reuseHosted?{reuseBasic:{artifactId:prior.record.feature_qualification.basic.artifact_id,
             digest:prior.record.feature_qualification.basic.artifact_sha256}}:{})};
 }
@@ -1191,18 +1211,31 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     let owners=jobs.filter(job=>FULL_OWNERS.some(name=>job.name==='Develop integration / '+name))
         .map(job=>({id:job.id,name:job.name,status:job.status,conclusion:job.conclusion}));
     let runtimeProof=null;
-    let prior=null;
+    let prior=null,partial=null;
+    if (request.qualifiedRun && request.branchRun) throw new Error('BLOCKED conflicting qualification recovery inputs.');
     if (request.qualifiedRun) {
         prior=loadFeatureExecution(repository,String(request.qualifiedRun),
             {candidate:request.candidateSha,tree,base:request.expectedDevelopSha},{api:path=>call(path)});
         requireMatchingQualificationAuthority(prior.record,context.headSha,call);
         execution=prior.record.feature_qualification.execution;owners=prior.record.native_owners;
     }
+    if (request.branchRun) {
+        if (!context.hostedEvidence) throw new Error('BLOCKED independent recovery needs the full hosted evidence contract.');
+        partial=loadIndependentQualification(repository,request.branchRun,
+            {candidate:request.candidateSha,tree,base:request.expectedDevelopSha,
+                branch:request.branch,workflow:context.headSha},{api:path=>call(path)});
+        if (partial.branch==='full') {
+            execution=partial.execution;
+            owners=partial.owners;
+        } else if (partial.hosted.inputs.main_sha!==winappVersion.main_sha) {
+            throw new Error('BLOCKED independent hosted comparison scope changed.');
+        }
+    }
     verifyFeatureOwners(repository,execution,owners,path=>call(path));
     const runtimeRequired=verifyFeatureBasic(basic,{authority:context.headSha,source:request.sourceSha,tree,
         base:request.expectedDevelopSha,run:runId},repository,{api:path=>call(path)});
     if (runtimeRequired) {
-        runtimeProof=prior?.record.feature_qualification.runtime_proof
+        runtimeProof=partial?.runtimeProof ?? prior?.record.feature_qualification.runtime_proof
             ?? loadFullOwnerRuntimeProof(repository,execution,
                 {candidate:request.candidateSha,base:request.expectedDevelopSha},{api:path=>call(path)});
         if (runtimeProof.run_id!==execution.run_id || !Number.isSafeInteger(runtimeProof.artifact_id)
@@ -1229,25 +1262,42 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     const allowed=new Set([...auxiliary,stage,'Publish develop integration','Retain integration execution',
         ...FULL_OWNERS.map(name=>'Develop integration / '+name),'Develop integration / Authoritative release audit',
         ...advisoryMatrixOwners().map(name=>'Develop integration / '+name)]);
-    if (request.qualifiedRun) allowed.add('Develop integration');
+    if (request.qualifiedRun || partial?.branch==='full') allowed.add('Develop integration');
     verifyFeatureJobInventory(jobs,allowed,Number(runId),Number(attempt));
+    if (partial?.branch==='full') {
+        const skipped=jobs.filter(job=>job.name==='Develop integration');
+        if (skipped.length!==1 || skipped[0].status!=='completed' || skipped[0].conclusion!=='skipped'
+            || skipped[0].run_id!==Number(runId) || skipped[0].run_attempt!==Number(attempt)
+            || skipped[0].workflow_name!=='Integrate into develop'
+            || jobs.some(job=>job.name.startsWith('Develop integration / '))) {
+            throw new Error('BLOCKED current FULL work differs from the independent reuse decision.');
+        }
+    }
     let hosted=null;
+    let branchRecovery=partial ? {branch:partial.branch,origin:partial.origin}
+        : prior?.record.feature_qualification.branch_recovery;
     if (context.hostedEvidence) {
-        const reuse=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,request.branch);
-        if (reuse) {
-            if (basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
+        const sealedReuse=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,request.branch);
+        if (sealedReuse || partial?.branch==='hosted') {
+            if (sealedReuse && basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
                 throw new Error('BLOCKED resumed BASIC report differs from the original authenticated bytes.');
             }
             const basicJob=jobs.find(row=>row.name==='Inherited BASIC authority');
             const hostedJob=jobs.find(row=>row.name===HOSTED_QUALIFICATION_JOB);
             const expectedSteps=[
                 ...HOSTED_QUALIFICATION_STEPS.map(name=>[hostedJob,name,'skipped']),
-                ...(prior.record.feature_qualification.hosted.inputs
+                ...((partial?.hosted ?? prior?.record.feature_qualification.hosted)?.inputs
                     ? [[hostedJob,'Retain hosted qualification inputs','skipped']] : []),
                 [hostedJob,'Reuse authenticated hosted qualification','success'],
-                [basicJob,'Verify candidate and shared qualification contracts','skipped'],
-                [basicJob,'Evaluate source against trusted BASIC authority','skipped'],
-                [basicJob,'Restore authenticated independent BASIC','success'],
+                ...(sealedReuse ? [
+                    [basicJob,'Verify candidate and shared qualification contracts','skipped'],
+                    [basicJob,'Evaluate source against trusted BASIC authority','skipped'],
+                    [basicJob,'Restore authenticated independent BASIC','success'],
+                ] : [
+                    [basicJob,'Verify candidate and shared qualification contracts','success'],
+                    [basicJob,'Evaluate source against trusted BASIC authority','success'],
+                    [basicJob,'Restore authenticated independent BASIC','skipped'],
+                ]),
             ];
             for (const [job,name,conclusion] of expectedSteps) {
                 const steps=job.steps?.filter(step=>step.name===name);
@@ -1255,7 +1305,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
                     throw new Error('BLOCKED resumed stage differs from the authenticated reuse decision: '+name);
                 }
             }
-            hosted=prior.record.feature_qualification.hosted;
+            hosted=partial?.hosted ?? prior.record.feature_qualification.hosted;
         } else {
             const receipt=hostedQualificationReceipt(repository,{run_id:runId,run_attempt:attempt,
                 workflow_sha:context.headSha},jobs,call);
@@ -1263,17 +1313,25 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
                 || receipt.inputs.base_sha!==request.expectedDevelopSha || receipt.inputs.tree_sha!==tree)) {
                 throw new Error('BLOCKED fresh hosted qualification scope differs from candidate inputs.');
             }
-            // Retain a reusable receipt only alongside the original FULL.
-            if (!prior) hosted=receipt;
+            // A new hosted execution replaces any independently recovered hosted branch.
+            if (branchRecovery?.branch==='hosted') branchRecovery=undefined;
+            if (!prior || branchRecovery?.branch==='full') hosted=receipt;
         }
     }
     const record={schema_version:2,repository,source_branch:request.branch,source_sha:request.sourceSha,
         candidate_sha:request.candidateSha,candidate_tree:tree,expected_develop_sha:request.expectedDevelopSha,
         source_base:request.sourceBase,workflow_sha:context.headSha,workflow_path:WORKFLOW_PATH,
         run_id:runId,run_attempt:attempt,basic_profile:BASIC_PROFILE,native_owners:owners,
-        feature_qualification:{schema_version:1,input_tree:tree,basic,execution,
+        feature_qualification:{schema_version:branchRecovery?2:1,input_tree:tree,basic,execution,
+            ...(branchRecovery?{branch_recovery:branchRecovery}:{}),
             ...(runtimeProof?{runtime_proof:runtimeProof}:{}),...(hosted?{hosted}:{})},
         winapp_version:winappVersion};
+    if (branchRecovery && context.stage==='publication') {
+        const sealed=readFeatureExecutionArchive(repository,runId,{api:path=>call(path)});
+        if (!isDeepStrictEqual(record,sealed.record)) {
+            throw new Error('BLOCKED independent branch evidence differs from the current complete execution seal.');
+        }
+    }
     return {plan:{branch:'develop',oldSha:develop,newSha:request.candidateSha},record};
 }
 
