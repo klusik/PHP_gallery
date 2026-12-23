@@ -270,7 +270,7 @@ function parse_php_audit_metrics(string $stdout): array
 }
 
 /**
- * Extract a bounded, single-line failure reason from a Node fixture's output.
+ * Extract a bounded, single-line failure reason from a PHP or Node fixture's output.
  *
  * @param string $output Captured stdout and stderr from the owned child.
  * @return string Assertion or runtime error text, empty when no recognized reason exists.
@@ -281,7 +281,7 @@ function node_failure_detail(string $output): string
         preg_replace('/\x1B\[[0-?]*[ -\/]*[@-~]/', '', $output) ?? $output;
     if (
         preg_match(
-            '/^(?:BROWSER FAIL(?: #[0-9]+)?|AssertionError(?: \[[^\r\n]+\])?|Error|TypeError|SyntaxError|RangeError):[^\r\n]*/m',
+            '/^(?:(?:PHP )?Fatal error|BROWSER FAIL(?: #[0-9]+)?|FAIL|AssertionError(?: \[[^\r\n]+\])?|Error|TypeError|SyntaxError|RangeError):[^\r\n]*/m',
             $output,
             $matches,
         ) !== 1

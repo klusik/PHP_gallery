@@ -75,6 +75,7 @@ namespace {
     use function Gallery\Services\presentation_picture_game_schema_status;
     use function Gallery\Services\presentation_schema_assert_known;
     use function Gallery\Services\presentation_schema_assert_write_available;
+    use function Gallery\Services\presentation_links_schema_status;
     use function Gallery\Services\presentation_schema_health_definitions;
     use function Gallery\Services\presentation_schema_render_available;
     use function Gallery\Services\presentation_voting_schema_status;
@@ -109,6 +110,66 @@ namespace {
         if (!$condition) {
             presentation_policy_fail($message);
         }
+    }
+
+    $table = 'presentation_links';
+    $objects = [
+        ['table', $table],
+        ['column', 'id'],
+        ['column', 'code'],
+        ['column', 'fingerprint'],
+        ['column', 'gallery_kind'],
+        ['column', 'gallery_id'],
+        ['column', 'settings_json'],
+        ['column', 'created_at'],
+        ['index', 'presentation_links_code'],
+        ['index', 'presentation_links_fingerprint'],
+    ];
+    foreach ([
+        ['available', []],
+        ['missing', ['presentation_links_code' => 'missing']],
+        ['unknown', [
+            $table => 'missing',
+            'presentation_links_code' => 'missing',
+            'presentation_links_fingerprint' => 'unknown',
+        ]],
+    ] as [$state, $states]) {
+        $queries = [];
+        schema_inspection_set_query_executor_for_tests(static function (
+            string $type,
+            string $table,
+            string $object,
+        ) use (&$queries, $states): bool {
+            $queries[] = [$type, $table, $object];
+            $state = $states[$object] ?? 'available';
+            if ($state === 'unknown') {
+                throw new RuntimeException('Private index inspection failure');
+            }
+            return $state === 'available';
+        });
+        $requirements = [];
+        $expectedQueries = [];
+        foreach ($objects as [$type, $object]) {
+            $objectState = $states[$object] ?? 'available';
+            $expectedQueries[] = [$type, $table, $object];
+            $requirements[] = [
+                'state' => $objectState,
+                'object_type' => $type,
+                'table' => $table,
+                'object' => $object,
+                'error_code' => $objectState === 'unknown' ? 'inspection_failed' : '',
+                'diagnostic' => $objectState === 'unknown' ? 'Database schema inspection failed.' : '',
+            ];
+        }
+        $expected = ['state' => $state, 'feature' => 'presentation.links', 'requirements' => $requirements];
+        presentation_policy_assert(
+            presentation_links_schema_status() === $expected && $queries === $expectedQueries,
+            'Short links must inspect the table, columns and both indexes in order.',
+        );
+        presentation_policy_assert(
+            presentation_links_schema_status() === $expected && $queries === $expectedQueries,
+            'Short links must cache all results, including missing and unknown requirements.',
+        );
     }
 
     $queryCount = 0;

@@ -17,6 +17,14 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
+ * Native crash statuses emitted as negative POSIX signals by child process owners.
+ * @var list<int> Units: exit status. Scope: explicit child results only.
+ * Consumers: failure inventory classification. Rationale: SIGILL, SIGABRT,
+ * SIGBUS, SIGFPE and SIGSEGV identify native termination without assigning a root cause.
+ */
+const FAILURE_INVENTORY_NATIVE_CRASH_STATUSES = [-4, -6, -7, -8, -11];
+
+/**
  * Remove recognizable credentials and current private environment values from diagnostic text.
  * @param array<int|string,mixed>|string|int|float|bool|null $value Decoded JSON tree with keyed child values.
  * @return array<int|string,mixed>|string|int|float|bool|null Redacted tree with its original value types.
@@ -26,7 +34,7 @@ function failure_inventory_redact(mixed $value): mixed
     if (is_array($value)) {
         foreach ($value as $key => $child) {
             $value[$key] = is_string($key)
-                && preg_match('/^(?:password|passwd|secret|token|credential|api[_-]?key|authorization)$/i', $key)
+                && preg_match('/^(?:password|passwd|secret|token|credential|api[_-]?key|authorization|cookie|csrf(?:[_-]?token)?)$/i', $key)
                 ? '[redacted]' : failure_inventory_redact($child);
         }
         return $value;
@@ -44,7 +52,7 @@ function failure_inventory_redact(mixed $value): mixed
     return preg_replace(
         ['~(https?://)[^/\s@]+@~i', '~\b(?:gh[pousr]_|github_pat_)[a-z0-9_]+~i',
             '~\b(Bearer|Basic)\s+[a-z0-9+/=_.-]+~i',
-            '~\b(password|passwd|secret|token|api[_-]?key)(["\']?\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;&]+)~i'],
+            '~\b(password|passwd|secret|token|api[_-]?key|cookie|csrf(?:[_-]?token)?|sig)(["\']?\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;&]+)~i'],
         ['$1[redacted]@', '[redacted]', '$1 [redacted]', '$1$2[redacted]'],
         $value,
     ) ?? '[redacted]';
@@ -97,6 +105,18 @@ function failure_inventory_read(string $path, ?string $root = null): array
 {
     $bytes = is_file($path) ? @file_get_contents($path) : false;
     $report = is_string($bytes) ? json_decode($bytes, true) : null;
+    return failure_inventory_rows(is_array($report) ? $report : null, $path, $root);
+}
+
+/**
+ * Normalize decoded owner evidence for the diagnostic inventory and Actions.
+ * @param array<string,mixed>|null $report Original producer report, null when unreadable.
+ * @param string $path Original evidence path.
+ * @param string|null $root Repository root for local progress liveness checks.
+ * @return list<array<string,mixed>> Diagnostic occurrences with original status and provenance.
+ */
+function failure_inventory_rows(?array $report, string $path, ?string $root = null): array
+{
     $source = $report['source'] ?? $report['frozen'] ?? null;
     $run = $report['run'] ?? $report['diagnostic_run'] ?? null;
     $localObservations = $report['local_preflight']['details']['observations']
@@ -112,6 +132,7 @@ function failure_inventory_read(string $path, ?string $root = null): array
         'platform' => $report['platform'] ?? null,
         'database' => $report['parallel_owner']['database'] ?? $report['database_owner_policy']['database'] ?? $databaseObservation,
     ];
+    $owner = $report['parallel_owner']['owner'] ?? $report['profile'] ?? null;
     $rows = [];
     /**
      * Append one result while preserving distinct evidence coordinates.
@@ -123,7 +144,7 @@ function failure_inventory_read(string $path, ?string $root = null): array
      * @return void
      */
     $append = static function (array $entry, ?string $suite, ?string $test, string $pointer, array $parent = []) use (
-        &$rows, $path, $source, $run, $environment,
+        &$rows, $path, $source, $run, $environment, $owner,
     ): void {
         $rawStatus = $entry['status'] ?? $entry['conclusion'] ?? null;
         $rawStatus = is_string($rawStatus) ? $rawStatus : null;
@@ -135,6 +156,30 @@ function failure_inventory_read(string $path, ?string $root = null): array
             in_array($status, ['MISSING', 'INCOMPLETE', 'NOT_RUN'], true) => 'evidence',
             in_array($status, ['PASS', 'SKIP'], true) => strtolower($status),
             default => 'failure',
+        };
+        $phase = $entry['phase'] ?? $entry['stage'] ?? $parent['details']['progress_snapshot']['phase'] ?? null;
+        $exit = $entry['exit_code'] ?? $entry['process']['exit_code'] ?? null;
+        $reason = $entry['reason'] ?? $entry['summary'] ?? null;
+        $browser = $entry['browser'] ?? [];
+        $cause = match (true) {
+            $status === 'TIMEOUT' => 'timeout',
+            $status === 'CANCELLED' => 'cancellation',
+            in_array($status, ['MISSING', 'INCOMPLETE', 'NOT_RUN'], true) => 'incomplete_evidence',
+            in_array($status, ['PASS', 'SKIP'], true) => null,
+            ($browser['category'] ?? null) === 'protocol-timeout' => 'protocol_timeout',
+            ($browser['category'] ?? null) === 'protocol' => 'protocol_failure',
+            ($browser['category'] ?? null) === 'startup' => 'startup_failure',
+            ($browser['category'] ?? null) === 'teardown' => 'teardown_failure',
+            ($browser['category'] ?? null) === 'timeout' => 'timeout',
+            ($browser['category'] ?? null) === 'dependency' => 'infrastructure_failure',
+            in_array($exit, FAILURE_INVENTORY_NATIVE_CRASH_STATUSES, true) => 'native_crash',
+            ($entry['permission_refused'] ?? false) === true => 'permission_refusal',
+            ($entry['baseline_failure_confirmed'] ?? false) === true => 'baseline_defect',
+            ($entry['application_regression_confirmed'] ?? false) === true => 'application_regression',
+            ($entry['environment_problem'] ?? false) === true && $phase === 'startup' => 'startup_failure',
+            ($entry['environment_problem'] ?? false) === true => 'infrastructure_failure',
+            $phase === 'fixture-setup' => 'fixture_failure',
+            default => 'unclassified_failure',
         };
         $references = array_values(array_filter([
             $path . '#' . $pointer,
@@ -151,14 +196,16 @@ function failure_inventory_read(string $path, ?string $root = null): array
         }
         $rows[] = failure_inventory_redact([
             'source' => $source, 'run' => $run, 'environment' => $environment,
+            'owner' => $owner, 'cause' => $cause, 'duration_seconds' => $entry['duration_seconds'] ?? null,
+            'coverage' => $entry['counts'] ?? null, 'browser' => $browser,
             'suite' => $suite, 'test' => $test, 'original_status' => $rawStatus,
             'status' => $status, 'category' => $category,
             'completed_child' => ($entry['completed_child'] ?? false) === true,
-            'phase' => $entry['phase'] ?? $entry['stage'] ?? $parent['details']['progress_snapshot']['phase'] ?? null,
-            'exit_code' => $entry['exit_code'] ?? $entry['process']['exit_code'] ?? null,
+            'phase' => $phase,
+            'exit_code' => $exit,
             'assertion_location' => $entry['assertion_location'] ?? $entry['location'] ?? null,
             'expected' => $entry['expected'] ?? null, 'actual' => $entry['actual'] ?? null,
-            'reason' => $entry['reason'] ?? $entry['summary'] ?? null,
+            'reason' => $reason,
             'dependency' => $entry['dependency'] ?? null,
             'reproduction' => $suite === null ? null : ['suite' => $suite, 'environment' => $environment],
             'evidence' => $references,
@@ -260,7 +307,7 @@ function failure_inventory_read(string $path, ?string $root = null): array
             continue;
         }
         $pointer = isset($report['tasks']) ? '/tasks/' . $taskIndex : '';
-        $suite = is_string($task['id'] ?? null) && $task['id'] !== 'local-preflight' ? $task['id'] : null;
+        $suite = is_string($task['id'] ?? null) ? $task['id'] : null;
         $details = (array) ($task['details'] ?? []);
         $append((array) ($details['process'] ?? []) + $task, $suite, null, $pointer, $task);
         foreach (['tests', 'fixture_errors', 'fixture_skips', 'partition_processes'] as $collection) {
@@ -321,6 +368,94 @@ function failure_inventory_read(string $path, ?string $root = null): array
         }
     }
     return $rows;
+}
+
+/**
+ * Read the harness's latest typed Chromium failure record without copying child output.
+ * @param string $output Captured process output containing the optional browser record.
+ * @return array<string,string|int|null> Allowlisted scalar browser observations, empty if absent or malformed.
+ */
+function failure_inventory_browser(string $output): array
+{
+    if (!preg_match_all('/^BROWSER FAILURE (\{[^\r\n]+\})$/m', $output, $matches)) {
+        return [];
+    }
+    $record = json_decode(end($matches[1]), true);
+    if (!is_array($record) || !in_array($record['category'] ?? null, [
+        'dependency', 'startup', 'protocol', 'protocol-timeout', 'application', 'timeout', 'teardown',
+    ], true)) {
+        return [];
+    }
+    $fields = [
+        'category' => $record['category'], 'phase' => $record['phase'] ?? null,
+        'endpoint_state' => $record['endpoint_state'] ?? null,
+        'cdp_method' => $record['cdp']['method'] ?? null, 'cdp_state' => $record['cdp']['state'] ?? null,
+        'process_exit' => $record['process_exit'] ?? null, 'process_signal' => $record['process_signal'] ?? null,
+    ];
+    return array_filter($fields, static fn(mixed $value): bool => is_int($value)
+        || is_string($value) && preg_match('/^[a-zA-Z0-9._-]+$/D', $value) === 1);
+
+}
+
+/**
+ * Publish bounded diagnostic results in the Actions console and job summary.
+ * @param array<string,mixed> $report Exact audit report produced by this process.
+ * @param string $path Retained report path for provenance.
+ * @return void Preserves the caller's qualification status and exit code.
+ */
+function failure_inventory_publish(array $report, string $path): void
+{
+    $rows = array_values(array_filter(
+        failure_inventory_rows($report, $path),
+        static fn(array $row): bool => $row['cause'] !== null,
+    ));
+    // Prefer actionable children over their enclosing suite summaries.
+    usort($rows, static fn(array $left, array $right): int => ($right['test'] !== null) <=> ($left['test'] !== null));
+    $lines = [];
+    foreach (array_slice($rows, 0, FAILURE_INVENTORY_SUMMARY_GROUPS) as $row) {
+        $suite = $row['suite'];
+        $fields = [
+            'owner' => $row['owner'], 'suite' => $suite, 'test' => $row['test'],
+            'status' => $row['status'], 'cause' => $row['cause'], 'phase' => $row['phase'],
+            'exit' => $row['exit_code'], 'duration_seconds' => $row['duration_seconds'], 'sha' => $row['source']['head_sha'] ?? null,
+            'dependency' => $row['dependency'], 'php' => PHP_VERSION, 'database' => $row['environment']['database'],
+            'assertion' => $row['assertion_location'], 'expected' => $row['expected'], 'actual' => $row['actual'],
+            'reason' => $row['reason'],
+            'reproduce' => match (true) {
+                $suite === 'local-preflight' => 'php scripts/gallery_workflow_run.php --preflight-local-integration',
+                is_string($suite) && preg_match('/^[a-z0-9-]+$/D', $suite) === 1
+                    && $row['test'] !== null =>
+                    'php scripts/audit.php --suite=' . $suite . ' (with the original fixture and runtime)',
+                default => null,
+            },
+        ];
+        foreach (['category', 'phase', 'endpoint_state', 'cdp_method', 'cdp_state', 'process_exit', 'process_signal'] as $name) {
+            $fields['browser_' . $name] = $row['browser'][$name] ?? null;
+        }
+        foreach ($fields as $key => $value) {
+            // Console evidence is bounded scalar text. Full values stay in the original artifact.
+            $fields[$key] = is_string($value) ? substr($value, 0, FAILURE_INVENTORY_SUMMARY_BYTES)
+                : (is_scalar($value) ? $value : null);
+        }
+        $lines[] = 'CI result ' . json_encode(
+            array_filter($fields, static fn(string|int|float|bool|null $value): bool => $value !== null),
+            JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_THROW_ON_ERROR,
+        );
+    }
+    if (count($rows) > count($lines)) {
+        $lines[] = 'CI result additional occurrences are available in the retained report.';
+    }
+    if ($lines === []) {
+        return;
+    }
+    $text = implode("\n", $lines) . "\n";
+    fwrite(STDOUT, $text);
+    $summary = getenv('GITHUB_STEP_SUMMARY');
+    if (is_string($summary) && $summary !== '') {
+        // Indented code avoids interpreting fixture text as Markdown or HTML.
+        @file_put_contents($summary, "\n### Qualification diagnostics\n\n    "
+            . implode("\n    ", $lines) . "\n", FILE_APPEND);
+    }
 }
 
 /**

@@ -1,6 +1,6 @@
 # Testing Guide
 
-This guide applies to PHP Gallery Version 1.15.7.
+This guide applies to PHP Gallery Version 1.16.0.
 
 ## Start here
 
@@ -85,10 +85,12 @@ repair. Keep preflight and platform outputs separate from independent hosted
 qualification. Follow the [installed CI contract](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
 and [scoped operations](.github/AGENTS.md#current-operational-sequence).
 Default full qualification is the authorized hosted workflow. After exact
-fresh BASIC it runs unmodified authoring and disposable integration on read-only
-hosted Ubuntu for the final prepared SHA. Both must pass before FULL and
-publication. Retain `develop-integration-hosted-qualification`, including
-fixture preflight, every suite and cleanup. Avoid duplicate full workspace audit.
+fresh BASIC and shared-contract preflight, hosted authoring and disposable
+local integration run alongside native FULL for the final prepared SHA. Both
+branches must succeed before sealing and protected publication. Hosted fixture,
+suite and cleanup evidence belongs to `develop-integration-hosted-qualification`.
+Shared preflight failures retain `develop-integration-shared-preflight` when an
+audit report is available. Avoid duplicate full workspace audit.
 
 ### Profile reference
 
@@ -338,6 +340,14 @@ MariaDB lanes declare that journey's skips. Use **Artifacts > required-chromium*
 for `latest.md`, `latest.json` and `browser-map.log` while the seven-day
 artifact is available. The runner path is local. Preserve failure evidence
 and repair the underlying cause before requalification.
+
+The owned Chromium probe verifies the private profile's endpoint using
+loopback HTTP and the WebSocket handshake. Renderer attachment and actual
+document readiness retain at least one bounded CDP command window after the
+handshake. Timeout
+evidence identifies the endpoint file, HTTP probe or protocol command that
+stopped advancing. The fixture still verifies the exact target and origin and
+requires a clean process exit and profile cleanup.
 
 ### Browser observation contract
 
@@ -660,6 +670,17 @@ policy inputs and any review. Authenticate the route/module closure, source and
 artifact identity. Reports distinguish unchanged, reduction, governed review and
 hard failure. Required owners/direct-load rules, absolute ceilings and real
 route probes cannot be approved away. [Runtime-plan architecture](ARCHITECTURE.md).
+
+Before dispatching or retrying integration, confirm that the selected SHA is the
+final prepared A above the observed P. Check the retained
+`develop-integration-inherited-basic` artifact for a verified comparator report
+for that exact pair. When it requires explicit review, supply the authorized
+`runtime_plan_review` JSON at dispatch with `candidate_sha`, `report_sha256`,
+`decision: approve` and the review reason. For a new pair, derive the report
+with P's `.github/scripts/runtime-plan-admission.mjs`, comparator and baseline.
+If preparation changes A, get fresh BASIC and recompute the review on that SHA.
+The active dispatch input is immutable. Use `qualified_run` with the review
+when complete execution is already sealed.
 
 ### Route lifecycle performance probes
 

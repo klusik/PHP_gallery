@@ -10,7 +10,7 @@ Follow [push procedure](../TESTING.md#remote-work-checkpoints) and the
 | Feature push or final squash | Hosted BASIC first runs full `python-import-policy` including Qt-only with separate JSON, then changed PHP/JS/MJS syntax and named declarations against the frozen ancestor. Count languages separately. Record evaluator/parser/config-triggered whole-tree fallback. Missing base, incomplete inputs or failure blocks. Preserve historical BASIC task lists for inherited readers. |
 | Prepared candidate | [Authenticate exact source](#exact-source-admission): newest authorized run for branch and prepared SHA, including queued/running/successful states. Terminal failure/cancel blocks. Ambiguous dispatch requires bounded workflow path/event/branch/SHA/actor/attempt reconciliation before any write. Unresolved visibility blocks with a specific diagnostic. New SHA needs fresh BASIC. |
 | Before FULL | Read-only `candidate-preflight`: exact checkout, generated freshness, workflow integrity and immutable-base changed native headers. Shared owner still checks whole-tree source/header/declaration/inventory/policy; preflight success never narrows it. |
-| Exact complete qualification | Owner-authorized read-only GitHub Actions executes authoring and disposable local integration after fresh BASIC, before FULL, on final prepared SHA. Retain source-bound reports in `develop-integration-hosted-qualification`. |
+| Exact complete qualification | Owner-authorized read-only GitHub Actions executes authoring and disposable local integration alongside FULL after common admission and early preflight, on final prepared SHA. Retain source-bound reports in `develop-integration-hosted-qualification`. |
 
 Website preview is independent. Bot writes delegate reusable matrix without
 recursive qualification. Central audit/registries remain sole owners pending
@@ -54,13 +54,27 @@ status does not establish BASIC success. The selected preparation run's own
 `check_suite_id`, completed successful suite and unique `Basic source checks`
 job remain the execution authority.
 
-In **Integrate into develop → Run workflow**, select **main or the intended
-feature branch** in GitHub's workflow-ref selector, then select the source
-branch.
-An explicit repository-owner dispatch authorizes that immutable workflow/test
-revision. Ordinary test, registry and evaluator changes need no preliminary main
-installation. The selected workflow executes its changed tests. Select a workflow
-revision with the current capacity policy.
+For an authorized develop integration, use the existing authenticated repository
+owner account to dispatch the intended workflow ref with the authorized source
+branch. Verify the actual GitHub login before dispatch. The workflow checks
+the provider-recorded actor and triggering actor and the owner's live repository
+permission. A conversation approval and workflow inputs cannot supply that
+identity. Missing owner dispatch access blocks dispatch.
+
+```bash
+gh api user --jq .login
+gh workflow run develop-integration.yml --ref <workflow-ref> -f source_branch=<working-branch>
+```
+
+A repair, rebase or replacement working branch may need a new authenticated
+dispatch, covered by the same in-scope integration authorization. Check the
+live develop and working ref, prepare one squash, push with an exact lease
+when replacing a remote head, and wait for BASIC on the new SHA. Reconcile
+ambiguous dispatches against provider runs before retrying. Use `qualified_run`
+for eligible sealed recovery of the identical candidate rather than repeating
+FULL. A changed candidate needs its own qualification. Ordinary test, fixture
+and CI edits use the selected workflow/test revision and native required owners.
+Select a workflow revision with the current capacity policy.
 An older workflow trying to start that gate from a frozen post-retirement
 develop tree fails before planning or dispatch.
 
@@ -86,6 +100,17 @@ feature head, folds them into one final A when necessary and obtains fresh
 BASIC.
 A separate authority checkout scans clean A with BASIC; candidate execution has
 read-only permissions and no persisted write credentials.
+
+Fresh hosted qualification runs `shared-thumbnail-contracts` during the
+authenticated exact-checkout step, before web, Qt and DB provisioning. The
+central audit requires a complete successful child result for anonymous
+missing-derivative handling and for the route probe's authenticated setup
+request. The live probe uses the same preparation helper. Its actual HTTP
+response, WebP generation, seeded social-preview image, grouped-log persistence,
+engine-specific SQL and race coverage stay with their fixture owners.
+BASIC stays source-only. FULL still requires the same native owners. The sealed
+hosted receipt authenticates the checkout step under its original workflow
+revision. Approval-only resume follows the existing sealed admission contract.
 
 FULL runs the complete required matrix on A: shared source contracts, portable
 Node/WinApp, required Linux/Windows packaging, one complete shared-fixture
@@ -176,6 +201,23 @@ final one-commit candidate that integration will fast-forward.
 
 ## Platform and owner map
 
+During develop integration the hosted fixture delegates only the suites in
+`develop_integration_full_suites`. The execution seal requires the hosted job
+and every native owner on the exact candidate, base and tree.
+
+| Delegated suite | Required native FULL owner | Coverage |
+| --- | --- | --- |
+| `node-full` | Portable Node and WinApp | Same registered non-browser cases, arguments and timeouts on Linux with Node 22 and PHP 8.5. Every case must execute successfully. |
+| `browser-map` | Required Chromium fixtures | Same registered browser cases and private loopback profiles, including Lightbox and the WinApp overlay. Chromium, rendering fonts and pinned raster dependencies are required. |
+| `source-contract-inventory`, `python-import-policy`, `ci-workflow-contract` | Shared source contracts | Whole-tree inventory and import policy plus repository workflow-integrity assertions. |
+
+Hosted authoring retains early source feedback. The hosted fixture retains
+changed-source scope, generated-state freshness, native Qt, DB and Apache
+coverage and the Chromium startup probe used by its real-app journeys.
+Standalone local integration still executes all its registered suites.
+Native real-app browser journeys and per-engine database evidence remain
+required.
+
 - Contract 5 has 18 mandatory native owners, including Linux/Windows
   packaging. Three database lanes retain complete central runtime/regression
   reports. Authenticate each service image against its engine axis and prove
@@ -250,9 +292,72 @@ omission, wait read-only for the exact identity. Reconcile ambiguous replies;
 never repeat a blind status POST. Before each FF recheck status provenance and
 record `matrix_status_id` and `matrix_status_target_url`.
 
-`qualified_run` performs publish-only recovery. It skips generation and FULL,
-revalidates exact candidate and source/develop leases, and rejects invalid seal
-or missing original evidence. Reconcile provider state after any lost reply.
+`qualified_run` skips generated preparation and fresh FULL. A hosted receipt
+in the original execution seal additionally permits reuse of authoring and
+disposable local integration. Independently validate the successful original
+checkout verification, authoring, provisioning, local integration, immutable
+checkout, report retention and cleanup steps from the exact provider
+run/attempt. Bind the hosted artifact ID and digest to that run and its
+workflow SHA and require it to remain available. Native job and step
+conclusions establish execution. The hosted report is retained diagnostic
+evidence and cannot grant authority by declaring its own PASS.
+
+When resuming sealed FULL, compare the immutable original and current workflow
+and audit inputs under `.github/` and `scripts/`. Changed or unverifiable
+authority requires fresh qualification. Historical seals remain readable under
+their originating owner contract. Scoped hosted receipts require the same
+source branch, exact prepared A as W in both runs, and the same A/P/tree.
+Immutable W and A bind the runner, runtime, fixture and audit contracts.
+The producer records its fetched main SHA and unique authoring merge base
+before running the suites and rechecks main and develop in the immutable
+checkout afterward. Verify the scope artifact and the complete hosted
+report archive against their provider digests. Require live main to match
+the captured main SHA for reuse. The historical P-to-A protected-path
+comparison still applies to older receipts without a scope. Absent receipts
+or incompatible inputs run the hosted gate. A malformed, missing or expired
+claimed receipt blocks. A failed original run can supply hosted
+evidence only if the protected publisher alone failed after successful
+qualification and sealing.
+
+The resume restores authenticated independent BASIC bytes on eligible reuse and
+rechecks latest feature BASIC, owner dispatch and current
+permissions, frozen runtime-plan comparison and any required exact-report
+approval, original native FULL verification, live main/version admission,
+required status checks and source/develop leases. The sealer and publisher
+independently revalidate hosted reuse and verify that the native hosted steps
+were skipped exactly on that path. Reconcile provider state after any lost
+reply.
+
+### Recover one complete branch before sealing
+
+For an admitted exact prepared feature candidate with one successful branch
+and a failed sibling, dispatch the standard workflow with
+`branch_run=RUN/1`. Select the same source branch and exact workflow SHA.
+Selection verifies the original failed dispatch, the original and triggering
+maintainer, successful admission jobs, identical A/P/tree/W, the complete
+successful branch and its authenticated retained artifacts. Only an
+unsuperseded first attempt is eligible. GitHub reruns reuse original inputs and
+actor privileges and may retain upstream jobs from an earlier attempt.
+The installed evidence readers require independently authenticated producer
+attempts, so mixed native reruns are ineligible.
+
+Hosted reuse checks the successful native job and its steps, report and input
+scope, and the same live main. FULL reuse checks the required native owners
+and the complete runtime aggregate. The scheduler retains the normal
+preparation, latest BASIC, current frozen-P comparison and shared preflight.
+Incompatible or unavailable original evidence schedules both branches. A
+prepared SHA change also schedules both branches. A later evidence or lease
+change blocks sealing or publication.
+
+The schema-2 feature evidence in the existing execution seal records the
+recovered branch and prior run/attempt, the original FULL producer and owner
+IDs, and the hosted producer and artifact identities. The successful sibling
+can supply evidence only after the current attempt also passes its required
+branch. The sealer and the protected publisher independently reproduce that
+evidence. The publisher requires the complete current seal and verifies the
+existing status and lease contract. Publication-only recovery also accepts
+valid mixed seals. Release evidence readers authenticate the completed seal
+on the publishing attempt for a mixed record.
 
 ## Integration diagnostics and timing observations (#476)
 
@@ -372,6 +477,12 @@ GitHub independently requires its exact-candidate matrix status and a
 fast-forward to develop. A valid runtime graph cannot waive review of changed
 runner policy. [Original review and permitted reuse](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence).
 
+An authenticated owner dispatch covers structural observations from the
+frozen develop comparator when it reports zero problems and immutable
+provider trees confirm that every protected policy input is unchanged.
+Publication still needs the exact candidate's successful native owners,
+retained evidence and live ref leases. The original report stays in the seal.
+
 An installed verifier can prove an attribution-only change in a protected PHP
 file. It accepts same-line plain-prose edits in the leading Purpose and
 Responsibilities block. The publisher independently compares complete
@@ -381,6 +492,14 @@ bytes, annotations, test registries, fixture inputs, workflow authority, and
 runtime graph must agree. The executing verifier must already exist in the
 protected base. BASIC, FULL, allowed skip identities, evidence authentication
 and native branch protection still apply to the exact candidate.
+
+The installed publisher also admits one new literal `domain-*` module
+appended to the module declarations in `scripts/runtime_module_roots.php`. The current declarations
+remain byte-identical. The module name must be new and its roots must be
+literal Gallery symbols. No other change to workflow or tool files is admitted
+by this rule. The publisher independently verifies immutable P/A blobs and
+its own installed bytes. The frozen comparator must report zero problems and
+exact-candidate qualification remains mandatory.
 
 Any other edit to reviewed policy, missing evidence, unsupported syntax or
 unproven equivalence keeps the existing owner-review rule. The safe subset

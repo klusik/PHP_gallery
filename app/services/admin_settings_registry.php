@@ -1923,6 +1923,20 @@ function admin_settings_registry_projection(
             'normal',
             [],
         ),
+        'thumbnail_maintenance_notice_enabled' => $selectEntry(
+            'thumbnail_maintenance_notice_enabled',
+            'media',
+            'Missing thumbnail notifications',
+            'Show missing thumbnail warnings on the Admin dashboard. Manual maintenance and background repair remain independent.',
+            'thumbnail_maintenance_notice_enabled',
+            'checkbox',
+            '1',
+            static fn(): mixed => (string) app_setting('thumbnail_maintenance_notice_enabled', '1') !== '0' ? '1' : '0',
+            '',
+            [],
+            '',
+            true,
+        ),
         'download_archive_pdf_global' => $selectEntry(
             'download_archive_pdf_global',
             'media',
@@ -2929,10 +2943,26 @@ function admin_settings_save_editable_value(string $id, mixed $value): void
         );
     }
 
+    if (
+        $id === 'thumbnail_maintenance_notice_enabled'
+        && (string) $value === '1'
+        && (string) app_setting('thumbnail_maintenance_notice_enabled', '1') === '0'
+    ) {
+        // Explicit re-enabling starts with a fresh notification preference.
+        delete_app_settings([
+            'thumbnail_notice_dismissed_until',
+            'thumbnail_notice_dismissed_inventory',
+        ]);
+    }
+
     match ($id) {
         'gallery_pdf_render_dpi' => set_app_setting(
             'gallery_pdf_render_dpi',
             (string) gallery_pdf_render_dpi_validate((string) $value),
+        ),
+        'thumbnail_maintenance_notice_enabled' => set_app_setting(
+            'thumbnail_maintenance_notice_enabled',
+            (string) $value === '1' ? '1' : '0',
         ),
         'admin_legacy_upload_navigation_enabled' => set_app_setting(
             'admin_legacy_upload_navigation_enabled',

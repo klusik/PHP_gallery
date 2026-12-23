@@ -46,6 +46,11 @@ namespace {
             throw new \RuntimeException($message);
     }
 
+    // Type: int. Units: inventory slices. Scope: disposable scheduler fixture.
+    // Consumers: initial and refreshed cache observations.
+    // Rationale: let bounded scans reach the fixture paths in any filesystem order.
+    const SCHEDULER_FIXTURE_INVENTORY_SLICES = 100;
+
     $root =
         sys_get_temp_dir()
         . '/gallery-cache-scheduler-'
@@ -162,7 +167,7 @@ namespace {
         );
         $state = \Gallery\Services\cache_lifecycle_read_json($root
             . '/cache/cache-lifecycle/state.json');
-        for ($step = 0; $step < 100 && $state['phase'] === 'inventory'; $step++)
+        for ($step = 0; $step < SCHEDULER_FIXTURE_INVENTORY_SLICES && $state['phase'] === 'inventory'; $step++)
             $state = \Gallery\Services\cache_lifecycle_inventory_slice();
         if ($state['phase'] === 'preview')
             $state = \Gallery\Services\cache_lifecycle_cleanup_start(
@@ -204,6 +209,22 @@ namespace {
             (int) ($state['observation_round'] ?? 0) === 2
                 && $state['candidates'] === $queuedBefore,
             'Long deletion queue blocked fresh observation or duplicated committed candidates.',
+        );
+        // A time-bounded scheduler turn can open the new round before its
+        // first slice reaches a workspace. Continue the non-destructive scan
+        // while the same queued paths are still present.
+        for (
+            $step = 0;
+            $step < SCHEDULER_FIXTURE_INVENTORY_SLICES
+                && $state['phase'] === 'inventory'
+                && $state['totals']['workspaces']['reclaimable_bytes'] === 0;
+            $step++
+        ) {
+            $state = \Gallery\Services\cache_lifecycle_inventory_slice();
+        }
+        scheduler_assert(
+            $state['candidates'] === $queuedBefore,
+            'Continuing fresh observation duplicated committed candidates.',
         );
         scheduler_assert(
             $state['totals']['workspaces']['reclaimable_bytes'] > 0,

@@ -1203,10 +1203,33 @@ try {
     check($admin->request($consistencyRoute, [
         'action' => 'start', 'csrf_token' => 'invalid',
     ], true)['status'] === 409, 'Consistency must reject invalid CSRF.');
-    envelope($admin->request('/index.php?page=admin_create_thumbnails', [
-        'csrf_token' => $csrf, 'scope' => 'all',
-        'thumbnail_gallery_id' => (string) $id,
-    ], true), 'Prepare consistency thumbnail fixture');
+    $noticePreference = 'thumbnail_maintenance_notice_enabled';
+    $readNoticePreference = $pdo->prepare(
+        'SELECT setting_value, updated_at FROM app_settings WHERE setting_key = ?',
+    );
+    $readNoticePreference->execute([$noticePreference]);
+    $savedNoticePreference = $readNoticePreference->fetch(PDO::FETCH_ASSOC);
+    $writeNoticePreference = $pdo->prepare(
+        'INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?, ?, ?) '
+        . 'ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = VALUES(updated_at)',
+    );
+    try {
+        $writeNoticePreference->execute([$noticePreference, '0', gmdate('Y-m-d H:i:s')]);
+        envelope($admin->request('/index.php?page=admin_create_thumbnails', [
+            'csrf_token' => $csrf, 'scope' => 'all',
+            'thumbnail_gallery_id' => (string) $id,
+        ], true), 'Generate thumbnails manually while missing-thumbnail notifications are disabled');
+    } finally {
+        if (is_array($savedNoticePreference)) {
+            $writeNoticePreference->execute([
+                $noticePreference,
+                $savedNoticePreference['setting_value'],
+                $savedNoticePreference['updated_at'],
+            ]);
+        } else {
+            $pdo->prepare('DELETE FROM app_settings WHERE setting_key = ?')->execute([$noticePreference]);
+        }
+    }
     $thumbSnapshot = [];
     foreach (glob($folder . '/thumbs/*') ?: [] as $thumbPath) {
         if (is_file($thumbPath)) {

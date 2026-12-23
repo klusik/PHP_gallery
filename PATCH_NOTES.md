@@ -1,5 +1,83 @@
 # Patch notes
 
+## Version 1.16.0
+
+This release added a persistent thumbnail warning preference, made fullscreen
+photo maps more reliable, and improved hosted qualification and recovery.
+
+### Highlights
+
+#### Missing thumbnail notifications
+
+- Added an installation-wide **Missing thumbnail notifications** preference
+  under **Settings > Media**. It is enabled by default. Administrators can
+  turn the dashboard warning off and re-enable it later. The temporary
+  dismissal still lasts seven days or until the image inventory changes.
+  [#33](https://github.com/klusik/PHP_gallery/issues/33)
+
+#### Fullscreen photo maps
+
+- Fixed fullscreen Lightbox map transitions so delayed map data and callbacks
+  from an earlier photo can no longer update the current map. Failed Leaflet
+  loads can be retried on a later open.
+  [#424](https://github.com/klusik/PHP_gallery/issues/424)
+  [PR #619](https://github.com/klusik/PHP_gallery/pull/619)
+
+### Technical Details
+
+#### Backend
+
+- Shared table and column inspection across mutation and optional presentation
+  schema checks. Kept each policy's probe order, diagnostics and cache behavior,
+  and included both presentation link indexes in the capability result.
+  [#417](https://github.com/klusik/PHP_gallery/issues/417)
+  [PR #617](https://github.com/klusik/PHP_gallery/pull/617)
+
+#### Qualification and regression tests
+
+- Improved CI failure reporting and Chromium completion, and retained a bounded
+  wait for Chromium's protocol to become ready.
+  [#620](https://github.com/klusik/PHP_gallery/issues/620)
+  [#460](https://github.com/klusik/PHP_gallery/issues/460)
+  [PR #621](https://github.com/klusik/PHP_gallery/pull/621)
+  [PR #637](https://github.com/klusik/PHP_gallery/pull/637)
+- Reused sealed hosted qualification on an exact resume and for eligible scoped
+  runs. Added recovery from a complete independent qualification branch.
+  [#622](https://github.com/klusik/PHP_gallery/issues/622)
+  [PR #623](https://github.com/klusik/PHP_gallery/pull/623)
+  [#634](https://github.com/klusik/PHP_gallery/issues/634)
+  [PR #635](https://github.com/klusik/PHP_gallery/pull/635)
+  [#633](https://github.com/klusik/PHP_gallery/issues/633)
+  [PR #636](https://github.com/klusik/PHP_gallery/pull/636)
+- Routed runtime-plan admission through owner dispatch and allowed additive
+  runtime roots under the installed policy.
+  [#626](https://github.com/klusik/PHP_gallery/issues/626)
+  [PR #627](https://github.com/klusik/PHP_gallery/pull/627)
+  [PR #628](https://github.com/klusik/PHP_gallery/pull/628)
+- Ran eligible hosted checks alongside native FULL, consolidated equivalent
+  hosted suites, and required the shared thumbnail contracts for hosted
+  qualification.
+  [#629](https://github.com/klusik/PHP_gallery/issues/629)
+  [PR #630](https://github.com/klusik/PHP_gallery/pull/630)
+  [#631](https://github.com/klusik/PHP_gallery/issues/631)
+  [PR #632](https://github.com/klusik/PHP_gallery/pull/632)
+  [PR #625](https://github.com/klusik/PHP_gallery/pull/625)
+- Extended browser regression coverage for rapid map reopening, out-of-order
+  responses and callbacks delivered after disposal. The Qt close fixture now
+  checks that shutdown completes.
+  [PR #619](https://github.com/klusik/PHP_gallery/pull/619)
+  [#618](https://github.com/klusik/PHP_gallery/issues/618)
+  [PR #638](https://github.com/klusik/PHP_gallery/pull/638)
+
+### User Impact
+
+- Visitors get a more reliable map when moving between fullscreen photos or
+  reopening the map after a load failure.
+- Administrators can control dashboard thumbnail warnings centrally. Manual
+  thumbnail generation and background warm-up remain available independently.
+- Maintainers can recover eligible qualification runs using previously verified
+  evidence and get clearer diagnostics when CI fails.
+
 ## Version 1.15.7
 
 Fixed resumable Admin Logs exports in Maintenance Center and consolidated the

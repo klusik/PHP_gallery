@@ -439,6 +439,15 @@ if ($options['suite'] === null) {
     );
     $suiteIds = $ownership['suites'];
     $delegatedToPreflight = $ownership['delegated_to_preflight'];
+    // Only the hosted fixture job has a mandatory native FULL sibling whose
+    // evidence is joined at the execution seal. Local diagnostics stay complete.
+    if ($isLocalIntegrationProfile && $diagnosticInventory === null && !$localPreflightOnly
+        && getenv('PHP_GALLERY_INTEGRATION_FULL_SIBLING') === '1'
+        && getenv('GITHUB_ACTIONS') === 'true'
+        && getenv('GITHUB_REPOSITORY') === 'klusik/PHP_gallery'
+        && getenv('GITHUB_JOB') === 'hosted-qualification') {
+        $suiteIds = array_values(array_diff($suiteIds, array_keys($registry['develop_integration_full_suites'])));
+    }
 }
 
 if (
@@ -501,6 +510,7 @@ $knownSuites = [
     'generated-source-check',
     'git-diff-check',
     'ci-workflow-contract',
+    'shared-thumbnail-contracts',
     'readability-contract',
     'readability-advisory',
 ];
@@ -556,7 +566,7 @@ $isMinimalProfile =
     || $isAuthoringProfile
     || in_array(
         $profileLabel,
-        ['suite:packaging', 'suite:production-package'],
+        ['suite:packaging', 'suite:production-package', 'suite:shared-thumbnail-contracts'],
         true,
     );
 $authoringEnvironment = null;
@@ -943,6 +953,7 @@ if ($isLocalIntegrationProfile) {
     $preflightStarted = microtime(true);
     $observations = [];
     $problem = null;
+    $prerequisite = 'checkout';
     try {
         if ($sourceIdentity['blocker'] !== null) {
             throw new RuntimeException($sourceIdentity['blocker']);
@@ -952,24 +963,34 @@ if ($isLocalIntegrationProfile) {
         $independentOwners = ['browser-map', 'node-full', 'winapp-partitioned'];
         $requiresWeb = $diagnosticInventory === null || array_diff($suiteIds, $independentOwners) !== [];
         if ($requiresWeb) {
+            $prerequisite = 'runtime';
             $observations = PhpGallery\Audit\audit_local_runtime($root, $node);
+            $prerequisite = 'database';
             $observations[] = 'Disposable database ' . PhpGallery\Audit\audit_local_database();
+            $prerequisite = 'apache';
             PhpGallery\Audit\audit_local_apache($runDirectory);
             $observations[] = 'Apache executed the PHP loopback fixture marker.';
         }
         if (($diagnosticInventory === null || in_array('winapp-partitioned', $suiteIds, true))
             && PHP_OS_FAMILY === 'Linux') {
+            $prerequisite = 'native-qt';
             $winAppEnvironment = audit_linux_winapp_command($python, $root, true);
             $linuxLocalWinAppCommand = $winAppEnvironment['command'];
             $observations[] = $winAppEnvironment['observation'];
         }
         if ($diagnosticInventory === null || in_array('browser-map', $suiteIds, true)) {
+            $prerequisite = 'chromium';
             PhpGallery\Audit\audit_local_browser($root, $node ?? '', $browser, $requiresWeb);
             $observations[] = 'Chromium passed the sandboxed loopback probe.';
         }
     } catch (RuntimeException|InvalidArgumentException $exception) {
         $problem = $exception->getMessage();
         $observations[] = $problem;
+    }
+    $browserPreflight = [];
+    if ($problem !== null && $prerequisite === 'chromium') {
+        require_once __DIR__ . '/audit_failure_inventory.php';
+        $browserPreflight = PhpGallery\Audit\failure_inventory_browser($problem);
     }
     $preflightStatus = $problem === null ? STATUS_PASS : STATUS_BLOCKED;
     $localPreflight = task_result(
@@ -979,11 +1000,27 @@ if ($isLocalIntegrationProfile) {
         audit_write_log('local-preflight', $observations),
         ['problems' => $problem === null ? [] : [$problem], 'observations' => $observations],
     );
+    if ($browserPreflight !== []) {
+        $localPreflight['browser'] = $browserPreflight;
+    }
     $localProgress?->record('preflight', $localPreflight);
     fwrite(STDOUT, '[prerequisites] ' . $preflightStatus . ' ' . $localPreflight['summary'] . "\n");
     if ($localPreflightOnly || $preflightStatus !== STATUS_PASS) {
         $exitCode = exit_code_for_status($preflightStatus);
         $localProgress?->finish($preflightStatus, $exitCode);
+        if ($preflightStatus !== STATUS_PASS && getenv('GITHUB_ACTIONS') === 'true') {
+            require_once __DIR__ . '/audit_failure_inventory.php';
+            PhpGallery\Audit\failure_inventory_publish([
+                'profile' => $profileLabel,
+                'source' => $sourceIdentity,
+                'environment' => $environment,
+                'tasks' => [$localPreflight + [
+                    'phase' => in_array($prerequisite, ['chromium', 'apache', 'native-qt'], true) ? 'startup' : 'preflight',
+                    'dependency' => $prerequisite,
+                    'environment_problem' => $prerequisite !== 'checkout',
+                ]],
+            ], relative_path($runDirectory . '/progress.json', $root));
+        }
         if (!$persistReports && !audit_cleanup_authoring_reports($runDirectory)) {
             fwrite(STDERR, "BLOCKED Could not remove the local preflight scratch directory.\n");
             exit(2);
@@ -1332,7 +1369,9 @@ function audit_run_php_regression(
                 . ($status === STATUS_BLOCKED ? ' ' . trim($output) : '');
             $log[] = '[stdout] ' . rtrim($process['stdout']);
             $log[] = '[stderr] ' . rtrim($process['stderr']);
-            $testResult['reason'] = $status === STATUS_BLOCKED ? trim($output) : $reason;
+            $assertion = PhpGallery\Audit\node_failure_detail($output);
+            $testResult['reason'] = $assertion === '' || $process['timed_out'] || !$metricRecord['valid']
+                ? $reason : $assertion;
         }
         $testResults[] = $testResult;
         if (in_array($status, [STATUS_SKIP, STATUS_BLOCKED], true)) {
@@ -2090,7 +2129,7 @@ function audit_run_node_suite(
     ?string $node,
     ?string $browser = null,
 ): array {
-    global $root, $runDirectory, $isLocalIntegrationProfile, $diagnosticSelection;
+    global $root, $runDirectory, $isLocalIntegrationProfile, $diagnosticSelection, $profileLabel;
     $started = microtime(true);
     $selectedChildren = $diagnosticSelection[$suiteId] ?? null;
     if ($selectedChildren !== null) {
@@ -2150,6 +2189,8 @@ function audit_run_node_suite(
         $suiteId === 'website'
         || ($suiteId === 'browser-map' && browser_required())
         || $suiteId === 'browser-linking';
+    $required = $requiredBrowser || $isLocalIntegrationProfile
+        || ($profileLabel === 'portable' && $suiteId === 'node-full');
     $jobs = [];
     $outputs = [];
     $testResults = [];
@@ -2220,7 +2261,7 @@ function audit_run_node_suite(
         $name = $jobNames[$index];
         $timeout = $jobs[$name]['timeout'];
         $temporaryOutput = $outputs[$name];
-        $status = process_status($process, $requiredBrowser || $isLocalIntegrationProfile);
+        $status = process_status($process, $required);
         $resultIndex = count($testResults);
         $testResults[] = [
             'name' => $name,
@@ -2233,6 +2274,10 @@ function audit_run_node_suite(
         $output = audit_process_output($process);
         if (preg_match_all('/^BROWSER PHASE ([a-z0-9-]+)$/m', $output, $browserPhases) > 0) {
             $testResults[$resultIndex]['phase'] = end($browserPhases[1]);
+        }
+        if (in_array($status, [STATUS_FAIL, STATUS_BLOCKED], true) && !empty($definitions[$name]['browser'])) {
+            require_once __DIR__ . '/audit_failure_inventory.php';
+            $testResults[$resultIndex]['browser'] = PhpGallery\Audit\failure_inventory_browser($output);
         }
         if ($status === STATUS_FAIL) {
             $detail = PhpGallery\Audit\node_failure_detail($output);
@@ -3750,6 +3795,7 @@ function audit_run_winapp_frozen_installer(?array $python): array
  * @param string $relativeScript Repository-relative script path.
  * @param list<string> $arguments Script arguments.
  * @param int $timeout Timeout in seconds.
+ * @param list<string> $requiredTests Exact ordered result identities when structured child evidence is mandatory.
  * @return array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array<string,mixed>} Normalized task result for the selected PHP utility.
  */
 function audit_run_php_command(
@@ -3758,6 +3804,7 @@ function audit_run_php_command(
     string $relativeScript,
     array $arguments = [],
     int $timeout = AUDIT_PHP_COMMAND_TIMEOUT_SECONDS,
+    array $requiredTests = [],
 ): array {
     global $root;
     $path = $root . '/' . $relativeScript;
@@ -3792,7 +3839,43 @@ function audit_run_php_command(
             [],
             'Timed out after ' . $timeout . ' seconds.',
             $logPath,
-            ['problems' => [$relativeScript . ' timed out.']],
+            [
+                'problems' => [$relativeScript . ' timed out.'],
+                'process' => ['timed_out' => true, 'exit_code' => $process['exit_code']],
+            ],
+        );
+    }
+    if ($requiredTests !== []) {
+        $report = json_decode(trim($process['stdout']), true);
+        $tests = $report['tests'] ?? [];
+        $valid = is_array($tests) && array_is_list($tests)
+            && array_column($tests, 'id') === $requiredTests
+            && count($tests) === count($requiredTests);
+        if ($valid) {
+            foreach ($tests as $test) {
+                if (!in_array($test['status'] ?? null, ['PASS', 'FAIL'], true)) {
+                    $valid = false;
+                    break;
+                }
+            }
+        }
+        $passed = $valid && !in_array('FAIL', array_column($tests, 'status'), true)
+            && $process['exit_code'] === 0;
+        return task_result(
+            $id,
+            $label,
+            $passed ? STATUS_PASS : STATUS_FAIL,
+            (float) $process['duration'],
+            [],
+            !$valid ? 'Missing or invalid required child results.' : 'Exit code ' . $process['exit_code'] . '.',
+            $logPath,
+            [
+                'process' => ['exit_code' => $process['exit_code']],
+                'tests' => $valid ? array_map(
+                    static fn(array $test): array => $test + ['exit_code' => $process['exit_code']],
+                    $tests,
+                ) : [['id' => $relativeScript, 'status' => 'INCOMPLETE', 'phase' => 'child-evidence']],
+            ],
         );
     }
     if ((int) $process['exit_code'] !== 0) {
@@ -4660,6 +4743,7 @@ function audit_suite_console_label(string $suiteId): string
         'js-lint' => 'JavaScript syntax',
         'js-lint-changed' => 'JavaScript syntax (changed)',
         'ci-workflow-contract' => 'CI workflow contracts',
+        'shared-thumbnail-contracts' => 'Shared thumbnail contracts',
         'readability-contract' => 'Readability report contracts',
         'readability-advisory' => 'Advisory readability report',
         'release-consistency' => 'Release consistency',
@@ -4860,6 +4944,13 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             $registry['website_tests'],
             $node,
             $browser,
+        ),
+        'shared-thumbnail-contracts' => audit_run_php_command(
+            'shared-thumbnail-contracts',
+            'Shared thumbnail contracts',
+            'tests/thumbnail_editor_preload_test.php',
+            ['--shared-contracts'],
+            requiredTests: $registry['shared_thumbnail_contracts'],
         ),
         'ci-workflow-contract' => audit_run_php_command(
             'ci-workflow-contract',
@@ -5215,6 +5306,7 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
         'id' => getenv('GITHUB_RUN_ID') ?: null,
         'attempt' => getenv('GITHUB_RUN_ATTEMPT') ?: null,
         'job' => getenv('GITHUB_JOB') ?: null,
+        'workflow_sha' => getenv('GITHUB_WORKFLOW_SHA') ?: null,
     ];
 }
 
@@ -5282,6 +5374,10 @@ if ($persistReports) {
     }
 }
 $localProgress?->finish($status, exit_code_for_status($status), relative_path($runJsonPath, $root));
+if ($status !== STATUS_PASS && getenv('GITHUB_ACTIONS') === 'true') {
+    require_once __DIR__ . '/audit_failure_inventory.php';
+    PhpGallery\Audit\failure_inventory_publish($report, relative_path($runJsonPath, $root));
+}
 
 fwrite(STDOUT, str_repeat('-', 72) . "\n");
 fwrite(

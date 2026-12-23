@@ -451,6 +451,8 @@ export function setupGalleryLightbox() {
 
     // Monotonic render identity; closing/replacing a split invalidates its awaits.
     let lightboxMapSplitGeneration = 0;
+    // Pending presentation identity remains active before the pane becomes visible.
+    let lightboxMapSplitOpening = false;
 
     // Maps also run on pages with no photo viewer, so their state must exist before the early return.
     // Runtime-only Leaflet viewport memory. It intentionally dies on page reload.
@@ -1075,14 +1077,7 @@ export function setupGalleryLightbox() {
         lightboxNavigation.dispose();
         lightboxResources?.dispose();
         cards = [];
-        if (overlay?.galleryLeafletSplitResizeObserver) {
-            overlay.galleryLeafletSplitResizeObserver.disconnect();
-            overlay.galleryLeafletSplitResizeObserver = null;
-        }
-        if (overlay?.galleryLeafletSplitMap) {
-            overlay.galleryLeafletSplitMap.remove();
-            overlay.galleryLeafletSplitMap = null;
-        }
+        disposeLightboxMapSplit();
         if (overlay?.galleryLeafletMap) {
             overlay.galleryLeafletMap.remove();
             overlay.galleryLeafletMap = null;
@@ -1704,14 +1699,7 @@ export function setupGalleryLightbox() {
             galleryDevModeState.canvas = null;
             galleryDevModeState.canvasContext = null;
         }
-        if (overlay?.galleryLeafletSplitResizeObserver) {
-            overlay.galleryLeafletSplitResizeObserver.disconnect();
-            overlay.galleryLeafletSplitResizeObserver = null;
-        }
-        if (overlay?.galleryLeafletSplitMap) {
-            overlay.galleryLeafletSplitMap.remove();
-            overlay.galleryLeafletSplitMap = null;
-        }
+        closeLightboxMapSplit();
         if (overlay?.galleryLeafletMap) {
             overlay.galleryLeafletMap.remove();
             overlay.galleryLeafletMap = null;
@@ -6104,7 +6092,7 @@ export function setupGalleryLightbox() {
         syncLightboxMapControls(mapPoint);
         updateLightboxDescriptionOverlay();
         syncPictureStrip(normalizedIndex);
-        if (lightboxMapSplit && !lightboxMapSplit.hidden && !preserveMapSplit) {
+        if (lightboxMapSplit && (lightboxMapSplitOpening || !lightboxMapSplit.hidden) && !preserveMapSplit) {
             if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen()) {
                 closeLightboxMapSplit();
             } else if (mapPoint) {
@@ -8441,6 +8429,9 @@ export function setupGalleryLightbox() {
             ensureLeafletScript(),
         ]).then(() => {
             configureLeafletMarkerIcon();
+        }).catch((error) => {
+            window.galleryLeafletLoading = null;
+            throw error;
         });
 
         return window.galleryLeafletLoading;
@@ -8829,7 +8820,10 @@ export function setupGalleryLightbox() {
             const existingScript = document.querySelector('script[data-gallery-leaflet-js]');
             if (existingScript) {
                 existingScript.addEventListener('load', () => resolve(), {once: true});
-                existingScript.addEventListener('error', () => reject(new Error(i18n('lightbox.leaflet_failed', 'Leaflet failed to load.'))), {once: true});
+                existingScript.addEventListener('error', () => {
+                    existingScript.remove();
+                    reject(new Error(i18n('lightbox.leaflet_failed', 'Leaflet failed to load.')));
+                }, {once: true});
                 return;
             }
 
@@ -8840,7 +8834,10 @@ export function setupGalleryLightbox() {
             script.crossOrigin = '';
             script.dataset.galleryLeafletJs = 'true';
             script.onload = () => resolve();
-            script.onerror = () => reject(new Error(i18n('lightbox.leaflet_failed', 'Leaflet failed to load.')));
+            script.onerror = () => {
+                script.remove();
+                reject(new Error(i18n('lightbox.leaflet_failed', 'Leaflet failed to load.')));
+            };
             document.head.append(script);
         });
     }
@@ -9248,14 +9245,13 @@ export function setupGalleryLightbox() {
          * @returns {void} Disconnects the split resize observer and removes its Leaflet map.
      */
     function clearLightboxSplitMapRuntime() {
-        if (overlay.galleryLeafletSplitResizeObserver) {
-            overlay.galleryLeafletSplitResizeObserver.disconnect();
-            overlay.galleryLeafletSplitResizeObserver = null;
-        }
-        if (overlay.galleryLeafletSplitMap) {
-            overlay.galleryLeafletSplitMap.remove();
-            overlay.galleryLeafletSplitMap = null;
-        }
+        if (!overlay) return;
+        const observer = overlay.galleryLeafletSplitResizeObserver;
+        const map = overlay.galleryLeafletSplitMap;
+        overlay.galleryLeafletSplitResizeObserver = null;
+        overlay.galleryLeafletSplitMap = null;
+        observer?.disconnect();
+        map?.remove();
     }
 
         /**
@@ -9317,7 +9313,8 @@ export function setupGalleryLightbox() {
         if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen() || !lightboxMapSplit || !lightboxMapSplitCanvas) {
             return;
         }
-        clearLightboxSplitMapRuntime();
+        disposeLightboxMapSplit();
+        const generation = lightboxMapSplitGeneration;
         lightboxMapSplit.hidden = false;
         lightboxMapSplit.classList.add('is-map-unavailable');
         lightboxMapSplit.setAttribute('aria-disabled', 'true');
@@ -9328,7 +9325,9 @@ export function setupGalleryLightbox() {
             lightboxMapSplitTitle.textContent = title || i18n('lightbox.map', 'Map');
         }
         lightboxMapSplitCanvas.innerHTML = `<div class="lightbox-map-unavailable" role="status"><strong>${escapeHtml(i18n('lightbox.no_gps_title', 'No GPS EXIF data'))}</strong><span>${escapeHtml(i18n('lightbox.no_gps_detail', 'This photo has no coordinates, so the fullscreen map is unavailable for this item.'))}</span></div>`;
-        requestAnimationFrame(() => updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null));
+        requestAnimationFrame(() => {
+            if (isCurrentLightboxMapSplit(generation)) updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null);
+        });
     }
 
         /**
@@ -9385,7 +9384,7 @@ export function setupGalleryLightbox() {
         if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen()) {
             return;
         }
-        if (lightboxMapSplit && !lightboxMapSplit.hidden) {
+        if (lightboxMapSplit && (lightboxMapSplitOpening || !lightboxMapSplit.hidden)) {
             closeLightboxMapSplit();
             return;
         }
@@ -9407,7 +9406,7 @@ export function setupGalleryLightbox() {
         if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen()) {
             return;
         }
-        if (lightboxMapSplit && !lightboxMapSplit.hidden) {
+        if (lightboxMapSplit && (lightboxMapSplitOpening || !lightboxMapSplit.hidden)) {
             closeLightboxMapSplit();
             return;
         }
@@ -9426,10 +9425,11 @@ export function setupGalleryLightbox() {
             openLightboxMapUnavailable(title);
             return;
         }
-        const generation = lightboxMapSplitGeneration;
+        const generation = ++lightboxMapSplitGeneration;
+        lightboxMapSplitOpening = true;
         const mapPayload = await photoMapPayloadWithGalleryRoute(parseMapPayload(json));
         if (!isCurrentLightboxMapSplit(generation)) return;
-        await openLightboxMapSplit(JSON.stringify(mapPayload), title);
+        await openLightboxMapSplit(JSON.stringify(mapPayload), title, generation);
     }
 
         /**
@@ -9442,7 +9442,7 @@ export function setupGalleryLightbox() {
         if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen() || !hasLightboxGalleryMapPayload()) {
             return;
         }
-        if (lightboxMapSplit && !lightboxMapSplit.hidden) {
+        if (lightboxMapSplit && (lightboxMapSplitOpening || !lightboxMapSplit.hidden)) {
             closeLightboxMapSplit();
             return;
         }
@@ -9456,14 +9456,15 @@ export function setupGalleryLightbox() {
      * @returns {Promise<void>} Render only while the requesting split is current.
      */
     async function openLightboxGalleryMapSplit(title) {
-        const generation = lightboxMapSplitGeneration;
+        const generation = ++lightboxMapSplitGeneration;
+        lightboxMapSplitOpening = true;
         const payload = await fetchGalleryMapPayload(currentLightboxGalleryMapUrl(), currentLightboxGalleryMapTitle(title || i18n('lightbox.gallery_map', 'Gallery map')));
         if (!isCurrentLightboxMapSplit(generation)) return;
         if (!payload || !payload.points.length) {
             openLightboxMapUnavailable(title || i18n('lightbox.map', 'Map'));
             return;
         }
-        await openLightboxMapSplit(JSON.stringify(payload), payload.title || title || currentLightboxGalleryMapTitle(i18n('lightbox.gallery_map', 'Gallery map')));
+        await openLightboxMapSplit(JSON.stringify(payload), payload.title || title || currentLightboxGalleryMapTitle(i18n('lightbox.gallery_map', 'Gallery map')), generation);
     }
 
         /**
@@ -9471,32 +9472,44 @@ export function setupGalleryLightbox() {
      *
      * @param {string} json Serialized map payload to normalize and render.
      * @param {string} title Accessible and visible split-map title.
+     * @param {number|null} generation Existing presentation identity, or null for a direct open.
      * @return {Promise<void>} Loads the map runtime and renders its points when the payload is usable.
      */
-    async function openLightboxMapSplit(json, title) {
+    async function openLightboxMapSplit(json, title, generation = null) {
         if (!sharedLightboxMapUiAvailable() || overlay.hidden || !isLightboxFullscreen()) {
             return;
         }
         // mapPayload stores the normalized point or route data for the split pane.
         const mapPayload = parseMapPayload(json);
         const points = mapPayload.points;
+        generation ??= ++lightboxMapSplitGeneration;
+        if (!isCurrentLightboxMapSplit(generation)) return;
         if (!points.length || !lightboxMapSplit || !lightboxMapSplitCanvas) {
+            closeLightboxMapSplit();
             return;
         }
-        const generation = ++lightboxMapSplitGeneration;
-        await ensureLeaflet();
+        lightboxMapSplitOpening = true;
+        try {
+            await ensureLeaflet();
+        } catch {
+            if (isCurrentLightboxMapSplit(generation)) closeLightboxMapSplit();
+            return;
+        }
         if (!isCurrentLightboxMapSplit(generation)) return;
+        if (overlay.galleryLeafletSplitMap) cancelMapPhotoNavigation();
         clearLightboxSplitMapRuntime();
         lightboxMapSplit.hidden = false;
         lightboxMapSplit.classList.remove('is-map-unavailable');
         lightboxMapSplit.removeAttribute('aria-disabled');
-        lightboxMapSplitTitle.textContent = title || i18n('lightbox.map', 'Map');
+        if (lightboxMapSplitTitle) lightboxMapSplitTitle.textContent = title || i18n('lightbox.map', 'Map');
         overlay.classList.add('is-map-split');
         replacePictureStripItems();
         overlay.classList.remove('is-map-split-disabled');
         scheduleLightboxZoomReclamp();
-        requestAnimationFrame(() => updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null));
-        await waitForElementSize(lightboxMapSplitCanvas);
+        requestAnimationFrame(() => {
+            if (isCurrentLightboxMapSplit(generation)) updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null);
+        });
+        await waitForElementSize(lightboxMapSplitCanvas, () => isCurrentLightboxMapSplit(generation));
         if (!isCurrentLightboxMapSplit(generation)) return;
         lightboxMapSplitCanvas.innerHTML = '';
         // map stores state or configuration for the gallery front-end flow.
@@ -9507,10 +9520,7 @@ export function setupGalleryLightbox() {
             zoomControl: false,
         });
         overlay.galleryLeafletSplitMap = map;
-        if (overlay.galleryLeafletSplitResizeObserver) {
-            overlay.galleryLeafletSplitResizeObserver.disconnect();
-            overlay.galleryLeafletSplitResizeObserver = null;
-        }
+        lightboxMapSplitOpening = false;
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '&copy; OpenStreetMap contributors',
@@ -9519,22 +9529,22 @@ export function setupGalleryLightbox() {
         const bounds = renderLeafletMapPayload(map, points, mapPayload);
         const viewKey = mapViewportKey('fullscreen-split', mapPayload, points);
         const currentLocationPoint = mapCurrentLocationPoint(mapPayload, points);
-        addMapViewportControls(map, bounds, {padding: [24, 24]}, () => overlay.galleryLeafletSplitMap === map, viewKey, currentLocationPoint);
-        map.on('zoomend moveend', () => saveMapViewport(map, viewKey));
-        setInitialMapViewport(map, bounds, {padding: [24, 24]}, () => overlay.galleryLeafletSplitMap === map, viewKey, currentLocationPoint);
-        stabilizeMapAfterLayout(map, bounds, {padding: [24, 24]}, () => overlay.galleryLeafletSplitMap === map, viewKey, currentLocationPoint);
+        const ownsMap = () => isCurrentLightboxMapSplit(generation) && overlay.galleryLeafletSplitMap === map;
+        addMapViewportControls(map, bounds, {padding: [24, 24]}, ownsMap, viewKey, currentLocationPoint);
+        map.on('zoomend moveend', () => {
+            if (ownsMap()) saveMapViewport(map, viewKey);
+        });
+        setInitialMapViewport(map, bounds, {padding: [24, 24]}, ownsMap, viewKey, currentLocationPoint);
+        stabilizeMapAfterLayout(map, bounds, {padding: [24, 24]}, ownsMap, viewKey, currentLocationPoint);
         overlay.galleryLeafletSplitResizeObserver = new ResizeObserver(() => {
-            if (isUsableLeafletMap(overlay.galleryLeafletSplitMap)) {
-                overlay.galleryLeafletSplitMap.invalidateSize(false);
-            }
+            if (isUsableLeafletMap(map, ownsMap)) map.invalidateSize(false);
         });
         overlay.galleryLeafletSplitResizeObserver.observe(lightboxMapSplitCanvas);
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
+                if (!ownsMap()) return;
                 updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null);
-                if (isUsableLeafletMap(overlay.galleryLeafletSplitMap)) {
-                    overlay.galleryLeafletSplitMap.invalidateSize(false);
-                }
+                if (isUsableLeafletMap(map)) map.invalidateSize(false);
             });
         });
     }
@@ -9620,10 +9630,11 @@ export function setupGalleryLightbox() {
      * Handles wait for element size behavior for the gallery UI.
      *
       * @param {HTMLElement} element Map canvas whose visible dimensions are awaited.
-         * @returns {Promise<void>} Resolves after a visible nonzero layout is observed or the bounded paint attempts finish.
+      * @param {function():boolean} isCurrent Whether the requesting presentation still owns layout.
+      * @returns {Promise<void>} Resolves on visible layout, invalidation, or exhaustion of paint attempts.
      */
-    async function waitForElementSize(element) {
-        for (let attempt = 0; attempt < 12; attempt += 1) {
+    async function waitForElementSize(element, isCurrent = () => true) {
+        for (let attempt = 0; attempt < 12 && isCurrent(); attempt += 1) {
             // rect stores state or configuration for the gallery front-end flow.
             const rect = element.getBoundingClientRect();
             // computed stores state or configuration for the gallery front-end flow.
@@ -9648,17 +9659,28 @@ export function setupGalleryLightbox() {
     }
 
     /**
+     * Invalidate the split presentation and release resources even during partial setup.
+     *
+     * @param {boolean} cancelPhotoNavigation Whether to cancel the active popup selection.
+     * @returns {void} Releases split-owned work without reading late-initialized DOM bindings.
+     */
+    function disposeLightboxMapSplit(cancelPhotoNavigation = true) {
+        lightboxMapSplitGeneration += 1;
+        lightboxMapSplitOpening = false;
+        if (cancelPhotoNavigation) {
+            cancelMapPhotoNavigation();
+        }
+        clearLightboxSplitMapRuntime();
+    }
+
+    /**
      * Close the split map and invalidate pending payload/runtime/layout work.
      * @param {boolean} cancelPhotoNavigation False only for dismissal by the owning popup selection.
      * @returns {void} Dispose map resources, hide its controls and restore sizing.
      */
     function closeLightboxMapSplit(cancelPhotoNavigation = true) {
         const wasSplit = overlay.classList.contains('is-map-split');
-        lightboxMapSplitGeneration += 1;
-        if (cancelPhotoNavigation) {
-            cancelMapPhotoNavigation();
-        }
-        clearLightboxSplitMapRuntime();
+        disposeLightboxMapSplit(cancelPhotoNavigation);
         clearFullscreenMapImageFit();
         if (lightboxMapSplit) {
             lightboxMapSplit.hidden = true;
@@ -9667,7 +9689,7 @@ export function setupGalleryLightbox() {
         }
         overlay.classList.remove('is-map-split', 'is-map-split-disabled');
         if (wasSplit && displayedLightboxPhoto) syncPictureStrip(displayedLightboxPhoto.index);
-        scheduleLightboxZoomReclamp();
+        if (!controller.signal.aborted) scheduleLightboxZoomReclamp();
         if (lightboxMapSplitCanvas) {
             lightboxMapSplitCanvas.innerHTML = '';
         }
@@ -9701,7 +9723,7 @@ export function setupGalleryLightbox() {
      * @returns {void} Closes transient map surfaces while retaining an owned fullscreen split map.
      */
     function closeMapSurfaceForPhotoNavigation(preserveMapSplit = false) {
-        if (overlay instanceof HTMLElement && cards.length > 0 && !preserveMapSplit && lightboxMapSplit instanceof HTMLElement && !lightboxMapSplit.hidden) {
+        if (overlay instanceof HTMLElement && cards.length > 0 && !preserveMapSplit && lightboxMapSplit instanceof HTMLElement && (lightboxMapSplitOpening || !lightboxMapSplit.hidden)) {
             closeLightboxMapSplit(false);
         }
         closeMapOverlay(false);

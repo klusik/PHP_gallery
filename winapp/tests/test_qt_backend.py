@@ -6696,13 +6696,17 @@ class QtBackendTests(_NativeQtAppFixture):
         )
         with tempfile.TemporaryDirectory() as folder:
             window = QtWindow(Path(folder), '1.7.1', '', 500, False)
-            window.capture = SimpleNamespace(
+            capture = SimpleNamespace(
                 commands=SimpleNamespace(snapshot=lambda: state),
                 busy=lambda: state.alive,
                 can_checkpoint=lambda: False,
+                blocks_connection_action=lambda **options: (
+                    state.alive or (state.context_cleanup_failed and not options['allow_failed_cleanup'])
+                ),
                 cancel_pending_startup_finish=mock.Mock(),
                 close_view=mock.Mock(),
             )
+            window.capture = capture
             try:
                 window.show()
                 window.restart()
@@ -6743,9 +6747,14 @@ class QtBackendTests(_NativeQtAppFixture):
                 window._continue_waiting_close()
                 self.wait_for(lambda: window._shutdown_done)
                 self.assertTrue(window.restart_requested)
+                capture.close_view.assert_called_once_with()
             finally:
                 self.exit_window_and_drain_profile(window)
                 window.capture = None
+                # Retire the native scene while this case still owns its Python wrapper.
+                window.deleteLater()
+                self.application.sendPostedEvents(window, QEvent.Type.DeferredDelete.value)
+                self.assertFalse(isValid(window))
 
     def test_restart_wait_is_cancelled_when_another_owner_supersedes_it(self) -> None:
         """Drop retained Restart if an unsafe owner appears before retry.

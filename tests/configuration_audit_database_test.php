@@ -148,7 +148,14 @@ namespace {
             'password_reset_smtp_username' => 'private-test-user',
             'password_reset_smtp_password' => 'private-test-password',
         ];
-        $engineSettingKeys = [...array_keys($engineSettingValues), 'gallery_trash_purge_batch'];
+        $noticeSetting = 'thumbnail_maintenance_notice_enabled';
+        $engineSettingKeys = [
+            ...array_keys($engineSettingValues),
+            'gallery_trash_purge_batch',
+            $noticeSetting,
+            'thumbnail_notice_dismissed_until',
+            'thumbnail_notice_dismissed_inventory',
+        ];
         $engineSettingMarks = implode(',', array_fill(0, count($engineSettingKeys), '?'));
         $oldSettings = $pdo->prepare(
             "SELECT setting_key, setting_value, updated_at FROM app_settings WHERE setting_key IN ($engineSettingMarks)",
@@ -164,8 +171,13 @@ namespace {
         foreach ($engineSettingValues as $key => $value) {
             $saveSetting->execute([$key, $value]);
         }
-        $pdo->prepare('DELETE FROM app_settings WHERE setting_key=?')
-            ->execute(['gallery_trash_purge_batch']);
+        $pdo->prepare('DELETE FROM app_settings WHERE setting_key IN (?, ?, ?, ?)')
+            ->execute([
+                'gallery_trash_purge_batch',
+                $noticeSetting,
+                'thumbnail_notice_dismissed_until',
+                'thumbnail_notice_dismissed_inventory',
+            ]);
 
         $child = proc_open(
             [PHP_BINARY, __DIR__ . '/support/configuration_audit_engine_probe.php'],
@@ -203,6 +215,11 @@ namespace {
             'Actual Configuration Audit engine/restore child failed.');
         $engineEvidence = json_decode($childOutput, true, flags: JSON_THROW_ON_ERROR);
         check(trim($childError) === '', 'Actual engine child must not emit PHP warnings.');
+        $noticeFinding = $engineEvidence['setting.' . $noticeSetting] ?? [];
+        check(($noticeFinding['effective'] ?? null) === '0'
+            && ($noticeFinding['default'] ?? null) === '1'
+            && ($noticeFinding['value_format'] ?? '') === 'toggle',
+            'Configuration Audit must expose the disabled notice and its enabled default.');
         $engineEvidenceJson = json_encode($engineEvidence, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         check(($engineEvidence['setting.public_language_selector_languages']['status'] ?? '') === 'customized'
             && str_contains((string) ($engineEvidence['setting.public_language_selector_languages']['effective'] ?? ''), 'cs')
@@ -409,6 +426,17 @@ namespace {
             512, JSON_THROW_ON_ERROR);
         $admin = new \GalleryWorkflow\Http($origin);
         $csrf = $admin->login($seed);
+        $mediaSettings = '/index.php?page=admin_settings&section=media';
+        $disableNotice = ['settings' => [$noticeSetting => '0']];
+        $anonymousChange = $anonymous->request($mediaSettings, [
+            ...$disableNotice, 'csrf_token' => $csrf,
+        ], true);
+        $csrfDenied = $admin->request($mediaSettings, $disableNotice, true);
+        $settingBeforeRollback->execute([$noticeSetting]);
+        check(in_array($anonymousChange['status'], [302, 401, 403], true)
+            && $csrfDenied['status'] === 400
+            && $settingBeforeRollback->fetchColumn() === '1',
+            'Anonymous and CSRF-less settings POSTs must preserve the re-enabled notice preference.');
         $detailResponse = $admin->request(
             '/index.php?page=admin_configuration_audit', null, true,
         );
@@ -459,8 +487,10 @@ namespace {
             foreach ($engineSettingKeys as $settingKey) {
                 if (isset($originalSettings[$settingKey])) {
                     $setting = $originalSettings[$settingKey];
-                    $pdo->prepare('UPDATE app_settings SET setting_value=?,updated_at=? WHERE setting_key=?')
-                        ->execute([$setting['setting_value'], $setting['updated_at'], $settingKey]);
+                    $pdo->prepare(
+                        'INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?, ?, ?) '
+                        . 'ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value), updated_at=VALUES(updated_at)',
+                    )->execute([$settingKey, $setting['setting_value'], $setting['updated_at']]);
                 } else {
                     $pdo->prepare('DELETE FROM app_settings WHERE setting_key=?')->execute([$settingKey]);
                 }

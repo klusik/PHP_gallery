@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {spawn} from 'node:child_process';
-import {chmod, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {chmod, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
@@ -49,6 +49,14 @@ const PROCESS_POLL_MS = 25;
  * Rationale: outlast the first process-table observation while staying within the existing graceful budget.
  */
 const RENDERER_DRAIN_MS = 150;
+
+/**
+ * Place the first CDP response beyond the original shared startup deadline.
+ * Type: integers. Units: milliseconds. Scope: synthetic late endpoint fixture.
+ * Consumers: delayed endpoint advertisement, startup bound and first response.
+ * Rationale: exercise independent protocol readiness without spending a full browser startup budget.
+ */
+const LATE_STARTUP = Object.freeze({endpoint: 800, deadline: 2000, response: 1450});
 
 const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'php-gallery-browser-owner-'));
 const childPidFile = path.join(temporaryRoot, 'child.pid');
@@ -177,6 +185,58 @@ try {
             assert.match(error.message, /endpoint_file=malformed/);
             return true;
         });
+
+        const stalledChromium = path.join(temporaryRoot, 'stalled-chromium.mjs');
+        const profileLedger = path.join(temporaryRoot, 'profiles.jsonl');
+        // Real loopback HTTP and WebSocket handshake. Deliberately leave CDP requests unanswered.
+        await writeFile(stalledChromium, [
+            '#!/usr/bin/env node',
+            "import {appendFileSync, writeFileSync} from 'node:fs';",
+            "import {createServer} from 'node:http';",
+            "import {createHash} from 'node:crypto';",
+            "import path from 'node:path';",
+            "const profile=process.argv.find(value=>value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);",
+            "const endpoint='/devtools/browser/stalled';",
+            "const late=path.basename(profile).startsWith('fixture-late-');",
+            "const mismatch=path.basename(profile).startsWith('fixture-mismatch-');",
+            "const advertised=mismatch?'/devtools/browser/foreign':endpoint;",
+            "const server=createServer((_request,response)=>response.end(JSON.stringify({webSocketDebuggerUrl:'ws://127.0.0.1:'+server.address().port+advertised})));",
+            "server.on('upgrade',(request,socket)=>{",
+            "    const key=createHash('sha1').update(request.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');",
+            "    socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: '+key+'\\r\\n\\r\\n');",
+            "    if(late) socket.once('data',()=>{",
+            "        const payload=Buffer.from(JSON.stringify({id:1,error:{code:-32000,message:'Synthetic late CDP response'}}));",
+            `        setTimeout(()=>socket.write(Buffer.concat([Buffer.from([129,payload.length]),payload])),${LATE_STARTUP.response});`,
+            "    });",
+            "    socket.resume();",
+            "});",
+            "server.listen(0,'127.0.0.1',()=>{",
+            `    appendFileSync(${JSON.stringify(profileLedger)}, JSON.stringify({profile, config:process.env.XDG_CONFIG_HOME, cache:process.env.XDG_CACHE_HOME, port:server.address().port})+'\\n');`,
+            "    const announce=()=>writeFileSync(path.join(profile,'DevToolsActivePort'), server.address().port+'\\n'+endpoint);",
+            `    if(late) setTimeout(announce,${LATE_STARTUP.endpoint}); else announce();`,
+            "});",
+        ].join('\n') + '\n', {mode: 0o700});
+        const assertions = ['parallel-a', 'parallel-b'].map(identity => assert.rejects(
+            runHeadlessBrowserFixture(stalledChromium, 'http://127.0.0.1:1/', 'fixture-fault-', {identity}),
+            /\[protocol-timeout\].*Target.getTargets/,
+        ));
+        await Promise.all(assertions);
+        const instances = (await readFile(profileLedger, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+        assert.equal(new Set(instances.map(instance => instance.port)).size, assertions.length);
+        assert.equal(new Set(instances.map(instance => instance.profile)).size, assertions.length);
+        for (const instance of instances) {
+            if (process.platform === 'linux') {
+                assert.equal(instance.config, instance.profile);
+                assert.equal(instance.cache, instance.profile);
+            }
+            await assert.rejects(stat(instance.profile), {code: 'ENOENT'});
+        }
+        await assert.rejects(runHeadlessBrowserFixture(stalledChromium,
+            'http://127.0.0.1:1/', 'fixture-late-', {identity: 'late-cdp', startupTimeoutMs: LATE_STARTUP.deadline}),
+        /Owned Chromium DevTools Target.getTargets failed: Synthetic late CDP response/);
+        await assert.rejects(runHeadlessBrowserFixture(stalledChromium,
+            'http://127.0.0.1:1/', 'fixture-mismatch-', {identity: 'mismatched-endpoint', startupTimeoutMs: LATE_STARTUP.deadline}),
+        /"endpoint_probe":"endpoint-mismatch"/);
     }
     if (process.platform === 'linux') {
         const draining = await startDrainingProcessTree();

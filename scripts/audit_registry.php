@@ -46,6 +46,17 @@ $sourcePreflight = [
 ];
 
 $registry = [
+    // Required checkout preflight evidence before hosted runtime provisioning.
+    'shared_thumbnail_contracts' => ['thumb-probe-preparation', 'anonymous-missing-derivative'],
+    // During develop integration the seal requires these native FULL owners
+    // alongside the hosted fixture job. Standalone local audits run all suites.
+    'develop_integration_full_suites' => [
+        'node-full' => 'Portable Node and WinApp',
+        'browser-map' => 'Required Chromium fixtures',
+        'source-contract-inventory' => 'Shared source contracts',
+        'python-import-policy' => 'Shared source contracts',
+        'ci-workflow-contract' => 'Shared source contracts',
+    ],
     'profiles' => [
         // Opt-in advice only; never part of BASIC/FULL/release qualification.
         'readability' => [

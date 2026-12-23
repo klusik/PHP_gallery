@@ -63,6 +63,12 @@ owners. Preserve coverage, historical inventories and qualification under the
   Use phase-owned results, snapshots and deferred resolvers under the
   [async contract](../TESTING.md#async-fixture-contract).
 
+- Wait for the observable readiness, progress or completion that an assertion
+  requires. Use explicit synchronization or bounded polling against a
+  monotonic deadline. Give subprocesses exact owners and verify their exit
+  and cleanup. Record the last observed stage when a deadline expires. Use a
+  fixed delay only for a tested timing contract or a documented fixture need.
+
 ## Bounded workers, caches and interruption
 
 Bind phases and persisted counters to owner identities. Test caps, work before

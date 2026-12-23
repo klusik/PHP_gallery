@@ -10,6 +10,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {api} from './github-api-transport.mjs';
 import {parseVerifiedZip} from './artifact-data.mjs';
@@ -55,6 +56,21 @@ function downloadArchive(repository,artifactId) {
         throw new Error('BLOCKED complete hosted artifact transport failed.');
     }
     return result.stdout;
+}
+
+/** Authenticate the bytes of a provider artifact whose entries are diagnostic only.
+ * @param {string} repository Exact owner/repository.
+ * @param {{id:number,size_in_bytes:number,digest:string}} metadata Independently verified provider metadata.
+ * @param {ArtifactAdapters} adapters Optional provider download adapter.
+ * @returns {void} Throws if archive size or SHA-256 differs.
+ */
+export function verifyDiagnosticArchive(repository,metadata,adapters) {
+    if (metadata.size_in_bytes>MAX_ARTIFACT_BYTES) throw new Error('BLOCKED diagnostic archive exceeds size limit.');
+    const bytes=(adapters.download ?? downloadArchive)(repository,metadata.id);
+    if (!Buffer.isBuffer(bytes) || bytes.length!==metadata.size_in_bytes
+        || 'sha256:'+createHash('sha256').update(bytes).digest('hex')!==metadata.digest) {
+        throw new Error('BLOCKED diagnostic archive bytes differ from provider digest.');
+    }
 }
 
 /** Authenticate one exact artifact and parse only its expected JSON files.

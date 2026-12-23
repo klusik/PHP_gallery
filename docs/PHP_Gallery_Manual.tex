@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.15.7}
-\newcommand{\manualdate}{22 December 2026}
+\newcommand{\version}{1.16.0}
+\newcommand{\manualdate}{23 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -7803,6 +7803,12 @@ derivatives, and~rebuild selected sizes. Browser-assisted rebuilding can~prepare
 source chunks where configured. Background warm-up~handles small
 public-rendering gaps with limited requests, while explicit Admin maintenance
 remains the~primary large-scale repair path.
+In \ui{Settings > Media}, \ui{Missing thumbnail notifications} controls the
+dashboard warning for the entire installation and is enabled by default.
+Turning it back on restores warnings when thumbnails are missing. The
+warning's temporary dismissal lasts seven days or until the image inventory
+changes. Manual generation and background warm-up remain independent.
+
 
 \subsection{SEO request guard and~public query hygiene}
 \index{SEO request guard}

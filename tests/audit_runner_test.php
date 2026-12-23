@@ -580,6 +580,23 @@ audit_test_assert(
     $localSuites === $expectedLocalSuites,
     'Local integration must retain every full owner and the complete partitioned WinApp inventory.',
 );
+$developIntegrationFullSuites = $registry['develop_integration_full_suites'];
+audit_test_assert(
+    $developIntegrationFullSuites === [
+        'node-full' => 'Portable Node and WinApp',
+        'browser-map' => 'Required Chromium fixtures',
+        'source-contract-inventory' => 'Shared source contracts',
+        'python-import-policy' => 'Shared source contracts',
+        'ci-workflow-contract' => 'Shared source contracts',
+    ]
+        && array_diff(array_keys($developIntegrationFullSuites), $localSuites) === []
+        && in_array('node-full', $profiles['portable'], true)
+        && array_diff(
+            array_keys($developIntegrationFullSuites, 'Shared source contracts', true),
+            $profiles['source-contracts'],
+        ) === [],
+    'Hosted delegation must preserve the stand-alone profile and the registered native owners.',
+);
 audit_test_assert(
     php_source_contains($runnerSource, "putenv('PHP_GALLERY_APACHE_REQUIRED=1')")
         && php_source_contains(
@@ -588,7 +605,8 @@ audit_test_assert(
         )
         && php_source_contains(
             $runnerSource,
-            'process_status($process, $requiredBrowser || $isLocalIntegrationProfile)',
+            '$required = $requiredBrowser || $isLocalIntegrationProfile'
+                . " || (\$profileLabel === 'portable' && \$suiteId === 'node-full')",
         )
         && php_source_contains($runnerSource, '$tracksWorktree = $isAuthoringProfile || $isLocalIntegrationProfile'),
     'Local integration must require executable PHP and Node cases and bind reports to unchanged source bytes.',

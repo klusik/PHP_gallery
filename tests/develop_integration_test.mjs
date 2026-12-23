@@ -487,10 +487,11 @@ function storedZip(files) {
  * @typedef {{call:IntegrationApi,state:{source:string,develop:string,updates:FixtureRefWrite[],checks:FixtureCheck[],statuses:Array<{id:number,state:string,context:string,target_url:string,creator:{login:string}}>}}} IntegrationFixture
  */
 /** Build an inert successful evidence surface with mutable remote refs and captured writes.
- * @param {string} sourceHead Initial remote feature head; defaults to the prepared candidate A.
+ * @param {string} [sourceHead=candidateSha] Initial remote feature head.
+ * @param {string} [sourceBranch=branch] Remote working ref and BASIC run branch.
  * @returns {IntegrationFixture} API fixture, mutable refs and captured check/ref writes.
  */
-function fixture(sourceHead=candidateSha) {
+function fixture(sourceHead=candidateSha,sourceBranch=branch) {
     const state={source:sourceHead,develop:developSha,updates:[],checks:[],statuses:[]};
     const basic={id:1001,name:'Basic source qualification',app:{id:15368},head_sha:sourceSha,
         check_suite:{id:7001},details_url:'https://github.com/'+repository+'/actions/runs/801',
@@ -503,19 +504,19 @@ function fixture(sourceHead=candidateSha) {
     jobs.push({id:workflowStepId+3,name:'Publish develop integration',run_id:901,
         run_attempt:2,workflow_name:'Integrate into develop',status:'in_progress',conclusion:null});
     const call=(path,method='GET',payload=null)=>{
-        if (path==='repos/'+repository+'/git/ref/heads/'+encodeURIComponent(branch).replace(/%2F/gi,'/'))
-            return {ref:'refs/heads/'+branch,object:{type:'commit',sha:state.source}};
+        if (path==='repos/'+repository+'/git/ref/heads/'+encodeURIComponent(sourceBranch).replace(/%2F/gi,'/'))
+            return {ref:'refs/heads/'+sourceBranch,object:{type:'commit',sha:state.source}};
         if (path==='repos/'+repository+'/git/ref/heads/develop')
             return {ref:'refs/heads/develop',object:{type:'commit',sha:state.develop}};
         if (path==='repos/'+repository+'/actions/runs/801') return {id:801,path:'.github/workflows/candidate-preparation.yml',
-            head_branch:branch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,check_suite_id:7002};
+            head_branch:sourceBranch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,check_suite_id:7002};
         if (path==='repos/'+repository+'/actions/workflows/candidate-preparation.yml/runs?branch='
-            +encodeURIComponent(branch)+'&head_sha='+sourceSha+'&per_page=100&page=1') return {total_count:1,workflow_runs:[
-                {id:801,head_branch:branch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,
+            +encodeURIComponent(sourceBranch)+'&head_sha='+sourceSha+'&per_page=100&page=1') return {total_count:1,workflow_runs:[
+                {id:801,head_branch:sourceBranch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,
                     run_number:1,created_at:'2026-10-12T00:00:00Z'}]};
-        if (path==='repos/'+repository+'/check-suites/7001') return {id:7001,head_branch:branch,head_sha:sourceSha,
+        if (path==='repos/'+repository+'/check-suites/7001') return {id:7001,head_branch:sourceBranch,head_sha:sourceSha,
             status:'completed',conclusion:'success',app:{id:15368}};
-        if (path==='repos/'+repository+'/check-suites/7002') return {id:7002,head_branch:branch,head_sha:sourceSha,
+        if (path==='repos/'+repository+'/check-suites/7002') return {id:7002,head_branch:sourceBranch,head_sha:sourceSha,
             status:'completed',conclusion:'success',app:{id:15368}};
         if (path==='repos/'+repository+'/actions/runs/801/attempts/3/jobs?per_page=100&page=1') return {total_count:1,jobs:[
             {id:1901,name:'Basic source checks',run_id:801,run_attempt:3,workflow_name:'Basic source checks',status:'completed',conclusion:'success'}]};
@@ -578,6 +579,21 @@ function fixture(sourceHead=candidateSha) {
     };
     assert.equal(selectDevelopIntegration(branch,selectedContext,repository,selectedApi).sourceSha,sourceSha,
         'explicit feature workflow selection accepts actual changed test/audit definitions before main installation');
+    const replacement='feature/626-replacement';
+    const repairedWorkflow='feature/626-ci-repair';
+    const repairedContext={...selectedContext,ref:'refs/heads/'+repairedWorkflow,
+        workflowRef:repository+'/.github/workflows/develop-integration.yml@refs/heads/'+repairedWorkflow};
+    const repairedSource=fixture(sourceSha,replacement);
+    assert.deepEqual(selectDevelopIntegration(replacement,repairedContext,repository,(path,...args)=>{
+        if (path.endsWith('/actions/runs/901')) return {...selectedApi(path,...args),head_branch:repairedWorkflow};
+        if (path.includes('/candidate-preparation.yml/runs?branch=') || path.includes('/check-suites/')
+            || path.endsWith('/actions/runs/801') || path.includes('/git/ref/heads/'+replacement)) {
+            return repairedSource.call(path,...args);
+        }
+        return selectedApi(path,...args);
+    }),{branch:replacement,sourceSha,expectedDevelopSha:developSha,sourceBase:developSha,
+        basicRunId:'801',basicRunAttempt:'3',reuseHosted:false},
+    'A new owner dispatch admits a replacement source branch and repaired workflow with exact BASIC.');
     assert.throws(()=>selectDevelopIntegration(branch,selectedContext,repository,(path,method='GET',payload=null)=>{
         const response=selectedApi(path,method,payload);
         return path.endsWith('/git/trees/'+sourceTree+'?recursive=1')
@@ -626,7 +642,7 @@ for (const ref of ['main','develop','release/a','refs/tags/feature/a','fix/','ho
     const f=fixture(sourceSha);
     // REST-created custom checks can share a prior suite while this native BASIC attempt owns a new suite.
     assert.deepEqual(selectDevelopIntegration(branch,context,repository,f.call),{branch,sourceSha,
-        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3'});
+        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3',reuseHosted:false});
 }
 
 {
@@ -634,7 +650,7 @@ for (const ref of ['main','develop','release/a','refs/tags/feature/a','fix/','ho
     f.call=(path,...args)=>path.endsWith('/check-suites/7001')
         ? {...original(path,...args),conclusion:'failure'} : original(path,...args);
     assert.deepEqual(selectDevelopIntegration(branch,context,repository,f.call),{branch,sourceSha,
-        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3'},
+        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3',reuseHosted:false},
     'An unrelated aggregate failure in the custom check run’s associated suite cannot override native BASIC success.');
 }
 
@@ -1047,11 +1063,24 @@ for (const [label,change] of [
     const digest='sha256:'+uploadDigest;
     // Exercise the workflow-to-helper boundary with the actual bare upload-action output.
     const workflow=readFileSync(new URL('../.github/workflows/develop-integration.yml',import.meta.url),'utf8');
+    const admissionJob=workflow.match(/^  inherited-basic:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
+    const hostedJob=workflow.match(/^  hosted-qualification:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
+    const checkoutStep=admissionJob.match(/- name: Verify candidate and shared qualification contracts\n([\s\S]*?)(?=^      - )/m)?.[1] ?? '';
+    assert.match(checkoutStep,/if: \$\{\{ needs\.select\.outputs\.reuse_hosted != 'true' \}\}/);
+    assert.match(checkoutStep,/set -euo pipefail[\s\S]*git rev-parse HEAD\^\{tree\}[\s\S]*PHP_GALLERY_SOURCE_BASE="\$DEVELOP_SHA" php scripts\/audit\.php --suite=shared-thumbnail-contracts/);
+    assert.match(hostedJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m);
+    assert.match(hostedJob,/^    if: \$\{\{ !cancelled\(\) && needs\.inherited-basic\.result == 'success' \}\}$/m);
+    assert.match(hostedJob,/Run canonical authoring[\s\S]*Provision isolated runtime and database[\s\S]*Run canonical local-integration on Actions/);
+    assert.match(hostedJob,/Run canonical local-integration on Actions[\s\S]*?PHP_GALLERY_INTEGRATION_FULL_SIBLING: '1'\n        run: php scripts\/gallery_workflow_run\.php --audit-local-integration/);
+    assert.equal(workflow.split('PHP_GALLERY_INTEGRATION_FULL_SIBLING').length,2,
+        'Only the hosted fixture step delegates suites to independent required FULL owners.');
+    assert.doesNotMatch(admissionJob,/Provision isolated runtime and database|Run canonical authoring/);
+    assert.equal(workflow.split('--suite=shared-thumbnail-contracts').length,2,'Shared preflight has one owner');
     const fullJob=workflow.match(/^  full:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
     assert.match(fullJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m,
         'FULL must wait for selected source, prepared candidate and independent BASIC');
     const fullCondition=fullJob.match(/^    if: \$\{\{ ([^\n]+) \}\}$/m)?.[1] ?? '';
-    const expectedFullCondition="!cancelled() && inputs.qualified_run == '' && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha";
+    const expectedFullCondition="!cancelled() && inputs.qualified_run == '' && needs.publish-candidate.outputs.reuse_branch != 'full' && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha";
     assert.equal(fullCondition,expectedFullCondition,
         'FULL must require cancellation safety, successful direct dependencies and the BASIC-qualified final source SHA');
     assert.match(fullJob,/checkout_ref: \$\{\{ needs\.publish-candidate\.outputs\.candidate_sha \}\}/,
@@ -1064,8 +1093,12 @@ for (const [label,change] of [
             optional:{prepare:'success','inherited-basic':{result:'success'}},expected:true},
         {name:'sealed execution suppresses duplicate FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
             optional:{},qualifiedRun:'123',expected:false},
-        {name:'failed independent BASIC blocks FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
-            optional:{'inherited-basic':{result:'failure'}},expected:false},
+        {name:'independent FULL suppresses duplicate FULL',cancelled:false,select:'success',publish:'success',
+            candidate:sourceSha,source:sourceSha,optional:{},reuseBranch:'full',expected:false},
+        {name:'independent hosted still requires fresh FULL',cancelled:false,select:'success',publish:'success',
+            candidate:sourceSha,source:sourceSha,optional:{},reuseBranch:'hosted',expected:true},
+        ...['failure','skipped','cancelled'].map(result=>({name:'shared admission '+result+' blocks FULL',cancelled:false,select:'success',publish:'success',candidate:sourceSha,source:sourceSha,
+            optional:{'inherited-basic':{result}},expected:false})),
         ...['failure','skipped','cancelled'].flatMap(result=>[
             {name:'select '+result+' blocks FULL',cancelled:false,select:result,publish:'success',candidate:sourceSha,source:sourceSha,optional:{},expected:false},
             {name:'publication '+result+' blocks FULL',cancelled:false,select:'success',publish:result,candidate:sourceSha,source:sourceSha,optional:{},expected:false},
@@ -1077,7 +1110,8 @@ for (const [label,change] of [
     ];
     for (const scenario of fullConditionCases) {
         const needs={select:{result:scenario.select,outputs:{source_sha:scenario.source}},
-            'publish-candidate':{result:scenario.publish,outputs:{candidate_sha:scenario.candidate,final_source_sha:scenario.qualified ?? scenario.source}},
+            'publish-candidate':{result:scenario.publish,outputs:{candidate_sha:scenario.candidate,final_source_sha:scenario.qualified ?? scenario.source,
+                reuse_branch:scenario.reuseBranch ?? ''}},
             'inherited-basic':{result:'success'},...scenario.optional};
         const inputs={qualified_run:scenario.qualifiedRun ?? '',recover_existing:false};
         assert.equal(runInNewContext(executableFullCondition,{cancelled:()=>scenario.cancelled,needs,inputs}),scenario.expected,
@@ -1093,11 +1127,15 @@ for (const [label,change] of [
         assert.equal(retired.stdout,'','Retired automation cannot produce a qualification result.');
     }
     const seal=workflow.match(/^  retain-execution:\n([\s\S]*?)(?=^  publish-develop:)/m)?.[1] ?? '';
-    assert.match(seal,/^    needs: \[select, prepare, publish-candidate, inherited-basic, full\]$/m);
+    assert.match(seal,/^    needs: \[select, prepare, publish-candidate, inherited-basic, hosted-qualification, full\]$/m);
     assert.match(seal,/needs\.inherited-basic\.result == 'success'/);
     assert.match(seal,/needs\.full\.result == 'success'/);
+    assert.match(seal,/needs\.hosted-qualification\.result == 'success'/);
     const publisher=workflow.match(/^  publish-candidate:\n([\s\S]*?)(?=^  full:)/m)?.[1] ?? '';
     const finalPublisher=workflow.match(/^  publish-develop:\n([\s\S]*)/m)?.[1] ?? '';
+    const publicationCondition=finalPublisher.match(/^    if: \$\{\{ ([^\n]+) \}\}$/m)?.[1] ?? '';
+    assert.match(publicationCondition,/needs\.inherited-basic\.result == 'success' && needs\.hosted-qualification\.result == 'success' && needs\.retain-execution\.result == 'success'/);
+    assert.match(publicationCondition,/needs\.full\.result == 'success' \|\| \(\(inputs\.qualified_run != '' \|\| needs\.publish-candidate\.outputs\.reuse_branch == 'full'\) && needs\.full\.result == 'skipped'\)/);
     const sourceCleanup=finalPublisher.match(/^      - id: cleanup\n([\s\S]*?)(?=^      - name: Retain cleanup)/m)?.[1] ?? '';
     assert.match(sourceCleanup, /node --input-type=module <<'NODE'\n[\s\S]+?validIntegrationBranch[\s\S]+?^ *NODE\n *\[\[/m,
         'Cleanup must close the JavaScript input before running the leased shell operations.');

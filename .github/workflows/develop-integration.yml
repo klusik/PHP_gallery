@@ -12,8 +12,8 @@
 # License: MIT License (see LICENSE file in repository)
 
 # Reading path: select -> prepare -> publish-candidate -> inherited-basic
-# -> full -> retain-execution -> publish-develop. Dependencies, rather than
-# the order of job declarations below, determine execution order.
+# Hosted qualification and FULL then run independently and join at
+# retain-execution before publish-develop.
 # S is the selected source commit, P the frozen develop base, A the final
 # prepared candidate. Fresh BASIC and every required FULL owner must bind A.
 # The workflow-ref selector chooses the automation revision; source_branch
@@ -56,6 +56,12 @@ on:
       # Reuse only a sealed identical candidate/tree/base, never changed input.
       qualified_run:
         description: Optional sealed qualification run to reuse for the identical prepared candidate and base; FULL is not repeated.
+        required: false
+        type: string
+        default: ''
+
+      branch_run:
+        description: Optional unsealed prior run/attempt (for example 123/1) with one complete branch for this prepared candidate.
         required: false
         type: string
         default: ''
@@ -116,6 +122,10 @@ jobs:
       source_base: ${{ steps.select.outputs.source_base }}
       basic_run_id: ${{ steps.select.outputs.basic_run_id }}
       basic_run_attempt: ${{ steps.select.outputs.basic_run_attempt }}
+      reuse_hosted: ${{ steps.select.outputs.reuse_hosted }}
+      reuse_branch: ${{ steps.select.outputs.reuse_branch }}
+      reuse_basic_artifact_id: ${{ steps.select.outputs.reuse_basic_artifact_id }}
+      reuse_basic_artifact_digest: ${{ steps.select.outputs.reuse_basic_artifact_digest }}
     steps:
 
       # Check out the selected snapshot; with.ref pins source identity where set.
@@ -142,6 +152,7 @@ jobs:
           RECOVERY_MODE: ${{ inputs.recover_existing }}
           CI_AUTHORITY_UPDATE: ${{ false }}
           QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          BRANCH_RUN: ${{ inputs.branch_run }}
           QUALIFY_ONLY: ${{ inputs.qualify_only }}
           REPOSITORY: ${{ github.repository }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
@@ -172,7 +183,7 @@ jobs:
             runId:process.env.WORKFLOW_RUN_ID,runAttempt:process.env.WORKFLOW_RUN_ATTEMPT,headSha:process.env.WORKFLOW_SHA,
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
             featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',
-            qualifiedRun:process.env.QUALIFIED_RUN};
+            qualifiedRun:process.env.QUALIFIED_RUN,branchRun:process.env.BRANCH_RUN};
           if (context.qualifiedRun && (process.env.RECOVERY_MODE==='true' || process.env.QUALIFY_ONLY==='true')) {
             throw new Error('BLOCKED publish-only recovery accepts a single sealed run and cannot select a new qualification.');
           }
@@ -180,12 +191,17 @@ jobs:
           // Step outputs become job outputs, then needs.select.outputs downstream.
           for(const [name,value] of Object.entries({branch:selected.branch,source_sha:selected.sourceSha,
             develop_sha:selected.expectedDevelopSha,source_base:selected.sourceBase,basic_run_id:selected.basicRunId,
-            basic_run_attempt:selected.basicRunAttempt})) appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);
+            basic_run_attempt:selected.basicRunAttempt,reuse_hosted:selected.reuseHosted,
+            reuse_branch:selected.reuseBranch ?? '',
+            reuse_basic_artifact_id:selected.reuseBasic?.artifactId ?? '',
+            reuse_basic_artifact_digest:selected.reuseBasic?.digest ?? ''})) appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);
           const actions=`https://github.com/${context.repository}/actions/runs/`;
           const summary=['### Source selected', '',
             `Source \`${selected.sourceSha}\` above develop \`${selected.expectedDevelopSha}\``,
             `Workflow \`${context.headSha}\` on [run ${context.runId}, attempt ${context.runAttempt}](${actions}${context.runId})`,
             `[Exact BASIC run ${selected.basicRunId}, attempt ${selected.basicRunAttempt}](${actions}${selected.basicRunId})`];
+          if (selected.reuseHosted) summary.push('Hosted authoring and local integration will reuse authenticated native evidence.');
+          if (selected.reuseBranch) summary.push(`Recovering the authenticated ${selected.reuseBranch} branch from ${context.branchRun}.`);
           if (context.qualifiedRun) summary.push(`[Authenticated prior execution](${actions}${context.qualifiedRun})`);
           appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n\n')+'\n');
           NODE
@@ -317,9 +333,10 @@ jobs:
     needs: [select, publish-candidate]
     if: ${{ !cancelled() && !inputs.recover_existing && needs.select.result == 'success' && needs.publish-candidate.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
 
     # Job outputs promote selected step outputs for needs.<job>.outputs in
     # other jobs; values come from the steps that export each named output.
@@ -428,6 +445,7 @@ jobs:
       # Extract audit helpers from the immutable selected workflow revision into
       # a separate directory, then evaluate final A without write credentials.
       - name: Evaluate source against trusted BASIC authority
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
           AUTHORITY_SHA: ${{ github.sha }}
           SOURCE_SHA: ${{ needs.publish-candidate.outputs.final_source_sha }}
@@ -447,6 +465,26 @@ jobs:
             --candidate="${GITHUB_WORKSPACE}" \
             --output="${RUNNER_TEMP}/trusted-basic.json"
 
+      - name: Restore authenticated independent BASIC
+        if: ${{ needs.select.outputs.reuse_hosted == 'true' && needs.publish-candidate.outputs.final_source_sha == github.sha }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ORIGINAL_RUN: ${{ inputs.qualified_run }}
+          ORIGINAL_BASIC_ID: ${{ needs.select.outputs.reuse_basic_artifact_id }}
+          ORIGINAL_BASIC_DIGEST: ${{ needs.select.outputs.reuse_basic_artifact_digest }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {writeFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {readCoverageArtifact} from './.github/scripts/artifact-transport.mjs';
+          const e=process.env;
+          const basicFiles=['trusted-basic.json','trusted-basic.json.report.json'];
+          const {entries}=readCoverageArtifact(e.GITHUB_REPOSITORY,Number(e.ORIGINAL_BASIC_ID),
+              e.ORIGINAL_RUN,e.ORIGINAL_BASIC_DIGEST,'develop-integration-inherited-basic',
+              [...basicFiles,'runtime-plan-admission.json','runtime-plan-admission.json.report.json']);
+          for (const file of basicFiles) writeFileSync(join(e.RUNNER_TEMP,file),entries.get(file));
+          NODE
+
       # Persist the listed evidence/output files beyond this ephemeral runner.
       # The artifact name identifies what downstream jobs or maintainers retrieve.
       - id: upload
@@ -461,14 +499,67 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # The same read-only job gates FULL and publication through inherited BASIC.
-      # Run the canonical profiles against final A before any source can publish.
-      - uses: actions/setup-python@v6
-        id: qualification-python
+      - name: Verify candidate and shared qualification contracts
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        env:
+          CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CANDIDATE_TREE: ${{ needs.publish-candidate.outputs.candidate_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^)" = "$DEVELOP_SHA"
+          test "$(git rev-parse refs/remotes/origin/develop)" = "$DEVELOP_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          PHP_GALLERY_SOURCE_BASE="$DEVELOP_SHA" php scripts/audit.php --suite=shared-thumbnail-contracts
+
+      - name: Retain shared qualification failure report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7.0.1
         with:
-          python-version-file: .github/ci-python-version
+          name: develop-integration-shared-preflight
+          path: cache/test-audit/
+          if-no-files-found: ignore
+          retention-days: 90
+
+  hosted-qualification:
+    name: Hosted authoring and local integration
+    needs: [select, publish-candidate, inherited-basic]
+    if: ${{ !cancelled() && needs.inherited-basic.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      REUSE_HOSTED: ${{ needs.select.outputs.reuse_hosted == 'true' || needs.publish-candidate.outputs.reuse_branch == 'hosted' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        if: ${{ env.REUSE_HOSTED != 'true' }}
+        with:
+          ref: ${{ needs.publish-candidate.outputs.final_source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        if: ${{ env.REUSE_HOSTED != 'true' }}
+        with:
+          php-version: '8.5'
+          extensions: zip, mbstring
+          coverage: none
+
+      - uses: actions/setup-node@v7.0.0
+        if: ${{ env.REUSE_HOSTED != 'true' }}
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Reuse authenticated hosted qualification
+        if: ${{ env.REUSE_HOSTED == 'true' }}
+        run: echo 'Authenticated retained evidence verifies the original hosted qualification.'
 
       - name: Verify the exact qualification checkout
+        if: ${{ env.REUSE_HOSTED != 'true' }}
         env:
           CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
@@ -480,13 +571,29 @@ jobs:
           test "$(git rev-parse refs/remotes/origin/develop)" = "$DEVELOP_SHA"
           test -z "$(git status --porcelain)"
           git switch -c "${SOURCE_BRANCH#refs/heads/}"
+          main="$(git rev-parse refs/remotes/origin/main)"
+          comparison="$(git merge-base --all HEAD "$main")"
+          [[ "$comparison" =~ ^[a-f0-9]{40}$ ]]
+          jq -n --arg candidate "$CANDIDATE" --arg base "$DEVELOP_SHA" \
+            --arg tree "$(git rev-parse HEAD^{tree})" --arg main "$main" \
+            --arg comparison "$comparison" \
+            '{schema_version:1,candidate_sha:$candidate,base_sha:$base,tree_sha:$tree,
+              main_sha:$main,comparison_base:$comparison}' > "$RUNNER_TEMP/hosted-inputs.json"
+
+      - uses: actions/setup-python@v6
+        if: ${{ env.REUSE_HOSTED != 'true' }}
+        id: qualification-python
+        with:
+          python-version-file: .github/ci-python-version
 
       - name: Run canonical authoring
+        if: ${{ env.REUSE_HOSTED != 'true' }}
         env:
           PHP_GALLERY_PYTHON: ${{ steps.qualification-python.outputs.python-path }}
         run: php scripts/audit.php --profile=authoring
 
       - name: Install Linux web and Qt system packages
+        if: ${{ env.REUSE_HOSTED != 'true' }}
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -495,6 +602,7 @@ jobs:
             libxcb-render-util0 libxcb-shape0 libxcb-randr0 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libxcb-xkb1 libxkbcommon-x11-0
 
       - uses: shivammathur/setup-php@v2
+        if: ${{ env.REUSE_HOSTED != 'true' }}
         with:
           php-version: '8.5'
           extensions: ctype, curl, dom, exif, gd, intl, mbstring, pdo_mysql, pdo_sqlite, tokenizer, zip
@@ -502,17 +610,24 @@ jobs:
           coverage: none
 
       - name: Provision isolated runtime and database
+        if: ${{ env.REUSE_HOSTED != 'true' }}
         env:
           PHP_GALLERY_PYTHON: ${{ steps.qualification-python.outputs.python-path }}
         run: |
           set -euo pipefail
-          test "$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')" = '8.5'
           browser="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           php_module="$(find /usr/lib/apache2/modules -name 'libphp*.so' | sort -V | tail -1)"
           test -x "$browser"
           test -f "$php_module"
           audit_tmp="$(mktemp -d "$RUNNER_TEMP/gallery-hosted-audit.XXXXXX")"
           export TMPDIR="$audit_tmp"
+          php -r '
+              require "scripts/audit_lib.php";
+              require "scripts/audit_local_integration.php";
+              foreach (PhpGallery\Audit\audit_local_runtime(getcwd(), $argv[1]) as $observation) {
+                  echo $observation, PHP_EOL;
+              }
+          ' "$(command -v node)"
           python_bin="$(php scripts/gallery_workflow_run.php --prepare-local-python)"
           test -x "$python_bin"
           {
@@ -553,27 +668,42 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run canonical local-integration on Actions
+        if: ${{ env.REUSE_HOSTED != 'true' }}
+        env:
+          PHP_GALLERY_INTEGRATION_FULL_SIBLING: '1'
         run: php scripts/gallery_workflow_run.php --audit-local-integration
 
       - name: Verify the qualification checkout remained immutable
+        if: ${{ env.REUSE_HOSTED != 'true' }}
         env:
           CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           test -z "$(git status --porcelain)"
+          test "$(git rev-parse refs/remotes/origin/main)" = "$(jq -r .main_sha "$RUNNER_TEMP/hosted-inputs.json")"
+          test "$(git rev-parse refs/remotes/origin/develop)" = "$(jq -r .base_sha "$RUNNER_TEMP/hosted-inputs.json")"
+
+      - name: Retain hosted qualification inputs
+        if: ${{ env.REUSE_HOSTED != 'true' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: develop-integration-hosted-inputs
+          path: ${{ runner.temp }}/hosted-inputs.json
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Retain hosted authoring and integration reports
-        if: always()
+        if: ${{ always() && env.REUSE_HOSTED != 'true' }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: develop-integration-hosted-qualification
           path: cache/test-audit/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
 
       - name: Remove disposable database service
-        if: always()
+        if: ${{ always() && env.REUSE_HOSTED != 'true' }}
         run: |
           if docker container inspect gallery-hosted-audit-db >/dev/null 2>&1; then
             docker rm -f gallery-hosted-audit-db
@@ -599,6 +729,7 @@ jobs:
       candidate_sha: ${{ steps.publish.outputs.candidate_sha }}
       candidate_tree: ${{ steps.publish.outputs.candidate_tree }}
       final_source_sha: ${{ steps.publish.outputs.final_source_sha }}
+      reuse_branch: ${{ steps.publish.outputs.reuse_branch }}
       basic_run_id: ${{ steps.publish.outputs.basic_run_id }}
       basic_run_attempt: ${{ steps.publish.outputs.basic_run_attempt }}
     steps:
@@ -630,6 +761,7 @@ jobs:
           CI_AUTHORITY_UPDATE: ${{ false }}
           AUTO_SQUASH_GENERATED: ${{ inputs.auto_squash_generated }}
           QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          REUSE_BRANCH: ${{ needs.select.outputs.reuse_branch }}
           FRESH_ADVISORY_MACOS: ${{ inputs.fresh_advisory_macos }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
@@ -727,6 +859,7 @@ jobs:
             candidate_sha:published.candidateSha,
             candidate_tree:published.candidateTree,
             final_source_sha:qualified.sourceSha,
+            reuse_branch:published.candidateSha===context.headSha ? process.env.REUSE_BRANCH : '',
             basic_run_id:qualified.basicRunId,
             basic_run_attempt:qualified.basicRunAttempt,
           })) {
@@ -757,7 +890,7 @@ jobs:
     name: Develop integration
     needs: [select, publish-candidate, inherited-basic]
     # Optional ancestor skips must not suppress FULL; require the candidate authenticated by BASIC.
-    if: ${{ !cancelled() && inputs.qualified_run == '' && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha }}
+    if: ${{ !cancelled() && inputs.qualified_run == '' && needs.publish-candidate.outputs.reuse_branch != 'full' && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha }}
     uses: ./.github/workflows/gallery-workflows.yml
     with:
       audit_profile: full
@@ -782,8 +915,8 @@ jobs:
   # this archive permits safe publication recovery without another FULL.
   retain-execution:
     name: Retain integration execution
-    needs: [select, prepare, publish-candidate, inherited-basic, full]
-    if: ${{ !cancelled() && !inputs.recover_existing && !false && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && needs.inherited-basic.result == 'success' && (needs.full.result == 'success' || (inputs.qualified_run != '' && needs.full.result == 'skipped')) }}
+    needs: [select, prepare, publish-candidate, inherited-basic, hosted-qualification, full]
+    if: ${{ !cancelled() && !inputs.recover_existing && !false && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && needs.inherited-basic.result == 'success' && needs.hosted-qualification.result == 'success' && (needs.full.result == 'success' || ((inputs.qualified_run != '' || needs.publish-candidate.outputs.reuse_branch == 'full') && needs.full.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -819,6 +952,7 @@ jobs:
           BASIC_ARTIFACT_ID: ${{ needs.inherited-basic.outputs.artifact_id }}
           BASIC_ARTIFACT_DIGEST: ${{ needs.inherited-basic.outputs.artifact_digest }}
           QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          BRANCH_RUN: ${{ needs.publish-candidate.outputs.reuse_branch != '' && inputs.branch_run || '' }}
         run: |
           node --input-type=module <<'NODE'
           import {writeFileSync,appendFileSync} from 'node:fs';
@@ -833,11 +967,11 @@ jobs:
           const context={repository:e.GITHUB_REPOSITORY,workflowPath:'.github/workflows/develop-integration.yml',
             workflowRef:e.GITHUB_WORKFLOW_REF,eventName:e.GITHUB_EVENT_NAME,ref:e.GITHUB_REF,
             runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,headSha:e.GITHUB_SHA,
-            featureQualification:true,stage:'execution'};
+            featureQualification:true,hostedEvidence:true,stage:'execution'};
           const request={branch:e.SOURCE_BRANCH,sourceSha:e.SOURCE_SHA,candidateSha:e.SOURCE_SHA,
             expectedDevelopSha:e.DEVELOP_SHA,sourceBase:e.DEVELOP_SHA,basicRunId:e.BASIC_RUN_ID,
             basicRunAttempt:e.BASIC_RUN_ATTEMPT,basicArtifactId:Number(e.BASIC_ARTIFACT_ID),
-            basicArtifactDigest:e.BASIC_ARTIFACT_DIGEST,qualifiedRun:e.QUALIFIED_RUN};
+            basicArtifactDigest:e.BASIC_ARTIFACT_DIGEST,qualifiedRun:e.QUALIFIED_RUN,branchRun:e.BRANCH_RUN};
           const {record}=validateDevelopIntegration(request,context,e.GITHUB_REPOSITORY,api);
           // Persist original execution evidence before granting publication success.
           writeFileSync(e.RUNNER_TEMP+'/develop-execution.json',JSON.stringify(record,null,2)+'\n');
@@ -858,8 +992,8 @@ jobs:
   # Retain the integration record before deleting the unchanged feature ref.
   publish-develop:
     name: Publish develop integration
-    needs: [select, prepare, publish-candidate, full, inherited-basic, retain-execution]
-    if: ${{ !cancelled() && !inputs.qualify_only && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && (needs.full.result == 'success' || (inputs.qualified_run != '' && needs.full.result == 'skipped')) && ((needs.inherited-basic.result == 'success' && needs.retain-execution.result == 'success') || inputs.recover_existing || false) }}
+    needs: [select, prepare, publish-candidate, full, inherited-basic, hosted-qualification, retain-execution]
+    if: ${{ !cancelled() && !inputs.qualify_only && needs.select.result == 'success' && needs.prepare.result == 'success' && needs.publish-candidate.result == 'success' && (needs.full.result == 'success' || ((inputs.qualified_run != '' || needs.publish-candidate.outputs.reuse_branch == 'full') && needs.full.result == 'skipped')) && ((needs.inherited-basic.result == 'success' && needs.hosted-qualification.result == 'success' && needs.retain-execution.result == 'success') || inputs.recover_existing || false) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -894,6 +1028,7 @@ jobs:
           RECOVERY_MODE: ${{ inputs.recover_existing }}
           CI_AUTHORITY_UPDATE: ${{ false }}
           QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          BRANCH_RUN: ${{ needs.publish-candidate.outputs.reuse_branch != '' && inputs.branch_run || '' }}
           SOURCE_SHA: ${{ needs.publish-candidate.outputs.final_source_sha }}
           CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
@@ -925,12 +1060,12 @@ jobs:
             workflowRef:process.env.WORKFLOW_REF,eventName:process.env.WORKFLOW_EVENT,ref:process.env.WORKFLOW_GIT_REF,
             runId:process.env.WORKFLOW_RUN_ID,runAttempt:process.env.WORKFLOW_RUN_ATTEMPT,headSha:process.env.WORKFLOW_SHA,
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
-            featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',stage:'publication'};
+            featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',hostedEvidence:true,stage:'publication'};
           const request={branch:process.env.SOURCE_BRANCH,sourceSha:process.env.SOURCE_SHA,
             candidateSha:process.env.CANDIDATE_SHA,expectedDevelopSha:process.env.DEVELOP_SHA,
             sourceBase:process.env.DEVELOP_SHA,basicRunId:process.env.BASIC_RUN_ID,
             basicRunAttempt:process.env.BASIC_RUN_ATTEMPT,
-            qualifiedRun:process.env.QUALIFIED_RUN,
+            qualifiedRun:process.env.QUALIFIED_RUN,branchRun:process.env.BRANCH_RUN,
             ...(context.authorityUpdate || context.featureQualification?{basicArtifactId:Number(process.env.BASIC_ARTIFACT_ID),
               basicArtifactDigest:process.env.BASIC_ARTIFACT_DIGEST}:{})};
           const result=(process.env.RECOVERY_MODE==='true' ? recoverDevelop : integrateDevelop)(request,context,process.env.REPOSITORY,api);
@@ -1065,13 +1200,14 @@ jobs:
   # healthy, sealed, recovered, or qualify-only path.
   integration-diagnostics:
     name: Adverse-path integration diagnostics
-    needs: [select, prepare, publish-candidate, inherited-basic, full, issue-445-winapp, retain-execution, publish-develop]
+    needs: [select, prepare, publish-candidate, inherited-basic, hosted-qualification, full, issue-445-winapp, retain-execution, publish-develop]
     if: >-
       always() && inputs.cleanup_run == '' && (
         contains(fromJSON('["failure","cancelled"]'), needs.select.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.prepare.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.publish-candidate.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.inherited-basic.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.hosted-qualification.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.full.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.issue-445-winapp.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.retain-execution.result) ||
@@ -1081,7 +1217,8 @@ jobs:
         (needs.prepare.result == 'success' && needs.publish-candidate.result == 'skipped') ||
         (needs.publish-candidate.result == 'success' && !inputs.recover_existing && needs.inherited-basic.result == 'skipped') ||
         (needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && inputs.qualified_run == '' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.full.result == 'skipped') ||
-        (needs.full.result == 'success' && !inputs.recover_existing && needs.retain-execution.result == 'skipped') ||
+        (needs.inherited-basic.result == 'success' && needs.hosted-qualification.result == 'skipped') ||
+        (needs.full.result == 'success' && needs.hosted-qualification.result == 'success' && !inputs.recover_existing && needs.retain-execution.result == 'skipped') ||
         (needs.retain-execution.result == 'success' && !inputs.qualify_only && needs.publish-develop.result == 'skipped')
       )
     runs-on: ubuntu-24.04

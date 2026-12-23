@@ -386,6 +386,22 @@ final class Fixture
                     echo trim($line) . "\n";
             }
         }
+        if (getenv('GITHUB_ACTIONS') === 'true' && ($command[1] ?? null) === dirname(__DIR__, 2) . '/scripts/audit.php') {
+            require_once dirname(__DIR__, 2) . '/scripts/audit_failure_inventory.php';
+            foreach (explode("\n", $output) as $line) {
+                $prefix = 'CI result ';
+                if (!str_starts_with($line, $prefix)) {
+                    continue;
+                }
+                $result = json_decode(substr($line, strlen($prefix)), true);
+                if (is_array($result)) {
+                    echo $prefix . json_encode(
+                        \PhpGallery\Audit\failure_inventory_redact($result),
+                        JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP,
+                    ) . "\n";
+                }
+            }
+        }
         if ($status['running']) {
             throw new \RuntimeException($label . ' timed out (private child output suppressed).', WORKFLOW_CHILD_TIMEOUT_STATUS);
         }

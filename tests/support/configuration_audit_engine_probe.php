@@ -30,6 +30,42 @@ $adminId = (int) $database->query(
     "SELECT id FROM users WHERE username='workflow_admin' AND role='admin'",
 )->fetchColumn();
 check($adminId > 0, 'Fixture administrator identity is unavailable.');
+$noticeSetting = 'thumbnail_maintenance_notice_enabled';
+$dismissalUntil = 'thumbnail_notice_dismissed_until';
+$dismissalInventory = 'thumbnail_notice_dismissed_inventory';
+$summary = ['inventory_fingerprint' => \Gallery\Services\thumbnail_inventory_fingerprint()];
+$changedSummary = ['inventory_fingerprint' => 'changed-inventory'];
+$entry = \Gallery\Services\admin_settings_registry_projection(
+    true, 'media', onlyIds: [$noticeSetting],
+)[$noticeSetting];
+check($entry['central_editable'] && $entry['input_type'] === 'checkbox'
+    && $entry['current'] === '1' && $entry['default'] === '1'
+    && !\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary),
+    'An existing installation without a preference must show its missing thumbnail notice.');
+$warmupBefore = \Gallery\Services\thumbnail_warmup_enabled();
+\Gallery\Services\set_app_setting($dismissalUntil, '2099-01-01 00:00:00');
+\Gallery\Services\set_app_setting($dismissalInventory, $summary['inventory_fingerprint']);
+check(\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary),
+    'A temporary dismissal must hide the warning for its matching inventory.');
+
+$dismissalRows = $database->prepare(
+    'SELECT setting_key, setting_value, updated_at FROM app_settings '
+    . 'WHERE setting_key IN (?, ?) ORDER BY setting_key',
+);
+$dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
+$activeDismissal = $dismissalRows->fetchAll(PDO::FETCH_ASSOC);
+check(!\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($changedSummary),
+    'An inventory change must invalidate the temporary dismissal.');
+$dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
+check(count($activeDismissal) === 2 && $dismissalRows->fetchAll(PDO::FETCH_ASSOC) === $activeDismissal,
+    'Passive evaluation must retain both mismatched dismissal rows.');
+
+\Gallery\Services\admin_settings_save_editable_value($noticeSetting, '0');
+\Gallery\Services\set_app_setting($dismissalUntil, '2000-01-01 00:00:00');
+\Gallery\Services\app_settings_reset_request_cache();
+check(\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($changedSummary)
+    && \Gallery\Services\thumbnail_warmup_enabled() === $warmupBefore,
+    'The saved off preference must survive inventory changes and expiry without changing warm-up.');
 $run = \Gallery\Services\configuration_audit_run();
 check(($run['ok'] ?? false) && ($run['done'] ?? false),
     'The real Configuration Audit evaluator did not publish its snapshot.');
@@ -51,6 +87,7 @@ $requiredIds = [
     'setting.thumbnail_compatibility_mode',
     'feature.picture_game',
     'setting.admin_legacy_upload_navigation_enabled',
+    'setting.' . $noticeSetting,
 ];
 foreach ($requiredIds as $id) {
     check(isset($byId[$id]), 'Expected deterministic engine finding is absent: ' . $id);
@@ -94,6 +131,23 @@ check($safeRestore['outcome'] === 'ok' && ($stored === '0' || $stored === false)
     && !in_array('setting.admin_legacy_upload_navigation_enabled',
         array_column($safeRestore['audit']['findings'], 'id'), true),
     'Confirmed restore must reset the canonical preference and remove its verified finding.');
+
+// Probe expiry with the notice enabled and confirm the subsequent Admin re-enable clears an active dismissal.
+\Gallery\Services\delete_app_settings([$noticeSetting]);
+$dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
+$expiredDismissal = $dismissalRows->fetchAll(PDO::FETCH_ASSOC);
+check(!\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary),
+    'An expired temporary dismissal must allow the warning again.');
+$dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
+check(count($expiredDismissal) === 2 && $dismissalRows->fetchAll(PDO::FETCH_ASSOC) === $expiredDismissal,
+    'Passive evaluation must retain both expired dismissal rows.');
+\Gallery\Services\set_app_setting($dismissalUntil, '2099-01-01 00:00:00');
+\Gallery\Services\admin_settings_save_editable_value($noticeSetting, '0');
+\Gallery\Services\admin_settings_save_editable_value($noticeSetting, '1');
+\Gallery\Services\app_settings_reset_request_cache();
+check(!\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary)
+    && \Gallery\Services\app_setting($noticeSetting) === '1',
+    'Re-enabling must persist the preference and restore warnings even with a prior active dismissal.');
 
 $selected = [];
 foreach ($requiredIds as $id) {

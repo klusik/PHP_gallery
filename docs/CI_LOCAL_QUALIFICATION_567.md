@@ -31,8 +31,8 @@ the selected candidate independently of the local authoring fingerprint.
 | PHP regressions | `php-regression` locally and in eight PHP source shards and three shared DB owners in hosted FULL | PHP 8.1 Unicode and PHP 8.5 ASCII source shards, PHP 8.5 Unicode DB owners. Registry deadlines and exclusive barriers protect stateful children. Hosted jobs have 25-minute source and 45-minute DB ceilings. |
 | Database and HTTP | `gallery_workflow_run.php` owns migration, seeding, loopback HTTP and teardown. Each DB FULL owner runs request probes before its complete PHP regressions. | MySQL 8.4, MariaDB 10.11 and MariaDB 11.4 retain independent fixtures and engine outcomes. The hosted MySQL lane also executes the real-application Chromium journeys. The aggregate derives each engine's four logical shards from its actual child results. |
 | Apache | `cli_http_boundary_test.php` uses the shared Apache fixture configuration. Local preflight checks a PHP response first. | Disposable loopback configuration and MIME map. The full regression exercises protected trees and public routing. Hosted controls retain the documented per-owner Apache disposition. |
-| Node | `node-full` in local integration and the hosted portable owner | Node 22, browser-independent registry, bounded process pool and stable output order. The framework-free checkout needs no npm installation. |
-| Chromium | `browser-map` in local integration and the required hosted Chromium job. The shared DevTools helper owns browser identity and teardown. | PHP 8.5, Node 22 and pinned Pillow for the WinApp-serving fixture. The browser uses its sandbox, private profiles and loopback origins. Hosted ceiling is 25 minutes. Per-fixture checkpoints and suite case counts survive individual failures. |
+| Node | `node-full` in standalone local integration and the required portable FULL owner | Node 22, browser-independent registry, bounded process pool and stable output order. The framework-free checkout needs no npm installation. |
+| Chromium | `browser-map` in standalone local integration and the required native FULL Chromium job. The shared DevTools helper owns browser identity and teardown. | PHP 8.5, Node 22 and pinned Pillow for the WinApp-serving fixture. The browser uses its sandbox, private profiles and loopback origins. Hosted ceiling is 25 minutes. Per-fixture checkpoints and suite case counts survive individual failures. |
 | Portable WinApp | `portable` owns `node-full` and the complete core WinApp inventory on hosted Ubuntu | The pinned core Python environment exercises the same test identities under portable admission. Its platform and native Qt skips remain explicit. Hosted ceiling is 15 minutes. |
 | Native WinApp | `winapp-partitioned --local-winapp`, local integration and the native Linux diagnostic share Xvfb preflight. Windows diagnostics retain their native segments. | CPython, PySide6, XCB, proportional fonts and 1280 × 1024 × 24. One process per opted-in native Linux case. Fourteen partitions retain ordered disjoint IDs and child/proof reports. Local limits are 35 seconds per native child, 240 seconds per partition and 1,200 seconds for the coordinator. |
 | BASIC | `candidate-preparation.yml` runs on feature push and exact prepared candidate dispatch | Ubuntu source syntax, declaration and whole-tree Python-policy checks, bounded by the 10-minute BASIC job. Recorded evidence binds the actual run, attempt and exact approved SHA. |
@@ -83,3 +83,35 @@ SHA. [Issue #567](https://github.com/klusik/PHP_gallery/issues/567) tracks its
 acceptance. [CI policy](CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map)
 owns authenticated recovery, shared DB fixtures, bounded checkout and native
 versus advisory results.
+
+
+### Hosted failure diagnostics
+
+The central audit uses the versioned failure inventory diagnostic contract for
+both retained owner reports and Actions failure messages. Occurrences retain
+the original result, normalized status, owner, source/run identity, phase,
+duration, coverage and available assertion/process fields. Actions shows a
+bounded redacted projection in the console and job summary. Structured
+expected/actual fields are shown when supplied by the owner. Original reports
+and private child output remain the complete evidence.
+
+Timeout, cancellation, native abort/segmentation and missing evidence describe
+observed outcomes. Startup and infrastructure clues require explicit producer
+context. A matched baseline or confirmed application regression requires
+separate evidence. An unclassified failure still fails qualification. The
+diagnostic projection grants no publication authority.
+
+Hosted disposable integration probes the canonical PHP/Node/media and
+temporary filesystem prerequisites before provisioning the DB. The complete
+local audit still checks the effective runtime, isolated database, Apache,
+Chromium and native Qt before functional execution.
+
+Chromium fixtures use a private profile and Linux XDG config/cache directories.
+A fixture publishes its exact terminal `BROWSER PASS` or `BROWSER FAIL` marker
+after the last assertion. Other page text leaves the completion wait active.
+The harness keeps atomic, per-profile checkpoints and emits structured failure
+evidence for the audit. The Actions projection includes observed endpoint-file
+state, CDP method/deadline state, and browser exit/signal where available.
+A missing endpoint, an unverified endpoint and a post-connect command timeout
+represent different observations. Compare those with the retained stage timings
+and sanitized stderr before attributing failures or changing deadlines.
