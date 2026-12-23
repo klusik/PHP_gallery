@@ -486,17 +486,43 @@ export function proveQualificationEquivalence(base,candidate,authority,policyPat
     });
 }
 
+/** Admit new declarative domain roots without changing existing routing or qualification code.
+ * @param {Buffer|null} before Original regular-file runtime root declarations.
+ * @param {Buffer|null} after Candidate regular-file declarations.
+ * @returns {boolean} Whether the only change appends a single new domain module with literal Gallery function roots.
+ */
+export function addsRuntimeDomainRoot(before,after) {
+    if (!before || !after) return false;
+    const base=before.toString('latin1'),candidate=after.toString('latin1');
+    const envelope="declare(strict_types=1);\n\nreturn [\n    'modules' => [\n";
+    const start=base.indexOf(envelope);
+    if (start<0 || !/^<\?php\n\n\/\*(?:(?!\*\/)[\s\S])*\*\/\n\n$/.test(base.slice(0,start))) return false;
+    const boundary=/^    \],\n(?:    \/\/[^\n]*\n)*    'handler_modules' => \[\n/m.exec(base);
+    if (!boundary || boundary.index<=start) return false;
+    const offset=boundary.index;
+    const addedLength=candidate.length-base.length;
+    if (addedLength<=0 || candidate.slice(0,offset)!==base.slice(0,offset)
+        || candidate.slice(offset+addedLength)!==base.slice(offset)) return false;
+    const addition=candidate.slice(offset,offset+addedLength);
+    const module=/^        '(domain-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)' => \[\n(?:            'Gallery(?:\\\\[A-Za-z_][A-Za-z0-9_]*){2,}',\n)+        \],\n$/.exec(addition);
+    return module!==null && !base.includes(module[1]);
+}
+
 /** Immutable evidence used to validate and, when possible, prove protected policy equivalence.
- * @typedef {{changes:Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>,source_blobs:Record<string,string|null>,equivalent:function(string):boolean}} RuntimePlanPolicyEvidence
+ * @typedef {{changes:Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>,source_blobs:Record<string,string|null>,equivalent:function(string):boolean,adds_domain_root:function(string):boolean}} RuntimePlanPolicyEvidence
  */
 
 /** Admit a structural observation after the publisher authenticates the report and policy inputs.
  * @param {{status:string,problems:string[]}} report Verified comparison under the frozen develop policy.
  * @param {Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>} policyChanges Changed protected inputs independently read from provider trees.
+ * @param {boolean} [addsDomainRoot=false] Independently proved additive domain-root declaration under the installed publisher.
  * @returns {boolean} Whether existing owner dispatch and exact qualification suffice for the structural observation.
  */
-export function isAutomaticRuntimePlanAdmission(report,policyChanges) {
-    return report.status==='REVIEW_REQUIRED' && report.problems.length===0 && policyChanges.length===0;
+export function isAutomaticRuntimePlanAdmission(report,policyChanges,addsDomainRoot=false) {
+    if (report.problems.length!==0) return false;
+    if (policyChanges.length===0) return report.status==='REVIEW_REQUIRED';
+    return ['PASS','INFORMATIONAL','REVIEW_REQUIRED'].includes(report.status)
+        && policyChanges.length===1 && policyChanges[0].path==='scripts/runtime_module_roots.php' && addsDomainRoot;
 }
 
 /** Independently derive exact changed protected policy blobs from immutable provider trees.
@@ -549,7 +575,16 @@ function runtimePlanPolicyChanges(repository,base,candidate,call) {
         ()=>authority===candidate ? candidateTree.entries : readTree(authority).entries,
         changes.map(change=>change.path),readBlob,readFileSync(new URL(import.meta.url)),
     );
-    return {changes,equivalent,source_blobs:{
+    const rootPolicy='scripts/runtime_module_roots.php';
+    const publisher='.github/scripts/develop-integration.mjs';
+    const addsDomainRoot=authority=>changes.length===1 && changes[0].path===rootPolicy
+        && !changedQualificationPaths(baseTree.entries,candidateTree.entries).some(path=>
+            path!==rootPolicy && (path.startsWith('.github/') || path.startsWith('scripts/')))
+        && readBlob(before.get(publisher))?.equals(readFileSync(new URL(import.meta.url)))
+        && addsRuntimeDomainRoot(readBlob(before.get(rootPolicy)),readBlob(after.get(rootPolicy)))
+        && (authority===candidate || !changedQualificationPaths(baseTree.entries,readTree(authority).entries)
+            .some(path=>path!==rootPolicy && (path.startsWith('.github/') || path.startsWith('scripts/'))));
+    return {changes,equivalent,adds_domain_root:addsDomainRoot,source_blobs:{
         base_plan:before.get('app/runtime/modules.php')??null,
         candidate_plan:after.get('app/runtime/modules.php')??null,
         base_baseline:before.get('scripts/runtime_plan_baseline.json')??null,
@@ -917,7 +952,8 @@ function loadTrustedBasicEvidence(request,context,call) {
         throw new Error('BLOCKED runtime-plan policy-change receipt differs from immutable P/A provider trees.');
     }
     if (admission.status==='REVIEW_REQUIRED' && context.stage==='publication' && !admission.review
-        && !isAutomaticRuntimePlanAdmission(admissionRecord.comparator,policyEvidence.changes)) {
+        && !isAutomaticRuntimePlanAdmission(admissionRecord.comparator,policyEvidence.changes,
+            policyEvidence.adds_domain_root(context.headSha))) {
         if (admissionRecord.comparator.status!=='PASS'
             || policyEvidence.source_blobs.base_plan===null
             || policyEvidence.source_blobs.base_plan!==policyEvidence.source_blobs.candidate_plan

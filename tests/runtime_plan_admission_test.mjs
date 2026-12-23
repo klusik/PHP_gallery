@@ -16,7 +16,7 @@ import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {bindRuntimePlanAdmission,sha256Evidence,verifyRuntimePlanAdmissionRecord} from '../.github/scripts/runtime-plan-admission.mjs';
 
-import {isAutomaticRuntimePlanAdmission} from '../.github/scripts/develop-integration.mjs';
+import {addsRuntimeDomainRoot,isAutomaticRuntimePlanAdmission} from '../.github/scripts/develop-integration.mjs';
 
 const base='a'.repeat(40),candidate='b'.repeat(40),baseline='d'.repeat(64);
 const expected={base_sha:base,candidate_sha:candidate,policy_sha:base,baseline_sha256:'sha256:'+baseline};
@@ -56,6 +56,28 @@ assert.equal(bindRuntimePlanAdmission(report,expected,bytes,{
 assert.equal(bindRuntimePlanAdmission(report,expected,bytes,null,policyChange).review,null);
 
 const repositoryRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+
+const roots=readFileSync(join(repositoryRoot,'scripts/runtime_module_roots.php'));
+const domainName='domain-ci-regression-example';
+const newDomain="        '"+domainName+"' => [\n"
+    +"            'Gallery\\\\Services\\\\sample_service',\n        ],\n";
+const insertDomain=(addition)=>Buffer.from(roots.toString().replace(
+    "    ],\n    // Distinct public surfaces",addition+"    ],\n    // Distinct public surfaces"));
+assert.equal(addsRuntimeDomainRoot(roots,insertDomain(newDomain)),true);
+assert.equal(addsRuntimeDomainRoot(roots,roots),false);
+assert.equal(addsRuntimeDomainRoot(roots,insertDomain(newDomain.replace(domainName,'domain-admin-logs'))),false);
+assert.equal(addsRuntimeDomainRoot(roots,insertDomain(newDomain.replace("'Gallery", "unsafe_call().'Gallery"))),false);
+assert.equal(addsRuntimeDomainRoot(roots,Buffer.concat([insertDomain(newDomain),Buffer.from('exit;')])),false);
+
+const rootChange=[{...policyChange[0],path:'scripts/runtime_module_roots.php'}];
+assert.equal(isAutomaticRuntimePlanAdmission(structuralObservation,rootChange,true),true);
+assert.equal(isAutomaticRuntimePlanAdmission(report,rootChange,true),true);
+assert.equal(isAutomaticRuntimePlanAdmission(structuralObservation,rootChange),false);
+assert.equal(isAutomaticRuntimePlanAdmission(reviewReport,rootChange,true),false);
+assert.equal(isAutomaticRuntimePlanAdmission({...report,status:'FAIL'},rootChange,true),false);
+assert.equal(isAutomaticRuntimePlanAdmission(structuralObservation,policyChange,true),false);
+assert.equal(isAutomaticRuntimePlanAdmission(structuralObservation,[...policyChange,...rootChange],true),false);
+
 const temporaryDirectory=mkdtempSync(join(tmpdir(),'php-gallery-runtime-plan-admission-'));
 try {
     const output=join(temporaryDirectory,'runtime-plan-admission.json');

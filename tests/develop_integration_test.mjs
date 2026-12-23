@@ -487,10 +487,11 @@ function storedZip(files) {
  * @typedef {{call:IntegrationApi,state:{source:string,develop:string,updates:FixtureRefWrite[],checks:FixtureCheck[],statuses:Array<{id:number,state:string,context:string,target_url:string,creator:{login:string}}>}}} IntegrationFixture
  */
 /** Build an inert successful evidence surface with mutable remote refs and captured writes.
- * @param {string} sourceHead Initial remote feature head; defaults to the prepared candidate A.
+ * @param {string} [sourceHead=candidateSha] Initial remote feature head.
+ * @param {string} [sourceBranch=branch] Remote working ref and BASIC run branch.
  * @returns {IntegrationFixture} API fixture, mutable refs and captured check/ref writes.
  */
-function fixture(sourceHead=candidateSha) {
+function fixture(sourceHead=candidateSha,sourceBranch=branch) {
     const state={source:sourceHead,develop:developSha,updates:[],checks:[],statuses:[]};
     const basic={id:1001,name:'Basic source qualification',app:{id:15368},head_sha:sourceSha,
         check_suite:{id:7001},details_url:'https://github.com/'+repository+'/actions/runs/801',
@@ -503,19 +504,19 @@ function fixture(sourceHead=candidateSha) {
     jobs.push({id:workflowStepId+3,name:'Publish develop integration',run_id:901,
         run_attempt:2,workflow_name:'Integrate into develop',status:'in_progress',conclusion:null});
     const call=(path,method='GET',payload=null)=>{
-        if (path==='repos/'+repository+'/git/ref/heads/'+encodeURIComponent(branch).replace(/%2F/gi,'/'))
-            return {ref:'refs/heads/'+branch,object:{type:'commit',sha:state.source}};
+        if (path==='repos/'+repository+'/git/ref/heads/'+encodeURIComponent(sourceBranch).replace(/%2F/gi,'/'))
+            return {ref:'refs/heads/'+sourceBranch,object:{type:'commit',sha:state.source}};
         if (path==='repos/'+repository+'/git/ref/heads/develop')
             return {ref:'refs/heads/develop',object:{type:'commit',sha:state.develop}};
         if (path==='repos/'+repository+'/actions/runs/801') return {id:801,path:'.github/workflows/candidate-preparation.yml',
-            head_branch:branch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,check_suite_id:7002};
+            head_branch:sourceBranch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,check_suite_id:7002};
         if (path==='repos/'+repository+'/actions/workflows/candidate-preparation.yml/runs?branch='
-            +encodeURIComponent(branch)+'&head_sha='+sourceSha+'&per_page=100&page=1') return {total_count:1,workflow_runs:[
-                {id:801,head_branch:branch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,
+            +encodeURIComponent(sourceBranch)+'&head_sha='+sourceSha+'&per_page=100&page=1') return {total_count:1,workflow_runs:[
+                {id:801,head_branch:sourceBranch,head_sha:sourceSha,event:'push',status:'completed',conclusion:'success',run_attempt:3,
                     run_number:1,created_at:'2026-10-12T00:00:00Z'}]};
-        if (path==='repos/'+repository+'/check-suites/7001') return {id:7001,head_branch:branch,head_sha:sourceSha,
+        if (path==='repos/'+repository+'/check-suites/7001') return {id:7001,head_branch:sourceBranch,head_sha:sourceSha,
             status:'completed',conclusion:'success',app:{id:15368}};
-        if (path==='repos/'+repository+'/check-suites/7002') return {id:7002,head_branch:branch,head_sha:sourceSha,
+        if (path==='repos/'+repository+'/check-suites/7002') return {id:7002,head_branch:sourceBranch,head_sha:sourceSha,
             status:'completed',conclusion:'success',app:{id:15368}};
         if (path==='repos/'+repository+'/actions/runs/801/attempts/3/jobs?per_page=100&page=1') return {total_count:1,jobs:[
             {id:1901,name:'Basic source checks',run_id:801,run_attempt:3,workflow_name:'Basic source checks',status:'completed',conclusion:'success'}]};
@@ -578,6 +579,21 @@ function fixture(sourceHead=candidateSha) {
     };
     assert.equal(selectDevelopIntegration(branch,selectedContext,repository,selectedApi).sourceSha,sourceSha,
         'explicit feature workflow selection accepts actual changed test/audit definitions before main installation');
+    const replacement='feature/626-replacement';
+    const repairedWorkflow='feature/626-ci-repair';
+    const repairedContext={...selectedContext,ref:'refs/heads/'+repairedWorkflow,
+        workflowRef:repository+'/.github/workflows/develop-integration.yml@refs/heads/'+repairedWorkflow};
+    const repairedSource=fixture(sourceSha,replacement);
+    assert.deepEqual(selectDevelopIntegration(replacement,repairedContext,repository,(path,...args)=>{
+        if (path.endsWith('/actions/runs/901')) return {...selectedApi(path,...args),head_branch:repairedWorkflow};
+        if (path.includes('/candidate-preparation.yml/runs?branch=') || path.includes('/check-suites/')
+            || path.endsWith('/actions/runs/801') || path.includes('/git/ref/heads/'+replacement)) {
+            return repairedSource.call(path,...args);
+        }
+        return selectedApi(path,...args);
+    }),{branch:replacement,sourceSha,expectedDevelopSha:developSha,sourceBase:developSha,
+        basicRunId:'801',basicRunAttempt:'3',reuseHosted:false},
+    'A new owner dispatch admits a replacement source branch and repaired workflow with exact BASIC.');
     assert.throws(()=>selectDevelopIntegration(branch,selectedContext,repository,(path,method='GET',payload=null)=>{
         const response=selectedApi(path,method,payload);
         return path.endsWith('/git/trees/'+sourceTree+'?recursive=1')

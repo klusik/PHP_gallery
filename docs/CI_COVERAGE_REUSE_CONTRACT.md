@@ -54,13 +54,27 @@ status does not establish BASIC success. The selected preparation run's own
 `check_suite_id`, completed successful suite and unique `Basic source checks`
 job remain the execution authority.
 
-In **Integrate into develop → Run workflow**, select **main or the intended
-feature branch** in GitHub's workflow-ref selector, then select the source
-branch.
-An explicit repository-owner dispatch authorizes that immutable workflow/test
-revision. Ordinary test, registry and evaluator changes need no preliminary main
-installation. The selected workflow executes its changed tests. Select a workflow
-revision with the current capacity policy.
+For an authorized develop integration, use the existing authenticated repository
+owner account to dispatch the intended workflow ref with the authorized source
+branch. Verify the actual GitHub login before dispatch. The workflow checks
+the provider-recorded actor and triggering actor and the owner's live repository
+permission. A conversation approval and workflow inputs cannot supply that
+identity. Missing owner dispatch access blocks dispatch.
+
+```bash
+gh api user --jq .login
+gh workflow run develop-integration.yml --ref <workflow-ref> -f source_branch=<working-branch>
+```
+
+A repair, rebase or replacement working branch may need a new authenticated
+dispatch, covered by the same in-scope integration authorization. Check the
+live develop and working ref, prepare one squash, push with an exact lease
+when replacing a remote head, and wait for BASIC on the new SHA. Reconcile
+ambiguous dispatches against provider runs before retrying. Use `qualified_run`
+for eligible sealed recovery of the identical candidate rather than repeating
+FULL. A changed candidate needs its own qualification. Ordinary test, fixture
+and CI edits use the selected workflow/test revision and native required owners.
+Select a workflow revision with the current capacity policy.
 An older workflow trying to start that gate from a frozen post-retirement
 develop tree fails before planning or dispatch.
 
@@ -422,6 +436,14 @@ bytes, annotations, test registries, fixture inputs, workflow authority, and
 runtime graph must agree. The executing verifier must already exist in the
 protected base. BASIC, FULL, allowed skip identities, evidence authentication
 and native branch protection still apply to the exact candidate.
+
+The installed publisher also admits one new literal `domain-*` module
+appended to the module declarations in `scripts/runtime_module_roots.php`. The current declarations
+remain byte-identical. The module name must be new and its roots must be
+literal Gallery symbols. No other change to workflow or tool files is admitted
+by this rule. The publisher independently verifies immutable P/A blobs and
+its own installed bytes. The frozen comparator must report zero problems and
+exact-candidate qualification remains mandatory.
 
 Any other edit to reviewed policy, missing evidence, unsupported syntax or
 unproven equivalence keeps the existing owner-review rule. The safe subset
