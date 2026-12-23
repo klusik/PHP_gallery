@@ -85,13 +85,7 @@ function mutation_schema_table_columns_status(
     string $table,
     array $columns,
 ): array {
-    $requirements = [schema_inspection_table($table)];
-    if (schema_inspection_is_available($requirements[0])) {
-        foreach ($columns as $column) {
-            $requirements[] = schema_inspection_column($table, $column);
-        }
-    }
-    return schema_inspection_feature($feature, $requirements);
+    return mutation_schema_tables_status($feature, [$table => $columns]);
 }
 
 /**
@@ -103,21 +97,13 @@ function mutation_schema_table_columns_status(
  */
 function mutation_schema_tables_status(string $feature, array $tables): array
 {
-    $requirements = [];
-    foreach ($tables as $table => $columns) {
-        $tableStatus = schema_inspection_table((string) $table);
-        $requirements[] = $tableStatus;
-        if (!schema_inspection_is_available($tableStatus)) {
-            continue;
-        }
-        foreach ($columns as $column) {
-            $requirements[] = schema_inspection_column(
-                (string) $table,
-                (string) $column,
-            );
-        }
-    }
-    return schema_inspection_feature($feature, $requirements);
+    return schema_inspection_feature(
+        $feature,
+        schema_inspection_table_column_requirements(
+            $tables,
+            inspectColumnsWhenTableUnavailable: false,
+        ),
+    );
 }
 
 /**

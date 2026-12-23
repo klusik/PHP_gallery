@@ -85,6 +85,8 @@ namespace Gallery\Services {
         if ($GLOBALS['webdav_body_late_state'] !== '') {
             $GLOBALS['webdav_body_states'][$GLOBALS['webdav_body_late_table']] =
                 $GLOBALS['webdav_body_late_state'];
+            // Expire the cached preflight observations at the simulated schema transition.
+            schema_inspection_reset_request_cache();
         }
         return $copied;
     }
@@ -176,62 +178,6 @@ namespace Gallery\Services {
     ): void {
         $GLOBALS['webdav_body_logs'][] = [$event, $message, $context];
     }
-
-    /** Supply explicit table states to the real schema policy without SQL. @param string $table Requested storage owner. @return array{state:string,table:string,object:string,object_type:string} Safe observation. */
-    function schema_inspection_table(string $table): array
-    {
-        return [
-            'state' => $GLOBALS['webdav_body_states'][$table] ?? 'available',
-            'table' => $table,
-            'object' => $table,
-            'object_type' => 'table',
-        ];
-    }
-
-    /** Make columns follow their fixture table state. @param string $table Storage owner. @param string $column Required field. @return array{state:string,table:string,object:string,object_type:string} Safe observation. */
-    function schema_inspection_column(string $table, string $column): array
-    {
-        return [
-            'state' => $GLOBALS['webdav_body_states'][$table] ?? 'available',
-            'table' => $table,
-            'object' => $column,
-            'object_type' => 'column',
-        ];
-    }
-
-    /** Aggregate controlled observations for the real refusal policy. @param string $feature Capability identity. @param list<array{state:string,table:string,object:string,object_type:string}> $requirements Required objects. @return array{state:string,feature:string,requirements:list<array{state:string,table:string,object:string,object_type:string}>} Aggregate three-state fixture. */
-    function schema_inspection_feature(
-        string $feature,
-        array $requirements,
-    ): array {
-        $states = array_column($requirements, 'state');
-        $state = in_array('unknown', $states, true)
-            ? 'unknown'
-            : (in_array('missing', $states, true) ? 'missing' : 'available');
-        return [
-            'state' => $state,
-            'feature' => $feature,
-            'requirements' => $requirements,
-        ];
-    }
-
-    /** Apply the available predicate to a fixture observation. @param array{state:string,...} $status Observed state. @return bool True only for available. */
-    function schema_inspection_is_available(array $status): bool
-    {
-        return $status['state'] === 'available';
-    }
-
-    /** Apply the missing predicate to a fixture observation. @param array{state:string,...} $status Observed state. @return bool True only for missing. */
-    function schema_inspection_is_missing(array $status): bool
-    {
-        return $status['state'] === 'missing';
-    }
-
-    /** Apply the unknown predicate to a fixture observation. @param array{state:string,...} $status Observed state. @return bool True only for unknown. */
-    function schema_inspection_is_unknown(array $status): bool
-    {
-        return $status['state'] === 'unknown';
-    }
 }
 
 namespace Gallery\Controllers {
@@ -253,6 +199,10 @@ namespace Gallery\Controllers {
 }
 
 namespace {
+    use function Gallery\Services\schema_inspection_reset_request_cache;
+    use function Gallery\Services\schema_inspection_set_query_executor_for_tests;
+
+    require_once dirname(__DIR__) . '/app/services/schema_inspection.php';
     require_once dirname(__DIR__) . '/app/services/mutation_schema_policy.php';
     require_once dirname(__DIR__) . '/app/services/mobile_webdav.php';
     require_once dirname(__DIR__) . '/app/controllers/mobile_webdav.php';
@@ -295,6 +245,7 @@ namespace {
         $GLOBALS['webdav_body_late_state'] = '';
         $GLOBALS['webdav_body_late_table'] = 'images';
         $GLOBALS['webdav_body_states'] = [];
+        schema_inspection_reset_request_cache();
         $GLOBALS['webdav_body_logs'] = [];
         foreach ([
             'allocations',
@@ -359,6 +310,16 @@ namespace {
         $GLOBALS['webdav_body_root'] . '/unrelated.bin',
         'untouched fixture sentinel',
     );
+    schema_inspection_set_query_executor_for_tests(static function (
+        string $type,
+        string $table,
+    ): bool {
+        $state = $GLOBALS['webdav_body_states'][$table] ?? 'available';
+        if ($state === 'unknown') {
+            throw new RuntimeException('Fixture metadata inspection failed.');
+        }
+        return $state === 'available';
+    });
     try {
         webdav_body_reset();
         $response = webdav_body_request('folder/photo.png');
@@ -532,6 +493,7 @@ namespace {
         echo
             "PASS WebDAV body ownership, transport mapping, guarded installation and schema-refusal retention\n";
     } finally {
+        schema_inspection_set_query_executor_for_tests(null);
         // Only this fixture's unique flat directory is removed; retained production files are never inspected.
         foreach (new DirectoryIterator(
             $GLOBALS['webdav_body_root'],

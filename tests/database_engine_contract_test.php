@@ -13,6 +13,16 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/support/gallery_workflow_safety.php';
+require_once __DIR__ . '/../app/models/schema_inspection.php';
+require_once __DIR__ . '/../app/services/schema_inspection.php';
+require_once __DIR__ . '/../app/services/mutation_schema_policy.php';
+require_once __DIR__ . '/../app/services/presentation_schema_policy.php';
+
+use function Gallery\Services\mutation_schema_tables_status;
+use function Gallery\Services\presentation_links_schema_status;
+use function Gallery\Services\presentation_schema_tables_status;
+use function Gallery\Services\schema_inspection_query_definition;
+use function Gallery\Services\schema_inspection_set_query_executor_for_tests;
 
 use function GalleryWorkflow\check;
 use function GalleryWorkflow\fixtureDatabase;
@@ -89,6 +99,48 @@ try {
             ),
         'Migrated gallery titles must report utf8mb4 metadata through INFORMATION_SCHEMA.',
     );
+
+    $stage = 'schema policies against engine metadata';
+    schema_inspection_set_query_executor_for_tests(static function (
+        string $type,
+        string $table,
+        string $object,
+    ) use ($pdo): bool {
+        $query = schema_inspection_query_definition($type, $table, $object);
+        $statement = $pdo->prepare($query['sql']);
+        $statement->execute($query['parameters']);
+        return (bool) $statement->fetchColumn();
+    });
+    try {
+        $tables = [
+            'galleries' => ['id', 'absent_fixture_column'],
+            'absent_fixture_table' => ['id'],
+        ];
+        $mutation = mutation_schema_tables_status('test.partial_upgrade', $tables);
+        $presentation = presentation_schema_tables_status('test.partial_upgrade', $tables);
+        database_engine_contract_assert(
+            $mutation['state'] === 'missing'
+                && array_column($mutation['requirements'], 'state')
+                    === ['available', 'available', 'missing', 'missing']
+                && $presentation['state'] === 'missing'
+                && $presentation['requirements'] === [...$mutation['requirements'], [
+                    'state' => 'missing',
+                    'object_type' => 'column',
+                    'table' => 'absent_fixture_table',
+                    'object' => 'id',
+                    'error_code' => '',
+                    'diagnostic' => '',
+                ]],
+            'Real metadata must preserve the policies for available and absent upgrade objects.',
+        );
+        $links = presentation_links_schema_status();
+        database_engine_contract_assert(
+            $links['state'] === 'available',
+            'Both short-link indexes and their table and columns must exist on the migrated engine.',
+        );
+    } finally {
+        schema_inspection_set_query_executor_for_tests(null);
+    }
 
     $stage = 'temporary JSON table';
     $suffix = bin2hex(random_bytes(12));

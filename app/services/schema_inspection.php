@@ -924,6 +924,37 @@ function schema_inspection_object(
 }
 
 /**
+ * Inspect required tables and columns in declaration order.
+ *
+ * @param array<string,array<int,string>> $tables Required columns keyed by table.
+ * @param bool $inspectColumnsWhenTableUnavailable Whether to inspect columns for missing or unknown tables.
+ * @return list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}> Ordered results with each table followed by its inspected columns.
+ */
+function schema_inspection_table_column_requirements(
+    array $tables,
+    bool $inspectColumnsWhenTableUnavailable,
+): array {
+    $requirements = [];
+    foreach ($tables as $table => $columns) {
+        $tableStatus = schema_inspection_table((string) $table);
+        $requirements[] = $tableStatus;
+        if (
+            !$inspectColumnsWhenTableUnavailable
+            && !schema_inspection_is_available($tableStatus)
+        ) {
+            continue;
+        }
+        foreach ($columns as $column) {
+            $requirements[] = schema_inspection_column(
+                (string) $table,
+                (string) $column,
+            );
+        }
+    }
+    return $requirements;
+}
+
+/**
  * Inspect whether one database table exists.
  *
  * @param string $table Table name.

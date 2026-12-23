@@ -39,6 +39,7 @@ require_once __DIR__ . '/support/module_source.php';
 require_once __DIR__ . '/support/php_source.php';
 require_once __DIR__ . '/../app/services/schema_inspection.php';
 require_once __DIR__ . '/../app/services/mutation_schema_policy.php';
+require_once __DIR__ . '/../app/services/presentation_schema_policy.php';
 require_once __DIR__ . '/../app/services/gallery_creation_safety.php';
 
 use Gallery\Services\MutationSchemaUnavailableException;
@@ -48,6 +49,9 @@ use function Gallery\Services\mobile_webdav_revocation_schema_status;
 use function Gallery\Services\mobile_webdav_schema_status;
 use function Gallery\Services\mutation_schema_optional_column_available;
 use function Gallery\Services\mutation_schema_assert_available;
+use function Gallery\Services\mutation_schema_table_columns_status;
+use function Gallery\Services\mutation_schema_tables_status;
+use function Gallery\Services\presentation_schema_tables_status;
 use function Gallery\Services\schema_inspection_is_available;
 use function Gallery\Services\schema_inspection_is_missing;
 use function Gallery\Services\schema_inspection_is_unknown;
@@ -92,6 +96,67 @@ function mutation_policy_assert_true(bool $condition, string $label): void
     if (!$condition) {
         throw new RuntimeException($label);
     }
+}
+
+$tables = [
+    'gallery_source' => ['id', 'new_field', 'id'],
+    'failed_storage' => ['id'],
+    'new_storage' => ['id'],
+];
+$availableTable = ['table', 'gallery_source', 'gallery_source', 'available'];
+$availableColumn = ['column', 'gallery_source', 'id', 'available'];
+$missingColumn = ['column', 'gallery_source', 'new_field', 'missing'];
+$unknownTable = ['table', 'failed_storage', 'failed_storage', 'unknown'];
+$unknownTableColumn = ['column', 'failed_storage', 'id', 'available'];
+$missingTable = ['table', 'new_storage', 'new_storage', 'missing'];
+$missingTableColumn = ['column', 'new_storage', 'id', 'missing'];
+$feature = 'test.mixed_schema';
+foreach ([
+    [mutation_schema_table_columns_status(...), [$feature, 'gallery_source', ['id']], 'available',
+        [$availableTable, $availableColumn]],
+    [mutation_schema_table_columns_status(...), [$feature, 'new_storage', ['id']], 'missing',
+        [$missingTable]],
+    [mutation_schema_table_columns_status(...), [$feature, 'failed_storage', ['id']], 'unknown',
+        [$unknownTable]],
+    [mutation_schema_tables_status(...), [$feature, $tables], 'unknown',
+        [$availableTable, $availableColumn, $missingColumn, $availableColumn, $unknownTable, $missingTable]],
+    [presentation_schema_tables_status(...), [$feature, $tables], 'unknown',
+        [$availableTable, $availableColumn, $missingColumn, $availableColumn,
+            $unknownTable, $unknownTableColumn, $missingTable, $missingTableColumn]],
+] as [$inspect, $arguments, $state, $expectedRows]) {
+    $queries = [];
+    schema_inspection_set_query_executor_for_tests(static function (
+        string $type,
+        string $table,
+        string $object,
+    ) use (&$queries): bool {
+        $queries[] = [$type, $table, $object];
+        if ($type === 'table' && $table === 'failed_storage') {
+            throw new RuntimeException('Private metadata failure');
+        }
+        return $table !== 'new_storage' && $object !== 'new_field';
+    });
+    $requirements = [];
+    $expectedQueries = [];
+    foreach ($expectedRows as [$type, $table, $object, $objectState]) {
+        $requirements[] = [
+            'state' => $objectState,
+            'object_type' => $type,
+            'table' => $table,
+            'object' => $object,
+            'error_code' => $objectState === 'unknown' ? 'inspection_failed' : '',
+            'diagnostic' => $objectState === 'unknown' ? 'Database schema inspection failed.' : '',
+        ];
+        $query = [$type, $table, $object];
+        if (!in_array($query, $expectedQueries, true)) {
+            $expectedQueries[] = $query;
+        }
+    }
+    $expected = ['state' => $state, 'feature' => $feature, 'requirements' => $requirements];
+    mutation_policy_assert_same($expected, $inspect(...$arguments), 'Cold schema result');
+    mutation_policy_assert_same($expectedQueries, $queries, 'Ordered first-use metadata queries');
+    mutation_policy_assert_same($expected, $inspect(...$arguments), 'Cached schema result');
+    mutation_policy_assert_same($expectedQueries, $queries, 'Cache adds no metadata queries');
 }
 
 $allAvailableExecutor = static fn(): bool => true;

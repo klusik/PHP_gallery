@@ -107,17 +107,13 @@ function presentation_schema_tables_status(
     string $feature,
     array $tables,
 ): array {
-    $requirements = [];
-    foreach ($tables as $table => $columns) {
-        $requirements[] = schema_inspection_table((string) $table);
-        foreach ($columns as $column) {
-            $requirements[] = schema_inspection_column(
-                (string) $table,
-                (string) $column,
-            );
-        }
-    }
-    return schema_inspection_feature($feature, $requirements);
+    return schema_inspection_feature(
+        $feature,
+        schema_inspection_table_column_requirements(
+            $tables,
+            inspectColumnsWhenTableUnavailable: true,
+        ),
+    );
 }
 
 /**
@@ -562,19 +558,19 @@ function presentation_image_description_overlay_schema_status(): array
  */
 function presentation_links_schema_status(): array
 {
-    $status = presentation_schema_tables_status('presentation.links', [
-        'presentation_links' => [
-            'id', 'code', 'fingerprint', 'gallery_kind', 'gallery_id',
-            'settings_json', 'created_at',
-        ],
+    return schema_inspection_feature('presentation.links', [
+        ...schema_inspection_table_column_requirements(
+            [
+                'presentation_links' => [
+                    'id', 'code', 'fingerprint', 'gallery_kind', 'gallery_id',
+                    'settings_json', 'created_at',
+                ],
+            ],
+            inspectColumnsWhenTableUnavailable: true,
+        ),
+        schema_inspection_index('presentation_links', 'presentation_links_code'),
+        schema_inspection_index('presentation_links', 'presentation_links_fingerprint'),
     ]);
-    $status['requirements'][] = schema_inspection_index(
-        'presentation_links', 'presentation_links_code',
-    );
-    $status['requirements'][] = schema_inspection_index(
-        'presentation_links', 'presentation_links_fingerprint',
-    );
-    return schema_inspection_feature('presentation.links', $status['requirements']);
 }
 
 /** Return schema status for per-user OpenAI text settings storage.
