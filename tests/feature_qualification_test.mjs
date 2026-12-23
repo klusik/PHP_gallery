@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {loadFeatureExecution,verifyFeatureBasic,verifyFeatureOwners,
-    verifyFeatureJobInventory} from '../.github/scripts/feature-qualification.mjs';
+    verifyFeatureJobInventory,HOSTED_QUALIFICATION_STEPS} from '../.github/scripts/feature-qualification.mjs';
 import {bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {bindRuntimePlanAdmission} from '../.github/scripts/runtime-plan-admission.mjs';
 import {loadDevelopSource} from '../.github/scripts/coverage-artifacts.mjs';
@@ -20,6 +20,7 @@ import {releaseStableMain,verifyMaintenanceMainBridge} from '../.github/scripts/
 import {fullMatrixLogicalOwners,fullMatrixOwners} from '../.github/scripts/ci-owner-contract.mjs';
 import {coverageFixtureZip} from './support/coverage_artifact_fixture.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
+import {canReuseHostedQualification} from '../.github/scripts/develop-integration.mjs';
 import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
 
 {
@@ -63,10 +64,11 @@ import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
 }
 
 /** Build real in-memory archives and independently mutable provider evidence for a feature execution.
+ * @param {boolean} hosted Include modern hosted evidence in the retained seal.
  * @returns {{repository:string,expected:{candidate:string,tree:string,base:string},record:Record<string,unknown>,run:Record<string,unknown>,jobs:Record<string,unknown>[],api:function(string):Record<string,unknown>,download:function(string,number):Buffer}} Inert exact-source execution and provider records; no Git or network writes occur.
  */
-function featureFixture() {
-    const repository='owner/gallery',candidate='a'.repeat(40),tree='b'.repeat(40),base='c'.repeat(40),authority='d'.repeat(40);
+function featureFixture(hosted=false) {
+    const repository='owner/gallery',candidate='a'.repeat(40),tree='b'.repeat(40),base='c'.repeat(40),authority=hosted?candidate:'d'.repeat(40);
     const run={id:100,run_attempt:1,head_sha:authority,head_branch:'feature/test-changes',
         path:'.github/workflows/develop-integration.yml',event:'workflow_dispatch',status:'completed',conclusion:'failure',
         actor:{login:'owner'},triggering_actor:{login:'owner'}};
@@ -104,6 +106,18 @@ function featureFixture() {
         workflow_sha:authority,workflow_path:run.path,run_id:'100',run_attempt:'1',native_owners:jobs.slice(0,-1),
         feature_qualification:{schema_version:1,input_tree:tree,basic:{...retainedBasic,artifact_id:300,artifact_sha256:basicDigest},
             execution:{run_id:'100',run_attempt:'1',workflow_sha:authority},runtime_proof:runtimeProof}};
+    const hostedArtifact={id:500,name:'develop-integration-hosted-qualification',
+        digest:'sha256:'+'5'.repeat(64),expired:false,size_in_bytes:100,
+        workflow_run:{id:100,head_sha:authority}};
+    if (hosted) {
+        jobs.push({id:1200,name:'Inherited BASIC authority',workflow_name:'Integrate into develop',
+            run_id:100,run_attempt:1,status:'completed',conclusion:'success',
+            steps:HOSTED_QUALIFICATION_STEPS.map(name=>({name,status:'completed',conclusion:'success'}))},
+        {id:1201,name:'Publish develop integration',workflow_name:'Integrate into develop',
+            run_id:100,run_attempt:1,status:'completed',conclusion:'failure'});
+        record.feature_qualification.hosted={...record.feature_qualification.execution,
+            job_id:1200,artifact_id:hostedArtifact.id,artifact_digest:hostedArtifact.digest};
+    }
     const bytes=coverageFixtureZip([['develop-execution.json',Buffer.from(JSON.stringify(record))]]);
     const digest='sha256:'+createHash('sha256').update(bytes).digest('hex');
     const metadata=(id,name,data,hash)=>({id,name,digest:hash,expired:false,size_in_bytes:data.length,workflow_run:{id:100}});
@@ -123,14 +137,56 @@ function featureFixture() {
             size:workflowBlob.length,content:workflowBlob.toString('base64')};
         if (path.endsWith('/actions/runs/100')) return structuredClone(run);
         if (path.endsWith('/actions/runs/100/attempts/1/jobs?per_page=100&page=1')) return {total_count:jobs.length,jobs:structuredClone(jobs)};
-        if (path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')) return {total_count:2,artifacts:[executionArtifact,proofArtifact]};
+        if (path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')) return {total_count:hosted?3:2,artifacts:[executionArtifact,proofArtifact,...(hosted?[hostedArtifact]:[])]};
+        if (path.endsWith('/actions/artifacts/500')) return hostedArtifact;
         if (path.endsWith('/actions/artifacts/200')) return executionArtifact;
         if (path.endsWith('/actions/artifacts/400')) return proofArtifact;
         if (path.endsWith('/actions/artifacts/300')) return metadata(300,'develop-integration-inherited-basic',basicBytes,basicDigest);
         throw new Error('Unexpected fixture API: '+path);
     };
-    return {repository,expected:{candidate,tree,base},record,run,jobs,api,
+    return {repository,expected:{candidate,tree,base},record,run,jobs,api,hostedArtifact,
         download:(_repository,id)=>id===200?bytes:id===400?proofBytes:basicBytes};
+}
+
+{
+    const f=featureFixture(true);
+    const {record}=loadFeatureExecution(f.repository,'100',f.expected,f);
+    assert.deepEqual(record.feature_qualification.hosted,f.record.feature_qualification.hosted);
+    const policyFile={path:'.github/workflows/develop-integration.yml',mode:'100644',type:'blob',sha:'1'.repeat(40)};
+    const baseTree='e'.repeat(40);
+    /** Read inert protected/candidate policy trees for a reuse decision.
+     * @param {string} path Provider path under test.
+     * @returns {Record<string,unknown>} The complete commit or tree response.
+     */
+    const policy=path=>path.endsWith('/commits/'+f.expected.base)
+        ? {sha:f.expected.base,commit:{tree:{sha:baseTree}}}
+        : {sha:path.includes(baseTree)?baseTree:f.expected.tree,truncated:false,tree:[policyFile]};
+    assert.equal(canReuseHostedQualification(record,f.expected.candidate,policy),true);
+    assert.equal(canReuseHostedQualification(record,'f'.repeat(40),policy),false);
+    assert.equal(canReuseHostedQualification(record,f.expected.candidate,path=>path.includes(f.expected.tree)
+        ? {sha:f.expected.tree,truncated:false,tree:[{...policyFile,sha:'2'.repeat(40)}]} : policy(path)),false);
+    for (const change of [{candidate:'f'.repeat(40)},{tree:'f'.repeat(40)},{base:'f'.repeat(40)}]) {
+        assert.throws(()=>loadFeatureExecution(f.repository,'100',{...f.expected,...change},f),/BLOCKED/);
+    }
+    const hosted=f.jobs.find(job=>job.name==='Inherited BASIC authority');
+    hosted.steps[0].conclusion='skipped';
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/hosted qualification stages/);
+    hosted.steps[0].conclusion='success';
+    const digest=f.hostedArtifact.digest;
+    f.hostedArtifact.digest='sha256:'+'6'.repeat(64);
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/hosted qualification differs/);
+    f.hostedArtifact.digest=digest;
+    f.hostedArtifact.expired=true;
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/expired/);
+    f.hostedArtifact.expired=false;
+    f.run.triggering_actor.login='other';
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/maintainer/);
+    f.run.triggering_actor.login='owner';
+    f.run.conclusion='cancelled';
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/cancelled/);
+    f.run.conclusion='failure';
+    f.jobs.find(job=>job.name==='Publish develop integration').conclusion='skipped';
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,f),/before any failure/);
 }
 
 {

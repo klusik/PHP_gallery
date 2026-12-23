@@ -20,7 +20,7 @@ import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
 import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS,equivalentQualificationHeader} from './runtime-plan-admission.mjs';
 import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
-    verifyFeatureJobInventory} from './feature-qualification.mjs';
+    verifyFeatureJobInventory,hostedQualificationReceipt,HOSTED_QUALIFICATION_STEPS} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {validIntegrationBranch} from './integration-branches.mjs';
@@ -246,7 +246,7 @@ function requireFeatureDispatch(context,run,call) {
  * @typedef {{schema_version:1|2,repository:string,source_branch:string,source_sha:string,candidate_sha:string,candidate_tree:string,expected_develop_sha:string,source_base:string,workflow_sha:string,workflow_path:string,run_id:string,run_attempt:string,basic_profile:string[],native_owners:Array<{id:number,name:string,status:string,conclusion:string}>,check_run_id?:number,matrix_check_run_id?:number,matrix_status_id?:number,matrix_status_target_url?:string,winapp_version?:WinappVersionProof,feature_qualification?:import('./feature-qualification.mjs').FeatureQualification,recovery_mode?:'existing-develop',observed_develop_sha?:string,ref_write?:boolean,authority_update?:{anchor:ReturnType<typeof loadIntegrationQualification>,inherited_basic:Record<string,unknown>}}} IntegrationEvidenceRecord
  */
 /** Protected workflow identity taken from the current GitHub Actions environment.
- * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,stage?:'execution'|'publication',qualifiedRun?:string}} WorkflowContext
+ * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,hostedEvidence?:boolean,stage?:'execution'|'publication',qualifiedRun?:string}} WorkflowContext
  */
 
 /** Require an exact selected branch SHA and current observed develop SHA.
@@ -288,6 +288,26 @@ function completeTree(call,repository,treeSha) {
         if (entry.type!=='tree') files.set(entry.path,entry.mode+':'+entry.type+':'+entry.sha);
     }
     return files;
+}
+
+/**
+ * Admit hosted reuse only under the installed workflow and audit authority.
+ * @param {Record<string,unknown>} record Authenticated prior execution seal.
+ * @param {string} authority Current selected workflow SHA.
+ * @param {GithubApi} call Independent provider reader.
+ * @returns {boolean} Whether the exact original workflow and protected execution inputs allow hosted reuse.
+ */
+export function canReuseHostedQualification(record,authority,call) {
+    if (!record.feature_qualification?.hosted || record.feature_qualification.execution.workflow_sha!==authority
+        || authority!==record.candidate_sha) return false;
+    const repository=record.repository;
+    const base=call(`repos/${repository}/commits/${record.expected_develop_sha}`);
+    if (base?.sha!==record.expected_develop_sha) throw new Error('BLOCKED hosted qualification base is unavailable.');
+    const oldTree=completeTree(call,repository,base.commit.tree.sha);
+    const newTree=completeTree(call,repository,record.candidate_tree);
+    const authorityPaths=new Set([...oldTree.keys(),...newTree.keys()]);
+    return [...authorityPaths].every(path=>!path.startsWith('.github/') && !path.startsWith('scripts/')
+        || oldTree.get(path)===newTree.get(path));
 }
 
 /** Select the same tracked WinApp inputs that trigger installer rebuilding.
@@ -907,7 +927,7 @@ function loadTrustedBasicEvidence(request,context,call) {
  * @param {WorkflowContext} context Current main-owned workflow identity.
  * @param {string} repository Configured owner/repository.
  * @param {GithubApi} call Authenticated GitHub API adapter.
- * @returns {{branch:string,sourceSha:string,expectedDevelopSha:string,sourceBase:string,basicRunId:string,basicRunAttempt:string}} Exact selected source and evidence inputs for preparation.
+ * @returns {{branch:string,sourceSha:string,expectedDevelopSha:string,sourceBase:string,basicRunId:string,basicRunAttempt:string,reuseHosted:boolean,reuseBasic?:{artifactId:number,digest:string}}} Exact selected source and evidence inputs for preparation.
  * @param {boolean} recovery Whether to authenticate owner recovery of an already-qualified, unchanged develop head.
  */
 export function selectDevelopIntegration(branch,context,repository,call,recovery=false) {
@@ -942,8 +962,9 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
     if (context.authorityUpdate) requireAuthorityUpdateSourcePaths(
         completeTree(call,repository,source.commit.tree.sha),completeTree(call,repository,base.commit.tree.sha));
     if (!context.featureQualification) requireInheritedBasicAuthority(call,repository,source.commit.tree.sha,recovery ? source.commit.tree.sha : base.commit.tree.sha,context.authorityUpdate);
-    if (context.qualifiedRun) loadFeatureExecution(repository,String(context.qualifiedRun),
-        {candidate:sourceSha,tree:source.commit.tree.sha,base:expectedDevelopSha},{api:path=>call(path)});
+    const prior=context.qualifiedRun ? loadFeatureExecution(repository,String(context.qualifiedRun),
+        {candidate:sourceSha,tree:source.commit.tree.sha,base:expectedDevelopSha},{api:path=>call(path)}) : null;
+    const reuseHosted=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call);
     const runs=completeRows(call,'repos/'+repository+'/actions/workflows/candidate-preparation.yml/runs?branch='
         +encodeURIComponent(branch)+'&head_sha='+sourceSha,'workflow_runs');
     const exact=runs.filter(run=>run.head_branch===branch && run.head_sha===sourceSha
@@ -955,7 +976,9 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
     validateBasicEvidence(call,repository,branch,sourceSha,latest.id,latest.run_attempt);
     if (recovery) requirePreviousFull(call,repository,sourceSha,latest);
     return {branch,sourceSha,expectedDevelopSha,sourceBase:expectedDevelopSha,
-        basicRunId:String(latest.id),basicRunAttempt:String(latest.run_attempt)};
+        basicRunId:String(latest.id),basicRunAttempt:String(latest.run_attempt),reuseHosted,
+        ...(reuseHosted?{reuseBasic:{artifactId:prior.record.feature_qualification.basic.artifact_id,
+            digest:prior.record.feature_qualification.basic.artifact_sha256}}:{})};
 }
 
 /** Check exact protected-workflow execution context and every required native matrix owner.
@@ -1119,12 +1142,39 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
         ...advisoryMatrixOwners().map(name=>'Develop integration / '+name)]);
     if (request.qualifiedRun) allowed.add('Develop integration');
     verifyFeatureJobInventory(jobs,allowed,Number(runId),Number(attempt));
+    let hosted=null;
+    if (context.hostedEvidence) {
+        const reuse=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call);
+        if (reuse) {
+            if (basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
+                throw new Error('BLOCKED resumed BASIC report differs from the original authenticated bytes.');
+            }
+            const job=jobs.find(row=>row.name==='Inherited BASIC authority');
+            const expectedSteps=new Map([
+                ...HOSTED_QUALIFICATION_STEPS.map(name=>[name,'skipped']),
+                ['Evaluate source against trusted BASIC authority','skipped'],
+                ['Restore authenticated independent BASIC','success'],
+            ]);
+            for (const [name,conclusion] of expectedSteps) {
+                const steps=job.steps?.filter(step=>step.name===name);
+                if (steps?.length!==1 || steps[0].status!=='completed' || steps[0].conclusion!==conclusion) {
+                    throw new Error('BLOCKED resumed stage differs from the authenticated reuse decision: '+name);
+                }
+            }
+            hosted=prior.record.feature_qualification.hosted;
+        } else {
+            const receipt=hostedQualificationReceipt(repository,{run_id:runId,run_attempt:attempt,
+                workflow_sha:context.headSha},jobs,call);
+            // Retain a reusable receipt only alongside the original FULL.
+            if (!prior) hosted=receipt;
+        }
+    }
     const record={schema_version:2,repository,source_branch:request.branch,source_sha:request.sourceSha,
         candidate_sha:request.candidateSha,candidate_tree:tree,expected_develop_sha:request.expectedDevelopSha,
         source_base:request.sourceBase,workflow_sha:context.headSha,workflow_path:WORKFLOW_PATH,
         run_id:runId,run_attempt:attempt,basic_profile:BASIC_PROFILE,native_owners:owners,
         feature_qualification:{schema_version:1,input_tree:tree,basic,execution,
-            ...(runtimeProof?{runtime_proof:runtimeProof}:{})},
+            ...(runtimeProof?{runtime_proof:runtimeProof}:{}),...(hosted?{hosted}:{})},
         winapp_version:winappVersion};
     return {plan:{branch:'develop',oldSha:develop,newSha:request.candidateSha},record};
 }

@@ -250,9 +250,33 @@ omission, wait read-only for the exact identity. Reconcile ambiguous replies;
 never repeat a blind status POST. Before each FF recheck status provenance and
 record `matrix_status_id` and `matrix_status_target_url`.
 
-`qualified_run` performs publish-only recovery. It skips generation and FULL,
-revalidates exact candidate and source/develop leases, and rejects invalid seal
-or missing original evidence. Reconcile provider state after any lost reply.
+`qualified_run` skips generated preparation and fresh FULL. A hosted receipt
+in the original execution seal additionally permits reuse of authoring and
+disposable local integration. Independently validate the successful original
+checkout verification, authoring, provisioning, local integration, immutable
+checkout, report retention and cleanup steps from the exact provider
+run/attempt. Bind the hosted artifact ID and digest to that run and its
+workflow SHA and require it to remain available. Native job and step
+conclusions establish execution. The hosted report is retained diagnostic
+evidence and cannot grant authority by declaring its own PASS.
+
+Reuse requires the exact prepared SHA as the selected workflow revision in
+both runs, the same A/P/tree and identical protected `.github/` and `scripts/`
+entries against P. This conservative boundary preserves installed workflow and
+audit authority. A historical seal without a hosted receipt, or a valid seal
+outside that boundary, runs the existing hosted gate. A malformed, missing
+or expired claimed receipt blocks. A failed original run can supply hosted
+evidence only if the protected publisher alone failed after successful
+qualification and sealing.
+
+The resume restores authenticated independent BASIC bytes on eligible reuse and
+rechecks latest feature BASIC, owner dispatch and current
+permissions, frozen runtime-plan comparison and any required exact-report
+approval, original native FULL verification, live main/version admission,
+required status checks and source/develop leases. The sealer and publisher
+independently revalidate hosted reuse and verify that the native hosted steps
+were skipped exactly on that path. Reconcile provider state after any lost
+reply.
 
 ## Integration diagnostics and timing observations (#476)
 

@@ -626,7 +626,7 @@ for (const ref of ['main','develop','release/a','refs/tags/feature/a','fix/','ho
     const f=fixture(sourceSha);
     // REST-created custom checks can share a prior suite while this native BASIC attempt owns a new suite.
     assert.deepEqual(selectDevelopIntegration(branch,context,repository,f.call),{branch,sourceSha,
-        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3'});
+        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3',reuseHosted:false});
 }
 
 {
@@ -634,7 +634,7 @@ for (const ref of ['main','develop','release/a','refs/tags/feature/a','fix/','ho
     f.call=(path,...args)=>path.endsWith('/check-suites/7001')
         ? {...original(path,...args),conclusion:'failure'} : original(path,...args);
     assert.deepEqual(selectDevelopIntegration(branch,context,repository,f.call),{branch,sourceSha,
-        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3'},
+        expectedDevelopSha:developSha,sourceBase:developSha,basicRunId:'801',basicRunAttempt:'3',reuseHosted:false},
     'An unrelated aggregate failure in the custom check run’s associated suite cannot override native BASIC success.');
 }
 

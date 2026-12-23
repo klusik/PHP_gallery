@@ -264,6 +264,55 @@ export function verifyFeatureJobInventory(jobs,expected,runId,attempt) {
     }
 }
 
+/**
+ * Hosted qualification steps required as independent provider observations.
+ * Type: readonly string[]. Units: step names. Scope: one inherited BASIC job.
+ * Consumers: hostedQualificationReceipt and validateFeatureIntegration.
+ * Rationale: success of the outer job alone cannot establish that the hosted owners ran.
+ */
+export const HOSTED_QUALIFICATION_STEPS=Object.freeze([
+    'Verify the exact qualification checkout',
+    'Run canonical authoring',
+    'Provision isolated runtime and database',
+    'Run canonical local-integration on Actions',
+    'Verify the qualification checkout remained immutable',
+    'Retain hosted authoring and integration reports',
+    'Remove disposable database service',
+]);
+
+/** Authenticate hosted qualification from native steps and the retained provider artifact.
+ * @param {string} repository Exact owner/repository.
+ * @param {FullExecution} execution Hosted producer run, attempt and workflow identity.
+ * @param {Record<string,unknown>[]} jobs Provider job inventory for that exact attempt.
+ * @param {function(string):Record<string,unknown>} call Read-only provider transport.
+ * @returns {{run_id:string,run_attempt:string,workflow_sha:string,job_id:number,artifact_id:number,artifact_digest:string}} Hosted proof bound to the execution seal's A/P/tree and BASIC.
+ */
+export function hostedQualificationReceipt(repository,execution,jobs,call) {
+    const matches=jobs.filter(job=>job.name==='Inherited BASIC authority');
+    const job=matches[0];
+    if (matches.length!==1 || !Number.isSafeInteger(job.id)
+        || job.run_id!==Number(execution.run_id) || job.run_attempt!==Number(execution.run_attempt)
+        || job.workflow_name!=='Integrate into develop' || job.status!=='completed' || job.conclusion!=='success'
+        || !Array.isArray(job.steps) || HOSTED_QUALIFICATION_STEPS.some(name=>{
+            const steps=job.steps.filter(step=>step.name===name);
+            return steps.length!==1 || steps[0].status!=='completed' || steps[0].conclusion!=='success';
+        })) throw new Error('BLOCKED missing successful native hosted qualification stages.');
+    const artifacts=maintenanceRows(call,`repos/${repository}/actions/runs/${execution.run_id}/artifacts`,'artifacts')
+        .filter(artifact=>artifact.name==='develop-integration-hosted-qualification');
+    const artifact=artifacts[0];
+    if (artifacts.length!==1 || !Number.isSafeInteger(artifact.id) || !/^sha256:[a-f0-9]{64}$/.test(artifact.digest ?? '')) {
+        throw new Error('BLOCKED missing or ambiguous hosted qualification artifact.');
+    }
+    const metadata=call(`repos/${repository}/actions/artifacts/${artifact.id}`);
+    if (metadata?.id!==artifact.id || metadata.name!==artifact.name || metadata.digest!==artifact.digest
+        || metadata.expired!==false || !Number.isSafeInteger(metadata.size_in_bytes) || metadata.size_in_bytes<=0
+        || metadata.workflow_run?.id!==Number(execution.run_id)
+        || metadata.workflow_run?.head_sha!==execution.workflow_sha) {
+        throw new Error('BLOCKED hosted qualification artifact provenance differs or expired.');
+    }
+    return {...execution,job_id:job.id,artifact_id:artifact.id,artifact_digest:artifact.digest};
+}
+
 /** Load a sealed exact-candidate execution before scheduling another expensive FULL.
  * @param {string} repository Exact owner/repository.
  * @param {string} runId Explicit original qualification run.
@@ -296,6 +345,20 @@ export function loadFeatureExecution(repository,runId,expected,adapters) {
     const seal=sealJobs.filter(job=>job.name==='Retain integration execution');
     if (seal.length!==1 || seal[0].status!=='completed' || seal[0].conclusion!=='success') {
         throw new Error('BLOCKED prior execution was not independently sealed.');
+    }
+    if (Object.hasOwn(record.feature_qualification,'hosted')) {
+        const origin=call(`repos/${repository}/actions/runs/${record.feature_qualification.execution.run_id}`);
+        const failures=jobs.filter(job=>!['success','skipped'].includes(job.conclusion));
+        if (origin.status!=='completed' || !['success','failure'].includes(origin.conclusion)
+            || (origin.conclusion==='failure' && (failures.length!==1
+                || failures[0].name!=='Publish develop integration' || failures[0].conclusion!=='failure'))
+            || (origin.conclusion==='success' && failures.length!==0)) {
+            throw new Error('BLOCKED original hosted run did not finish qualification before any failure.');
+        }
+        const observed=hostedQualificationReceipt(repository,record.feature_qualification.execution,jobs,call);
+        if (!isDeepStrictEqual(record.feature_qualification.hosted,observed)) {
+            throw new Error('BLOCKED sealed hosted qualification differs from provider provenance.');
+        }
     }
     const runtimeRequired=verifyFeatureBasic(record.feature_qualification.basic,{authority:record.workflow_sha,
         source:expected.candidate,tree:expected.tree,base:expected.base,run:runId},repository,adapters);

@@ -116,6 +116,9 @@ jobs:
       source_base: ${{ steps.select.outputs.source_base }}
       basic_run_id: ${{ steps.select.outputs.basic_run_id }}
       basic_run_attempt: ${{ steps.select.outputs.basic_run_attempt }}
+      reuse_hosted: ${{ steps.select.outputs.reuse_hosted }}
+      reuse_basic_artifact_id: ${{ steps.select.outputs.reuse_basic_artifact_id }}
+      reuse_basic_artifact_digest: ${{ steps.select.outputs.reuse_basic_artifact_digest }}
     steps:
 
       # Check out the selected snapshot; with.ref pins source identity where set.
@@ -180,12 +183,15 @@ jobs:
           // Step outputs become job outputs, then needs.select.outputs downstream.
           for(const [name,value] of Object.entries({branch:selected.branch,source_sha:selected.sourceSha,
             develop_sha:selected.expectedDevelopSha,source_base:selected.sourceBase,basic_run_id:selected.basicRunId,
-            basic_run_attempt:selected.basicRunAttempt})) appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);
+            basic_run_attempt:selected.basicRunAttempt,reuse_hosted:selected.reuseHosted,
+            reuse_basic_artifact_id:selected.reuseBasic?.artifactId ?? '',
+            reuse_basic_artifact_digest:selected.reuseBasic?.digest ?? ''})) appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);
           const actions=`https://github.com/${context.repository}/actions/runs/`;
           const summary=['### Source selected', '',
             `Source \`${selected.sourceSha}\` above develop \`${selected.expectedDevelopSha}\``,
             `Workflow \`${context.headSha}\` on [run ${context.runId}, attempt ${context.runAttempt}](${actions}${context.runId})`,
             `[Exact BASIC run ${selected.basicRunId}, attempt ${selected.basicRunAttempt}](${actions}${selected.basicRunId})`];
+          if (selected.reuseHosted) summary.push('Hosted authoring and local integration will reuse authenticated native evidence.');
           if (context.qualifiedRun) summary.push(`[Authenticated prior execution](${actions}${context.qualifiedRun})`);
           appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n\n')+'\n');
           NODE
@@ -320,6 +326,7 @@ jobs:
     timeout-minutes: 65
     permissions:
       contents: read
+      actions: read
 
     # Job outputs promote selected step outputs for needs.<job>.outputs in
     # other jobs; values come from the steps that export each named output.
@@ -428,6 +435,7 @@ jobs:
       # Extract audit helpers from the immutable selected workflow revision into
       # a separate directory, then evaluate final A without write credentials.
       - name: Evaluate source against trusted BASIC authority
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
           AUTHORITY_SHA: ${{ github.sha }}
           SOURCE_SHA: ${{ needs.publish-candidate.outputs.final_source_sha }}
@@ -447,6 +455,26 @@ jobs:
             --candidate="${GITHUB_WORKSPACE}" \
             --output="${RUNNER_TEMP}/trusted-basic.json"
 
+      - name: Restore authenticated independent BASIC
+        if: ${{ needs.select.outputs.reuse_hosted == 'true' && needs.publish-candidate.outputs.final_source_sha == github.sha }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ORIGINAL_RUN: ${{ inputs.qualified_run }}
+          ORIGINAL_BASIC_ID: ${{ needs.select.outputs.reuse_basic_artifact_id }}
+          ORIGINAL_BASIC_DIGEST: ${{ needs.select.outputs.reuse_basic_artifact_digest }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {writeFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {readCoverageArtifact} from './.github/scripts/artifact-transport.mjs';
+          const e=process.env;
+          const basicFiles=['trusted-basic.json','trusted-basic.json.report.json'];
+          const {entries}=readCoverageArtifact(e.GITHUB_REPOSITORY,Number(e.ORIGINAL_BASIC_ID),
+              e.ORIGINAL_RUN,e.ORIGINAL_BASIC_DIGEST,'develop-integration-inherited-basic',
+              [...basicFiles,'runtime-plan-admission.json','runtime-plan-admission.json.report.json']);
+          for (const file of basicFiles) writeFileSync(join(e.RUNNER_TEMP,file),entries.get(file));
+          NODE
+
       # Persist the listed evidence/output files beyond this ephemeral runner.
       # The artifact name identifies what downstream jobs or maintainers retrieve.
       - id: upload
@@ -464,11 +492,13 @@ jobs:
       # The same read-only job gates FULL and publication through inherited BASIC.
       # Run the canonical profiles against final A before any source can publish.
       - uses: actions/setup-python@v6
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         id: qualification-python
         with:
           python-version-file: .github/ci-python-version
 
       - name: Verify the exact qualification checkout
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
           CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
@@ -482,11 +512,13 @@ jobs:
           git switch -c "${SOURCE_BRANCH#refs/heads/}"
 
       - name: Run canonical authoring
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
           PHP_GALLERY_PYTHON: ${{ steps.qualification-python.outputs.python-path }}
         run: php scripts/audit.php --profile=authoring
 
       - name: Install Linux web and Qt system packages
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -495,6 +527,7 @@ jobs:
             libxcb-render-util0 libxcb-shape0 libxcb-randr0 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libxcb-xkb1 libxkbcommon-x11-0
 
       - uses: shivammathur/setup-php@v2
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         with:
           php-version: '8.5'
           extensions: ctype, curl, dom, exif, gd, intl, mbstring, pdo_mysql, pdo_sqlite, tokenizer, zip
@@ -502,6 +535,7 @@ jobs:
           coverage: none
 
       - name: Provision isolated runtime and database
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
           PHP_GALLERY_PYTHON: ${{ steps.qualification-python.outputs.python-path }}
         run: |
@@ -559,9 +593,11 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run canonical local-integration on Actions
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         run: php scripts/gallery_workflow_run.php --audit-local-integration
 
       - name: Verify the qualification checkout remained immutable
+        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
         env:
           CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
         run: |
@@ -570,16 +606,16 @@ jobs:
           test -z "$(git status --porcelain)"
 
       - name: Retain hosted authoring and integration reports
-        if: always()
+        if: ${{ always() && needs.select.outputs.reuse_hosted != 'true' }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: develop-integration-hosted-qualification
           path: cache/test-audit/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
 
       - name: Remove disposable database service
-        if: always()
+        if: ${{ always() && needs.select.outputs.reuse_hosted != 'true' }}
         run: |
           if docker container inspect gallery-hosted-audit-db >/dev/null 2>&1; then
             docker rm -f gallery-hosted-audit-db
@@ -839,7 +875,7 @@ jobs:
           const context={repository:e.GITHUB_REPOSITORY,workflowPath:'.github/workflows/develop-integration.yml',
             workflowRef:e.GITHUB_WORKFLOW_REF,eventName:e.GITHUB_EVENT_NAME,ref:e.GITHUB_REF,
             runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,headSha:e.GITHUB_SHA,
-            featureQualification:true,stage:'execution'};
+            featureQualification:true,hostedEvidence:true,stage:'execution'};
           const request={branch:e.SOURCE_BRANCH,sourceSha:e.SOURCE_SHA,candidateSha:e.SOURCE_SHA,
             expectedDevelopSha:e.DEVELOP_SHA,sourceBase:e.DEVELOP_SHA,basicRunId:e.BASIC_RUN_ID,
             basicRunAttempt:e.BASIC_RUN_ATTEMPT,basicArtifactId:Number(e.BASIC_ARTIFACT_ID),
@@ -931,7 +967,7 @@ jobs:
             workflowRef:process.env.WORKFLOW_REF,eventName:process.env.WORKFLOW_EVENT,ref:process.env.WORKFLOW_GIT_REF,
             runId:process.env.WORKFLOW_RUN_ID,runAttempt:process.env.WORKFLOW_RUN_ATTEMPT,headSha:process.env.WORKFLOW_SHA,
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
-            featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',stage:'publication'};
+            featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',hostedEvidence:true,stage:'publication'};
           const request={branch:process.env.SOURCE_BRANCH,sourceSha:process.env.SOURCE_SHA,
             candidateSha:process.env.CANDIDATE_SHA,expectedDevelopSha:process.env.DEVELOP_SHA,
             sourceBase:process.env.DEVELOP_SHA,basicRunId:process.env.BASIC_RUN_ID,
