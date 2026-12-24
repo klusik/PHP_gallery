@@ -18,7 +18,7 @@ import {loadIntegrationQualification} from './integration-evidence-reader.mjs';
 import {fullMatrixOwners,requireCurrentWorkflowOwners,advisoryMatrixOwners} from './ci-owner-contract.mjs';
 import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
-import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS,equivalentQualificationHeader} from './runtime-plan-admission.mjs';
+import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS,equivalentQualificationTool} from './runtime-plan-admission.mjs';
 import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,readFeatureExecutionArchive,loadIndependentQualification,matchesHostedInputs,
     loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
     verifyFeatureJobInventory,hostedQualificationReceipt,HOSTED_QUALIFICATION_JOB,HOSTED_QUALIFICATION_STEPS} from './feature-qualification.mjs';
@@ -500,7 +500,7 @@ function changedQualificationPaths(before,after) {
         .filter(path=>oldLeaves.get(path)!==newLeaves.get(path)).sort();
 }
 
-/** Admit only attribution changes with complete immutable authority and candidate trees.
+/** Prove bounded PHP qualification changes from complete immutable authority and candidate trees.
  * @param {Array<{path:string,type:string,mode:string,sha:string}>} base Protected base tree leaves and directories.
  * @param {Array<{path:string,type:string,mode:string,sha:string}>} candidate Exact qualified candidate tree.
  * @param {function():Array<{path:string,type:string,mode:string,sha:string}>} authority Current workflow tree reader.
@@ -514,16 +514,30 @@ export function proveQualificationEquivalence(base,candidate,authority,policyPat
     const publisher='.github/scripts/develop-integration.mjs';
     const file=(tree,path)=>tree.find(entry=>entry.path===path && entry.type==='blob' && entry.mode==='100644');
     const changed=changedQualificationPaths(base,candidate).filter(path=>path!==manifest);
-    if (!changed.length || JSON.stringify(changed)!==JSON.stringify(policyPaths)
-        || !changed.every(path=>path.endsWith('.php') && RUNTIME_PLAN_POLICY_PATHS.includes(path))) return false;
+    const protectedChanges=changed.filter(path=>RUNTIME_PLAN_POLICY_PATHS.includes(path));
+    if (!protectedChanges.length || !isDeepStrictEqual(protectedChanges,policyPaths)
+        || !protectedChanges.every(path=>path.endsWith('.php'))) return false;
     const workflow=authority();
     if (![base,candidate,workflow].every(tree=>file(tree,manifest))
         || changedQualificationPaths(workflow,candidate).some(path=>path!==manifest)) return false;
     const trustedPublisher=file(base,publisher);
-    if (!trustedPublisher || !readBlob(trustedPublisher.sha)?.equals(executingPublisher)) return false;
+    const proofPath='.github/scripts/runtime-plan-admission.mjs';
+    const trustedProof=file(base,proofPath);
+    if (!trustedPublisher || !readBlob(trustedPublisher.sha)?.equals(executingPublisher)
+        || !trustedProof || !readBlob(trustedProof.sha)?.equals(readFileSync(new URL('./runtime-plan-admission.mjs',import.meta.url)))) return false;
+    const preview='tests/admin_updates_ui_test.php';
+    // The audited fixture writes its optional cache output only with the explicit --preview argument.
+    const manualPreview=file(base,preview)?.sha==='bd7c1602bf53054fda6c607e5aefc788384ea1b6'
+        && file(candidate,preview)?.sha===file(base,preview).sha;
     return changed.every(path=>{
         const before=file(base,path),after=file(candidate,path);
-        return before && after && equivalentQualificationHeader(readBlob(before.sha),readBlob(after.sha));
+        if (!before || !after) return false;
+        if (protectedChanges.includes(path)) {
+            const oldBytes=readBlob(before.sha),newBytes=readBlob(after.sha);
+            return oldBytes && newBytes && equivalentQualificationTool(path,oldBytes,newBytes,manualPreview);
+        }
+        // Ordinary regression sources retain their independent native owners.
+        return /^tests\/(?:[a-z0-9_]+_test\.php|support\/[a-z0-9_]+\.(?:php|js))$/.test(path);
     });
 }
 

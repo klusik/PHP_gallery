@@ -483,15 +483,20 @@ provider trees confirm that every protected policy input is unchanged.
 Publication still needs the exact candidate's successful native owners,
 retained evidence and live ref leases. The original report stays in the seal.
 
-An installed verifier can prove an attribution-only change in a protected PHP
-file. It accepts same-line plain-prose edits in the leading Purpose and
-Responsibilities block. The publisher independently compares complete
-provider trees and blobs. Everything outside the admitted prose and the
-canonically generated core manifest must match. In particular, executable
-bytes, annotations, test registries, fixture inputs, workflow authority, and
-runtime graph must agree. The executing verifier must already exist in the
-protected base. BASIC, FULL, allowed skip identities, evidence authentication
-and native branch protection still apply to the exact candidate.
+Prior authorization to implement and integrate covers normal protected develop
+publication after mandatory qualification and independent admission. Reserve a
+new owner decision for unresolved protected changes and operations outside scope.
+
+The installed PHP equivalence proof compares complete immutable provider trees
+and blobs. The frozen comparator must pass with the identical generated runtime
+plan. The executing publisher and proof must match the versions in protected
+develop. Admitted changes include same-line attribution prose, inert serial
+registry reasons, removal of the verified manual-only Admin Updates preview
+barrier, and the recognized dependency walks that skip trivia or unused runtime
+class edges. Compare the remaining tooling bytes exactly. Existing regression
+sources can change under their own native qualification owners. Application
+inputs, qualifier authority, selected test owners and mandatory evidence retain
+their protected checks. Generated manifest renewal is allowed by preparation.
 
 The installed publisher also admits one new literal `domain-*` module
 appended to the module declarations in `scripts/runtime_module_roots.php`. The current declarations

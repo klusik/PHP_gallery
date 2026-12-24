@@ -45,7 +45,9 @@ import {fullMatrixLogicalOwners,fullMatrixOwners,requireCurrentWorkflowOwners} f
         return {path,type:'blob',mode,sha};
     };
     const base=[leaf(audit,oldSource),leaf(manifest,'old generated manifest'),leaf(publisher,publisherSource),
-        leaf('scripts/audit_registry.php','existing suite list')];
+        leaf('scripts/audit_registry.php','existing suite list'),
+        leaf('.github/scripts/runtime-plan-admission.mjs',
+            readFileSync(new URL('../.github/scripts/runtime-plan-admission.mjs',import.meta.url)))];
     const candidate=[leaf(audit,newSource),leaf(manifest,'new generated manifest'),...base.slice(2)];
     const prove=(target,paths=[audit],workflow=target,executing=publisherSource)=>
         proveQualificationEquivalence(base,target,()=>workflow,paths,sha=>blobs.get(sha)??null,executing);
@@ -64,6 +66,27 @@ import {fullMatrixLogicalOwners,fullMatrixOwners,requireCurrentWorkflowOwners} f
     ]) {
         assert.equal(prove([leaf(audit,changed),...candidate.slice(1)]),false);
     }
+    const proofPath='.github/scripts/runtime-plan-admission.mjs';
+    const candidatePolicy=candidate.map(entry=>entry.path===proofPath
+        ? leaf(proofPath,'candidate proof') : entry);
+    assert.equal(prove(candidatePolicy,[proofPath,audit].sort()),false);
+    assert.equal(prove([...candidate,leaf('app/runtime/modules.php','different runtime plan')]),false);
+    const registry='scripts/audit_php_registry.php',regression='tests/sample_test.php';
+    const registrySource=`<?php
+return [
+    'quick_tests' => ['sample_test.php'],
+    'serial_tests' => [
+        'sample_test.php' => 'Original description.',
+    ],
+];
+`;
+    const registryBase=[...base,leaf(registry,registrySource),leaf(regression,'original regression')];
+    const regressionCandidate=[...base,leaf(registry,registrySource.replace('Original description.','Current description.')),
+        leaf(regression,'revised regression')];
+    const proveRegistry=target=>proveQualificationEquivalence(registryBase,target,()=>target,[registry],
+        sha=>blobs.get(sha)??null,publisherSource);
+    assert.equal(proveRegistry(regressionCandidate),true);
+    assert.equal(proveRegistry([...regressionCandidate,leaf('.github/scripts/evaluator.mjs','candidate evaluator')]),false);
     assert.throws(()=>prove([...candidate,candidate[0]]),/complete canonical Git tree leaves/);
 }
 

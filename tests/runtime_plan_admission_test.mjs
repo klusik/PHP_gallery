@@ -14,9 +14,35 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {bindRuntimePlanAdmission,sha256Evidence,verifyRuntimePlanAdmissionRecord} from '../.github/scripts/runtime-plan-admission.mjs';
+import {bindRuntimePlanAdmission,equivalentQualificationTool,sha256Evidence,verifyRuntimePlanAdmissionRecord} from '../.github/scripts/runtime-plan-admission.mjs';
 
 import {addsRuntimeDomainRoot,isAutomaticRuntimePlanAdmission} from '../.github/scripts/develop-integration.mjs';
+
+{
+    const path='scripts/audit_php_registry.php';
+    const source=Buffer.from(`<?php
+return [
+    'quick_tests' => ['a_test.php'],
+    'serial_tests' => [
+        'a_test.php' => 'Reports from the private pool.',
+        'admin_updates_ui_test.php' => 'Manual preview writes to cache.',
+    ],
+];
+`);
+    const changedDescription=Buffer.from(source.toString().replace('private pool','isolated pool'));
+    const removedPreview=Buffer.from(changedDescription.toString().replace(
+        "        'admin_updates_ui_test.php' => 'Manual preview writes to cache.',\n",''));
+    assert.equal(equivalentQualificationTool(path,source,changedDescription),true);
+    assert.equal(equivalentQualificationTool(path,source,removedPreview),false);
+    assert.equal(equivalentQualificationTool(path,source,removedPreview,true),true);
+    for (const change of [
+        removedPreview.toString().replace("'quick_tests' => ['a_test.php']", "'quick_tests' => []"),
+        removedPreview.toString().replace("'Reports from the isolated pool.'","arbitrary_execution()"),
+        removedPreview.toString().replace("        'a_test.php' => 'Reports from the isolated pool.',\n",''),
+    ]) {
+        assert.equal(equivalentQualificationTool(path,source,Buffer.from(change),true),false);
+    }
+}
 
 const base='a'.repeat(40),candidate='b'.repeat(40),baseline='d'.repeat(64);
 const expected={base_sha:base,candidate_sha:candidate,policy_sha:base,baseline_sha256:'sha256:'+baseline};

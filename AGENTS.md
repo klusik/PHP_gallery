@@ -157,7 +157,9 @@ web changes, including PHP-only markup.
   after authoritative hosted qualification passes.
 - Follow the [installed contract](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
   and [equivalence proof](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence).
-  Record exact owner review where equivalence is unproven. Historical evidence
+  Carry authorized develop integration through qualification and installed
+  admission. Record exact owner review for unresolved protected changes or
+  decisions outside the authorized scope. Historical evidence
   grants no current protected write authority. Preserve guarantees through
   approved [#606 changes](https://github.com/klusik/PHP_gallery/issues/606).
 

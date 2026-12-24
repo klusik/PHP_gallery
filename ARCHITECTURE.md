@@ -824,7 +824,9 @@ actual closures and measured deltas, independently of those absolute limits.
 
 Preserve valid references, deterministic generation and equivalent composed and
 legacy loading. Shared files across routes are legitimate; duplicate route keys
-are invalid. Candidates cannot approve their own changed policy or baseline.
+are invalid. The publisher uses immutable develop authority for automatic
+[qualification equivalence](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence).
+Candidates cannot approve their own changed policy or baseline.
 [Runtime qualification](TESTING.md#runtime-plan-qualification) measures real HTTP
 allow/deny routes, including Admin, Telemetry and Maintenance, against
 per-route PHP allocation ceilings. Exact revisions, runtime/database versions,
