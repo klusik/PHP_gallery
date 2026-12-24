@@ -621,6 +621,8 @@ class CaptureReview:
     Attributes:
         can_repair (bool): Whether the existing background owner verified that
             an exact saved decision can be retried for this snapshot.
+        repairing (bool): Whether the current worker will retry publication
+            automatically after its local persistence deadline.
     """
 
     snapshot: WatchRecoverySnapshot
@@ -629,6 +631,7 @@ class CaptureReview:
     preview: bytes | None = None
     target_label: str = ''
     can_repair: bool = False
+    repairing: bool = False
 
 
 class CaptureCommands(Protocol):

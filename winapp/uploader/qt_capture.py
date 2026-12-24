@@ -3026,7 +3026,8 @@ class QtCapture(QWidget):
             ))
         if recovery_intent_pending:
             detail.setText(detail.text() + '\n' + recovery_text(
-                language, 'watch_recovery_intent_pending',
+                language, 'watch_recovery_auto_repair'
+                if review.repairing else 'watch_recovery_intent_pending',
             ))
         elif self._busy:
             detail.setText(detail.text() + '\n' + recovery_text(

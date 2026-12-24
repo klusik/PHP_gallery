@@ -13,6 +13,7 @@
 import hashlib
 import json
 import logging
+from random import random
 import os
 import re
 import stat
@@ -51,6 +52,7 @@ from ...mode_coordinator import (
     ModeConfigPort,
     ModeCoordinatorError,
 )
+from ...retry_timing import bounded_retry_delay
 from ...models import JsonValue, PhotoUploadIdentity
 from ...simconnect_location import (
     SIMCONNECT_NOT_RUNNING_MESSAGE,
@@ -436,6 +438,9 @@ class WatcherThread(threading.Thread):
         self._expected_source_hashes: Dict[str, str] = {}
         self._queue_directory_override: Optional[Path] = None
         self._recovery_review_only = False
+        self._saved_decision_retry_at = 0.0
+        self._saved_decision_failures = 0
+        self._saved_decision_refused_id: str | None = None
         self._continue_retained = False
         self._force_stop_requested = threading.Event()
         self._force_finish_requested = threading.Event()
@@ -2517,7 +2522,7 @@ class WatcherThread(threading.Thread):
         """Return bounded exponential local retry delay for one failure streak.
 
         Args:
-            failure_count (int): Consecutive failed discovery or restart attempts.
+            failure_count (int): Consecutive failed local owner attempts.
         Returns:
             float: Retry delay from one second through the 30-second ceiling.
         """
@@ -3633,8 +3638,7 @@ class WatcherThread(threading.Thread):
         pipeline = self._pipeline_lease
         if pipeline is not None and self._queue is not None:
             self._initialize_recovery_coordinator(pipeline)
-            if self.recovery_coordinator is not None:
-                self.recovery_coordinator.repair_interrupted_decision()
+            self._retry_saved_recovery_decision()
             if self._queue.data.get('retained_stop') is True:
                 self._recovery_review_only = not (
                     self._continue_retained and not self._recovery_review_only
@@ -3979,6 +3983,69 @@ class WatcherThread(threading.Thread):
         self.emit_queue_snapshot()
         self.emit('info', gettext_noop('Watcher stopped; pending photographs are retained.'))
 
+    def saved_decision_retry_pending(self) -> bool:
+        """Project whether the live owner has scheduled its own decision retry.
+
+        Returns:
+            bool: An active owner will recheck the same saved decision after
+                the transient local failure. This fact grants no authorization.
+        """
+        return self.is_alive() and self._saved_decision_retry_at > 0
+
+    def _retry_saved_recovery_decision(self) -> bool:
+        """Settle a previously authorized local decision before FIFO dispatch.
+
+        Returns:
+            bool: Whether an unresolved decision requires this pass to stop.
+            Exact disappearance after the coordinator publishes releases the
+            fence. Missing or changed evidence retains the original decision.
+
+        Raises:
+            RuntimeError: The existing authority or persistence owner refused
+                a state transition for a reason other than local I/O.
+        """
+        journal = self._queue
+        owner = self.recovery_coordinator
+        intent = journal.data.get('recovery_intent') if journal is not None else None
+        if not isinstance(intent, dict):
+            self._saved_decision_retry_at = 0.0
+            self._saved_decision_failures = 0
+            self._saved_decision_refused_id = None
+            return False
+        head = journal.head()
+        if (owner is None or head is None or journal.force_finished
+                or self._force_finish_requested.is_set()
+                or self.stop_event.is_set() or self._update_pause_requested()
+                or self._physical_transport_state() is not False
+                or journal.recovery_decision_active.is_set()
+                or self._saved_decision_refused_id == head.item_id
+                or time.monotonic() < self._saved_decision_retry_at):
+            return True
+        try:
+            owner.repair_interrupted_decision()
+        except OSError as error:
+            self._saved_decision_failures += 1
+            delay = bounded_retry_delay(
+                self._producer_retry_delay(self._saved_decision_failures),
+                WATCHER_PRODUCER_RETRY_MAX_SECONDS, 0.0,
+                repeated=self._saved_decision_failures > 1, jitter_sample=random(),
+            )
+            self._saved_decision_retry_at = time.monotonic() + delay
+            if self._saved_decision_failures == 1:
+                logging.info('Saved Watcher decision awaits local persistence: %s', type(error).__name__)
+            return True
+        except ValueError as error:
+            if journal.recovery_decision_active.is_set():
+                return True
+            self._saved_decision_refused_id = head.item_id
+            logging.info('Saved Watcher decision requires exact evidence: %s', type(error).__name__)
+            return True
+        self.apply_recovery_decision()
+        self._saved_decision_retry_at = 0.0
+        self._saved_decision_failures = 0
+        self._saved_decision_refused_id = None
+        return isinstance(journal.data.get('recovery_intent'), dict)
+
     def scan_once(
         self,
         folder: Path,
@@ -4011,11 +4078,15 @@ class WatcherThread(threading.Thread):
                 if self._queue_persistence_error:
                     return
         while not self.stop_event.is_set() and not self._update_pause_requested():
+            if self._retry_saved_recovery_decision():
+                return
             before = self._queue.head()
             if before is None:
                 return
             while (self._recovery_review_only and not self.stop_event.is_set()
                    and not self._update_pause_requested()):
+                if isinstance(self._queue.data.get('recovery_intent'), dict):
+                    return
                 self._consumer_wake.wait(WATCHER_UPDATE_PAUSE_POLL_SECONDS)
                 self._consumer_wake.clear()
             self._consume_head(folder, upload_url)

@@ -509,6 +509,13 @@ the last recorded launch or intentional teardown stage for each process ID.
 
 ### Explicit uncertain-head review
 
+Once a review decision is durably saved, the existing Watcher owner completes
+its local publication automatically. Transient write failures wait with bounded
+monotonic backoff. While the exact decision is pending, the FIFO cannot advance.
+A conflicting owner, changed source or missing authorization still preserves
+the complete saved decision for review.
+
+
 **Resume…** and **Force Continue…** open the same head-specific review;
 **Review pending uploads…** exposes retained work after restart. The review
 compares the retained local generation with an authorized remote preview for

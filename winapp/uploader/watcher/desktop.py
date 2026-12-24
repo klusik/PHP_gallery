@@ -2616,9 +2616,11 @@ class DesktopCapture:
         except (OSError, ValueError):
             preview = None
         transport_active = getattr(snapshot, 'transport_active', False)
+        repairing = snapshot.recovery_intent_pending and worker.saved_decision_retry_pending()
         can_repair = (
             not transport_active
             and getattr(snapshot, 'recovery_intent_pending', False)
+            and not repairing
             and owner.can_repair_interrupted_decision(snapshot)
         )
         target = worker.linked_target
@@ -2628,7 +2630,7 @@ class DesktopCapture:
             not transport_active and preview is not None
             and owner.can_approve_photo_upload(snapshot), preview,
             target.title if target is not None else '',
-            can_repair,
+            can_repair, repairing,
         )
 
     def watcher_health(self) -> WatchHealthSnapshot | None:

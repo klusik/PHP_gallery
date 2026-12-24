@@ -3817,7 +3817,7 @@ class QtBackendTests(_NativeQtAppFixture):
             error='Recovery decision needs repair.', recovery_intent_pending=True,
         )
         commands.review.return_value = CaptureReview(
-            snapshot, True, True, None, 'Gallery',
+            snapshot, True, True, None, 'Gallery', repairing=True,
         )
         with tempfile.TemporaryDirectory() as folder:
             window = QtWindow(
@@ -3847,7 +3847,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     QPushButton, 'watchRecovery-repair',
                 ))
                 self.assertTrue(any(
-                    recovery_text('en', 'watch_recovery_intent_pending')
+                    recovery_text('en', 'watch_recovery_auto_repair')
                     in label.text()
                     for label in dialog.findChildren(QLabel)
                 ))
