@@ -10,7 +10,7 @@
 """Own gallery browsing, metadata changes and upload operations."""
 
 from typing import Iterable
-from ..models import JsonValue
+from ..models import JsonValue, PhotoUploadIdentity
 from typing import Literal
 from dataclasses import field
 import hashlib
@@ -745,10 +745,38 @@ class LinkingSessionGalleryMixin:
             raise LinkingError('Flight report target was not confirmed.')
         return data
 
+    def photo_operation_state(
+        self, identity: PhotoUploadIdentity, *, filename: str | None = None,
+        create_thumbnails: bool = True, watch_key: str | None = None,
+    ) -> dict[str, JsonValue]:
+        """Observe a scoped photo operation or reserve it before dispatch.
+
+        Args:
+            identity (PhotoUploadIdentity): Immutable accepted upload identity.
+            filename (str | None): Original filename for reservation, or None
+                for a status request without reservation authority.
+            create_thumbnails (bool): Saved derivative policy on reservation.
+            watch_key (str | None): Supplemental key for contextual capture.
+        Returns:
+            dict[str, JsonValue]: Exact validated server state and receipt fields.
+        Raises:
+            LinkingError: Current authorization, transport or receipt evidence fails.
+        """
+        payload = identity.state_request(filename, create_thumbnails)
+        body = json.dumps(payload, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+        options = {'watch_key': watch_key} if watch_key is not None else {}
+        data = self._request('app_linking_inventory', body=body, **options)
+        try:
+            identity.observe(data)
+        except ValueError as exc:
+            raise LinkingError(str(exc)) from exc
+        return data
+
     def upload_multipart(
         self, gallery_id: int, body: Iterable[bytes], boundary: str,
         content_length: int, *, watch_key: str | None = None,
         transport_observer: LinkingTransportObserver | None = None,
+        photo_operation: PhotoUploadIdentity | None = None,
     ) -> dict[str, JsonValue]:
         """Send one explicitly selected gallery's upload without retrying it.
 
@@ -760,6 +788,8 @@ class LinkingSessionGalleryMixin:
             watch_key (str | None): Supplemental key for a contextual capture.
             transport_observer (LinkingTransportObserver | None): Optional
                 redacted live transport phase receiver for a Watcher upload.
+            photo_operation (PhotoUploadIdentity | None): Previously admitted,
+                durably saved operation requiring an exact scoped receipt.
 
         Returns:
             dict[str, JsonValue]: Server acknowledgement for exactly one image.
@@ -796,6 +826,14 @@ class LinkingSessionGalleryMixin:
                 multipart_boundary=boundary, content_length=content_length,
                 watch_key=watch_key, transport_observer=transport_observer,
             )
+        if photo_operation is not None:
+            try:
+                state, _image_id = photo_operation.observe(data)
+            except ValueError as exc:
+                raise LinkingError(str(exc)) from exc
+            if state != 'confirmed':
+                raise LinkingError('Photo upload is awaiting its durable receipt.')
+            return data
         image_ids, filenames = data.get('image_ids'), data.get('filenames')
         if (data.get('ok') is not True or type(data.get('gallery_id')) is not int
                 or data['gallery_id'] != gallery_id

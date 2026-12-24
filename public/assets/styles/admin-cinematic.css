@@ -24,7 +24,7 @@
  */
 
 .admin-page,
-:where([data-ui-theme-scope]) {
+:where([data-ui-theme-scope], .admin-side-panel) {
     /* Resolve the existing aliases against the document or explicit sample palette. */
     --admin-canvas: var(--paper);
     --admin-surface: var(--panel);

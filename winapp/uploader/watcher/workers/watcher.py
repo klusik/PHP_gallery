@@ -13,6 +13,7 @@
 import hashlib
 import json
 import logging
+from random import random
 import os
 import re
 import stat
@@ -51,6 +52,8 @@ from ...mode_coordinator import (
     ModeConfigPort,
     ModeCoordinatorError,
 )
+from ...retry_timing import bounded_retry_delay
+from ...models import JsonValue, PhotoUploadIdentity
 from ...simconnect_location import (
     SIMCONNECT_NOT_RUNNING_MESSAGE,
     SimConnectCameraClient,
@@ -149,6 +152,11 @@ WatchProducerRecoveryResult = Literal[
     'recovering', 'recovered', 'retained', 'failed', 'cancelled',
 ]
 WatchQueueFaultOwner = Literal['producer', 'consumer']
+
+
+class PhotoOperationReceiptUnknown(RuntimeError):
+    """Keep automatic observation bound to a reservation the server cannot currently prove."""
+
 
 # Purpose: Poll update pause without changing Stop's cutoff fence.
 # Type: float. Units: seconds. Scope: one watcher scan-interval wait.
@@ -430,6 +438,9 @@ class WatcherThread(threading.Thread):
         self._expected_source_hashes: Dict[str, str] = {}
         self._queue_directory_override: Optional[Path] = None
         self._recovery_review_only = False
+        self._saved_decision_retry_at = 0.0
+        self._saved_decision_failures = 0
+        self._saved_decision_refused_id: str | None = None
         self._continue_retained = False
         self._force_stop_requested = threading.Event()
         self._force_finish_requested = threading.Event()
@@ -884,6 +895,7 @@ class WatcherThread(threading.Thread):
                 'head_sequence': head.sequence if head is not None else 0,
                 'head_file': Path(head.source.path).name if head is not None else '',
                 'head_phase': head.phase if head is not None else '',
+                'photo_operation_retry': bool(head is not None and head.photo_operation_gallery_id and head.state == 'retry_wait'),
                 'state': ('blocked' if self._queue_persistence_error
                           or self._ownership_cleanup_error
                           or journal.data.get('order_verified') is not True
@@ -1030,6 +1042,7 @@ class WatcherThread(threading.Thread):
                 recovery_state=self._producer_recovery_state,
                 head_state=head.state if head is not None else 'idle',
                 head_phase=head.phase if head is not None else None,
+                photo_operation_retry=bool(head is not None and head.photo_operation_gallery_id and head.state == 'retry_wait'),
                 pending_count=sum(
                     item.state not in ('acknowledged', 'skipped') for item in items
                 ),
@@ -2509,7 +2522,7 @@ class WatcherThread(threading.Thread):
         """Return bounded exponential local retry delay for one failure streak.
 
         Args:
-            failure_count (int): Consecutive failed discovery or restart attempts.
+            failure_count (int): Consecutive failed local owner attempts.
         Returns:
             float: Retry delay from one second through the 30-second ceiling.
         """
@@ -3293,6 +3306,21 @@ class WatcherThread(threading.Thread):
             return False
         record = state.data['uploaded_paths'].get(item.source.path)
         response = record.get('response', {}) if isinstance(record, dict) else {}
+        if item.photo_operation_gallery_id:
+            if (not isinstance(record, dict) or record.get('sha256') != item.sha256
+                    or not isinstance(response, dict) or response.get('queue_item_id') != item.item_id
+                    or item.photo_operation_gallery_id != target.gallery_id):
+                return False
+            identity = PhotoUploadIdentity(item.item_id, target.gallery_id, item.sha256, item.source.size)
+            fields = {
+                key: value for key, value in response.items()
+                if key not in ('uploaded', 'scanned', 'image_ids', 'queue_item_id')
+            }
+            try:
+                status, _image_id = identity.observe(fields)
+            except ValueError:
+                return False
+            return status == 'confirmed'
         image_ids = response.get('image_ids') if isinstance(response, dict) else None
         filenames = response.get('filenames') if isinstance(response, dict) else None
         return bool(
@@ -3610,8 +3638,7 @@ class WatcherThread(threading.Thread):
         pipeline = self._pipeline_lease
         if pipeline is not None and self._queue is not None:
             self._initialize_recovery_coordinator(pipeline)
-            if self.recovery_coordinator is not None:
-                self.recovery_coordinator.repair_interrupted_decision()
+            self._retry_saved_recovery_decision()
             if self._queue.data.get('retained_stop') is True:
                 self._recovery_review_only = not (
                     self._continue_retained and not self._recovery_review_only
@@ -3956,6 +3983,69 @@ class WatcherThread(threading.Thread):
         self.emit_queue_snapshot()
         self.emit('info', gettext_noop('Watcher stopped; pending photographs are retained.'))
 
+    def saved_decision_retry_pending(self) -> bool:
+        """Project whether the live owner has scheduled its own decision retry.
+
+        Returns:
+            bool: An active owner will recheck the same saved decision after
+                the transient local failure. This fact grants no authorization.
+        """
+        return self.is_alive() and self._saved_decision_retry_at > 0
+
+    def _retry_saved_recovery_decision(self) -> bool:
+        """Settle a previously authorized local decision before FIFO dispatch.
+
+        Returns:
+            bool: Whether an unresolved decision requires this pass to stop.
+            Exact disappearance after the coordinator publishes releases the
+            fence. Missing or changed evidence retains the original decision.
+
+        Raises:
+            RuntimeError: The existing authority or persistence owner refused
+                a state transition for a reason other than local I/O.
+        """
+        journal = self._queue
+        owner = self.recovery_coordinator
+        intent = journal.data.get('recovery_intent') if journal is not None else None
+        if not isinstance(intent, dict):
+            self._saved_decision_retry_at = 0.0
+            self._saved_decision_failures = 0
+            self._saved_decision_refused_id = None
+            return False
+        head = journal.head()
+        if (owner is None or head is None or journal.force_finished
+                or self._force_finish_requested.is_set()
+                or self.stop_event.is_set() or self._update_pause_requested()
+                or self._physical_transport_state() is not False
+                or journal.recovery_decision_active.is_set()
+                or self._saved_decision_refused_id == head.item_id
+                or time.monotonic() < self._saved_decision_retry_at):
+            return True
+        try:
+            owner.repair_interrupted_decision()
+        except OSError as error:
+            self._saved_decision_failures += 1
+            delay = bounded_retry_delay(
+                self._producer_retry_delay(self._saved_decision_failures),
+                WATCHER_PRODUCER_RETRY_MAX_SECONDS, 0.0,
+                repeated=self._saved_decision_failures > 1, jitter_sample=random(),
+            )
+            self._saved_decision_retry_at = time.monotonic() + delay
+            if self._saved_decision_failures == 1:
+                logging.info('Saved Watcher decision awaits local persistence: %s', type(error).__name__)
+            return True
+        except ValueError as error:
+            if journal.recovery_decision_active.is_set():
+                return True
+            self._saved_decision_refused_id = head.item_id
+            logging.info('Saved Watcher decision requires exact evidence: %s', type(error).__name__)
+            return True
+        self.apply_recovery_decision()
+        self._saved_decision_retry_at = 0.0
+        self._saved_decision_failures = 0
+        self._saved_decision_refused_id = None
+        return isinstance(journal.data.get('recovery_intent'), dict)
+
     def scan_once(
         self,
         folder: Path,
@@ -3988,11 +4078,15 @@ class WatcherThread(threading.Thread):
                 if self._queue_persistence_error:
                     return
         while not self.stop_event.is_set() and not self._update_pause_requested():
+            if self._retry_saved_recovery_decision():
+                return
             before = self._queue.head()
             if before is None:
                 return
             while (self._recovery_review_only and not self.stop_event.is_set()
                    and not self._update_pause_requested()):
+                if isinstance(self._queue.data.get('recovery_intent'), dict):
+                    return
                 self._consumer_wake.wait(WATCHER_UPDATE_PAUSE_POLL_SECONDS)
                 self._consumer_wake.clear()
             self._consume_head(folder, upload_url)
@@ -4067,7 +4161,7 @@ class WatcherThread(threading.Thread):
         if self._pending_transport is not None and not self._pending_transport.is_set():
             return
         path = Path(item.source.path)
-        if item.state == 'uncertain':
+        if item.state == 'uncertain' and not item.photo_operation_gallery_id:
             # A locally saved live acknowledgement can survive a subsequent
             # queue-publication failure. A hash-only inventory match cannot.
             if self._has_exact_saved_watch_receipt(item):
@@ -4095,9 +4189,21 @@ class WatcherThread(threading.Thread):
         self._dispatch_refused_for_intent.clear()
         acknowledged = False
         try:
+            operation_endpoint = ''
+            if item.photo_operation_gallery_id:
+                item, operation_endpoint, recovered = self._observe_photo_operation(item, upload_url)
+                self._active_queue_item = item
+                if recovered is not None:
+                    self._acknowledge_watched_upload(path, item, recovered)
+                    acknowledged = True
+                    return
             self._set_diagnostic_phase('candidate')
             if not path.is_file():
-                journal.defer(item, 'Oldest photograph is missing; restore its source.', 'source')
+                self._defer_source_boundary(
+                    item,
+                    'Oldest photograph is missing; restore its source.',
+                    'Check access to the watched folder. WinApp will retry automatically.',
+                )
                 return
             stable = self.stability.stable(path)
             if not stable:
@@ -4118,7 +4224,7 @@ class WatcherThread(threading.Thread):
             source_snapshot = replace(
                 source_segment, expected_sha256=file_hash,
             )
-            if approved_upload and file_hash != item.sha256:
+            if (approved_upload or item.photo_operation_gallery_id) and file_hash != item.sha256:
                 journal.update(item, state='blocked', phase='source',
                                reason='Approved source bytes changed; review required.')
                 return
@@ -4134,12 +4240,16 @@ class WatcherThread(threading.Thread):
             approved_upload = journal.approved_upload_matches(
                 item, 'linked' if self.linked_target is not None else 'legacy',
             )
-            if self.linked_target is not None and self.state.has_unresolved_upload():
+            owned_photo = (str(path), file_hash, item.item_id) if item.photo_operation_gallery_id else None
+            if self.linked_target is not None and (
+                    self.state.has_unresolved_upload(owned_photo=owned_photo) if owned_photo is not None
+                    else self.state.has_unresolved_upload()):
                 journal.update(item, state='blocked', phase='prior_upload_review',
                                reason='Earlier linked upload has an unknown result; review required.')
                 return
             if (self.linked_target is not None
                     and self.state.has_uncertain_source(path, file_hash)
+                    and owned_photo is None
                     and not approved_upload):
                 journal.update(item, state='uncertain', phase='recovery',
                                reason='This source has an unknown earlier upload; review required.')
@@ -4157,7 +4267,7 @@ class WatcherThread(threading.Thread):
                                    reason='Changed historical source has no original fingerprint; review required.')
                     return
                 confirmed_hash = confirmed_hash or initial_hash == file_hash
-            if confirmed_hash:
+            if confirmed_hash and not item.photo_operation_gallery_id:
                 if not self._verify_duplicate_boundary(
                         item, path, file_hash, source_snapshot):
                     return
@@ -4166,7 +4276,7 @@ class WatcherThread(threading.Thread):
                 )
                 self.emit('info', f'Skipped confirmed bytes on this target: {path.name}')
                 return
-            if not item.inventory_ready:
+            if not item.inventory_ready and not item.photo_operation_gallery_id:
                 self._set_diagnostic_phase('inventory')
                 item = journal.update(item, state='inventory', phase='inventory')
                 self._active_queue_item = item
@@ -4196,24 +4306,46 @@ class WatcherThread(threading.Thread):
             self.emit('info', f'Uploading {path.name} '
                       f'[item={item.item_id}; seq={item.sequence}]')
             metadata = self.sim_camera_metadata_fields(path)
-            payload = self.upload_watched_file(
-                upload_url, path, metadata, file_hash, size,
-            )
-            self._transport_active.clear()
-            self._last_upload_payload = payload
-            if self._once_work is not None:
-                self._once_work.checkpoint()
-            self._set_diagnostic_phase('acknowledgement')
-            if self.linked_target is not None:
-                self.state.mark_uploaded(path, file_hash, size, {
-                    **payload, 'queue_item_id': item.item_id,
-                })
-            if self._ack_observer is not None:
-                self._ack_observer(payload)
-            # Persist this exact generation before B can do any network work.
-            # Replacement bytes at the same path remain separately queued.
-            self.acknowledge_photo(path, expected_item=item)
-            self.remote_skipped_paths.add((path, file_hash))
+            capability = getattr(self.remote_inventory, 'photo_operation_gallery_id', None)
+            if (not item.photo_operation_gallery_id
+                    and (self.linked_target is None or isinstance(self.linked_target, LinkedUploadTarget))
+                    and not approved_upload and not metadata and size > 0
+                    and type(capability) is int and capability > 0
+                    and (not self.config.create_thumbnails or not self._client_thumbnail_preference)):
+                item = journal.update(
+                    item, state='preparing', photo_operation_gallery_id=capability,
+                    photo_operation_thumbnails=bool(self.config.create_thumbnails),
+                )
+                self._active_queue_item = item
+                item, operation_endpoint, recovered = self._observe_photo_operation(item, upload_url)
+                self._active_queue_item = item
+                if recovered is not None:
+                    self._acknowledge_watched_upload(path, item, recovered)
+                    acknowledged = True
+                    return
+            if item.photo_operation_gallery_id:
+                identity = PhotoUploadIdentity(item.item_id, item.photo_operation_gallery_id, file_hash, size)
+                if self.linked_target is None:
+                    result = http_transport.multipart_upload(
+                        operation_endpoint, self.config.api_key.strip(), path, bool(item.photo_operation_thumbnails),
+                        before_request=self._once_work.checkpoint if self._once_work is not None else None,
+                        expected_sha256=file_hash, expected_size=size, selected_endpoint=operation_endpoint,
+                        single_dispatch=True, before_dispatch=self._mark_watch_dispatch, photo_operation=identity,
+                    )
+                else:
+                    if self._once_work is not None:
+                        self._once_work.checkpoint()
+                    result = self.linked_target.upload(
+                        path, bool(item.photo_operation_thumbnails), file_hash, photo_operation=identity,
+                        before_dispatch=self._mark_watch_dispatch,
+                        transport_observer=self._new_linking_transport_observer(),
+                    )
+                payload = self._operation_acknowledgement(identity, result)
+            else:
+                payload = self.upload_watched_file(
+                    upload_url, path, metadata, file_hash, size,
+                )
+            self._acknowledge_watched_upload(path, item, payload)
             acknowledged = True
             self.emit('info', f'Uploaded {path.name}: '
                       f'uploaded={payload.get("uploaded", 0)}, '
@@ -4237,8 +4369,11 @@ class WatcherThread(threading.Thread):
                 if isinstance(finished, threading.Event):
                     self._pending_transport = finished
             else:
-                self._handle_watch_failure(item, failure, 'upload' if
-                                           self._watch_dispatch_started else 'preparation')
+                phase = (
+                    'photo_receipt' if isinstance(failure, PhotoOperationReceiptUnknown)
+                    else 'upload' if self._watch_dispatch_started else 'preparation'
+                )
+                self._handle_watch_failure(item, failure, phase)
         finally:
             self._transport_active.clear()
             self._active_queue_item = None
@@ -4437,6 +4572,90 @@ class WatcherThread(threading.Thread):
         self._reported_source_boundary = None
         return True
 
+    def _observe_photo_operation(
+        self, item: WatchQueueItem, upload_url: str,
+    ) -> tuple[WatchQueueItem, str, dict[str, JsonValue] | None]:
+        """Recover or reserve the same selected operation on its bound server.
+
+        Args:
+            item (WatchQueueItem): Head with a persistently selected photo protocol.
+            upload_url (str): Exact endpoint root of this queue's legacy API-key binding.
+        Returns:
+            tuple[WatchQueueItem, str, dict[str, JsonValue] | None]: Read-back
+                head, selected HTTP endpoint, and an exact recovered receipt if done.
+        Raises:
+            RuntimeError: The result is unknown or current ownership cannot be checked.
+            ValueError: The server evidence does not match the saved operation.
+        """
+        identity = PhotoUploadIdentity(item.item_id, item.photo_operation_gallery_id, item.sha256, item.source.size)
+        filename = None if item.photo_operation_reserved else Path(item.source.path).name
+        if self.linked_target is None:
+            request = identity.state_request(filename, bool(item.photo_operation_thumbnails))
+            response, endpoint = http_transport.post_json_resolved(
+                upload_url, self.config.api_key.strip(), request,
+                before_request=self._once_work.checkpoint if self._once_work is not None else None,
+            )
+        else:
+            if self._once_work is not None:
+                self._once_work.checkpoint()
+            response = self.linked_target.photo_operation_state(
+                identity, filename=filename, create_thumbnails=bool(item.photo_operation_thumbnails),
+            )
+            endpoint = upload_url
+        state, _image_id = identity.observe(response)
+        if state == 'unknown':
+            raise PhotoOperationReceiptUnknown('The saved photo operation is awaiting server evidence.')
+        if not item.photo_operation_reserved:
+            item = self._queue.update(item, photo_operation_reserved=True)
+        result = self._operation_acknowledgement(identity, response) if state == 'confirmed' else None
+        return item, endpoint, result
+
+    @staticmethod
+    def _operation_acknowledgement(
+        identity: PhotoUploadIdentity, response: dict[str, JsonValue],
+    ) -> dict[str, JsonValue]:
+        """Project one exact terminal server receipt into the existing acknowledgement.
+
+        Args:
+            identity (PhotoUploadIdentity): Accepted operation and original.
+            response (dict[str, JsonValue]): Scoped server response.
+        Returns:
+            dict[str, JsonValue]: Existing result counts and exact receipt evidence.
+        Raises:
+            ValueError: The response could not confirm the same original.
+        """
+        state, image_id = identity.observe(response)
+        if state != 'confirmed' or image_id is None:
+            raise ValueError('Photo upload is awaiting its durable receipt.')
+        return {**response, 'uploaded': 1, 'scanned': 1, 'image_ids': [image_id]}
+
+    def _acknowledge_watched_upload(
+        self, path: Path, item: WatchQueueItem, payload: dict[str, JsonValue],
+    ) -> None:
+        """Publish the positive acknowledgement before another FIFO head can run.
+
+        Args:
+            path (Path): Exact original associated with the head.
+            item (WatchQueueItem): Pinned prior head and immutable original.
+            payload (dict[str, JsonValue]): Verified live or reconciled upload result.
+        Returns:
+            None: Retains existing accepted-job and queue publication order.
+        """
+        self._transport_active.clear()
+        self._last_upload_payload = payload
+        if self._once_work is not None:
+            self._once_work.checkpoint()
+        self._set_diagnostic_phase('acknowledgement')
+        if self.linked_target is not None and not (
+                item.photo_operation_gallery_id and self._has_exact_saved_watch_receipt(item)):
+            self.state.mark_uploaded(path, item.sha256, item.source.size, {
+                **payload, 'queue_item_id': item.item_id,
+            })
+        if self._ack_observer is not None:
+            self._ack_observer(payload)
+        self.acknowledge_photo(path, expected_item=item)
+        self.remote_skipped_paths.add((path, item.sha256))
+
     def _mark_watch_dispatch(self) -> None:
         """Write ahead immediately before the prepared head's HTTP dispatch.
 
@@ -4452,6 +4671,8 @@ class WatcherThread(threading.Thread):
         item = self._active_queue_item
         if item is None or not item.sha256:
             raise ValueError('Upload has no owned FIFO head.')
+        if item.photo_operation_gallery_id and not item.photo_operation_reserved:
+            raise ValueError('Photo operation reservation was not verified before dispatch.')
         if self._force_stop_requested.is_set():
             raise UploadPreparationError(
                 'Stop was requested before this upload began.'
@@ -4535,7 +4756,10 @@ class WatcherThread(threading.Thread):
         self._watch_dispatch_started = True
         if self.linked_target is not None:
             if approval is None:
-                self.state.mark_uncertain(Path(item.source.path), item.sha256)
+                if item.photo_operation_gallery_id:
+                    self.state.mark_uncertain(Path(item.source.path), item.sha256, photo_operation_id=item.item_id)
+                else:
+                    self.state.mark_uncertain(Path(item.source.path), item.sha256)
             else:
                 token = approval.get('token')
                 if not isinstance(token, str):
@@ -4578,7 +4802,8 @@ class WatcherThread(threading.Thread):
         rejected = getattr(failure, 'definitely_rejected', False) is True
         if isinstance(finished, threading.Event):
             self._pending_transport = finished
-        safe = phase != 'upload' or not self._watch_dispatch_started or rejected or not sent
+        safe = (current.photo_operation_gallery_id > 0 or phase != 'upload'
+                or not self._watch_dispatch_started or rejected or not sent)
         if not safe:
             journal.update(current, state='uncertain', phase=phase, http_status=status,
                            reason='Upload result is unknown; review required. Later items blocked.'
@@ -4592,7 +4817,8 @@ class WatcherThread(threading.Thread):
                 while not finished.wait(WATCHER_OWNER_WAIT_POLL_SECONDS):
                     self._set_lifecycle_wait('physical_transport_completion')
                 self._set_lifecycle_wait('')
-            if self.linked_target is not None and self._watch_dispatch_started:
+            if (self.linked_target is not None and self._watch_dispatch_started
+                    and not current.photo_operation_gallery_id):
                 self.state.release_rejected_attempt(Path(item.source.path), item.sha256)
             if (isinstance(failure, LinkingRefreshRejected)
                     or self.linked_target is not None
@@ -4610,7 +4836,8 @@ class WatcherThread(threading.Thread):
                 wall_anchor = journal.clock()
                 deferred = journal.defer(
                     current,
-                    ('Rate limit; waiting to retry the same photograph.' if status == 429
+                    ('The saved photo operation is awaiting server evidence.' if phase == 'photo_receipt'
+                     else 'Rate limit; waiting to retry the same photograph.' if status == 429
                      else 'Temporary failure; retrying the same photograph automatically.')
                     + diagnosis,
                     phase, status, retry_after, wall_anchor=wall_anchor,

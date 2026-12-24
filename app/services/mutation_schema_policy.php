@@ -522,6 +522,40 @@ function upload_ingestion_schema_status(): array
 }
 
 /**
+ * Inspect the complete durable photo receipt ledger and its admission key.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Available, missing or unknown receipt storage capability.
+ */
+function photo_upload_operation_schema_status(): array
+{
+    $table = 'photo_upload_operations';
+    $storage = mutation_schema_tables_status('mutation.photo_upload_operations', [
+        $table => [
+            'operation_id', 'principal_hash', 'gallery_id', 'gallery_root_hash',
+            'request_hash', 'source_sha256', 'source_size', 'destination_name',
+            'staged_device', 'staged_inode', 'image_id', 'created_at', 'committed_at', 'postprocessed_at',
+        ],
+        'images' => ['id', 'gallery_id', 'relative_path_hash', 'checksum_sha256', 'file_size'],
+    ]);
+    if ($storage['state'] !== 'available') {
+        return $storage;
+    }
+
+    return schema_inspection_feature(
+        $storage['feature'],
+        [
+            ...$storage['requirements'],
+            schema_inspection_unique_index_exact($table, 'PRIMARY', ['operation_id']),
+            schema_inspection_table_engine($table, 'InnoDB'),
+            schema_inspection_table_engine('images', 'InnoDB'),
+            schema_inspection_unique_index_exact('images', 'images_gallery_path_hash_unique', [
+                'gallery_id', 'relative_path_hash',
+            ]),
+        ],
+    );
+}
+
+/**
  * Inspect token storage columns required to create and use upload credentials.
  *
  * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Three-state capability with inspected objects.

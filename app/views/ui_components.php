@@ -171,7 +171,7 @@ function view_ui_component_registry(): array
                 'app/views/navigation_data.php' => ['.admin-navdata-panel' => 'ui-surface ui-surface--subtle'],
                 'app/views/public_search.php' => ['.public-home-search-results' => 'ui-surface ui-surface--media ui-surface--elevated'],
                 'app/views/public_gallery_controls.php' => [
-                    '.public-gallery-control-bar' => 'ui-surface ui-surface--translucent',
+                    '.public-subgallery-sort-toolbar' => 'ui-surface',
                     '.picture-manager-toolbar' => 'ui-surface ui-surface--elevated',
                     '.picture-manager-panel' => 'ui-surface ui-surface--translucent ui-surface--elevated',
                 ],
@@ -541,7 +541,7 @@ function view_ui_component_registry(): array
                 'ui-dialog__actions',
             ],
             'tokens' => [
-                '--ui-border', '--ui-focus-ring', '--ui-surface-bg',
+                '--ui-admin-color-scheme', '--ui-border', '--ui-focus-ring', '--ui-surface-bg',
                 '--ui-surface-media', '--ui-surface-radius', '--ui-surface-shadow', '--ui-text',
             ],
             'states' => ['open', 'closed'],

@@ -410,12 +410,19 @@ try {
                                     part: 'ui-button', tag: 'button', named: true,
                                 }),
                             ] : [];
+                            const appearance = () => {
+                                const css = frame.contentWindow.getComputedStyle(control);
+                                return [css.color, css.backgroundColor, css.borderColor, css.borderRadius,
+                                    css.fontFamily, css.getPropertyValue('--ui-surface-bg')];
+                            };
+                            const beforeAppearance = appearance();
                             const before = control.getBoundingClientRect().height;
                             const submitBefore = submit?.getBoundingClientRect().height;
                             const style = doc.createElement('style');
                             style.textContent = ':root { --ui-control-height: ${overrideControlHeight}px;'
                                 + ' --ui-surface-bg: #dae4ef; --ui-surface-subtle: #182028; }';
                             doc.head.append(style);
+                            const afterAppearance = appearance();
                             const after = control.getBoundingClientRect().height;
                             const submitAfter = submit?.getBoundingClientRect().height;
                             const assets = [...doc.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
@@ -462,7 +469,8 @@ try {
                             }
                             frame.remove();
                             return {before, after, submitBefore, submitAfter, assets, validation,
-                                settingsHelp, settingsStage3, surfaceMatch, controlAppearance};
+                                settingsHelp, settingsStage3, surfaceMatch, controlAppearance,
+                                beforeAppearance, afterAppearance};
                         };
                         return Promise.all([
                             read('settings', '#admin-setting-site_name'),
@@ -470,19 +478,25 @@ try {
                             read('anonymous-login', '#viewer-login-email'),
                             read('authenticated-login', '#viewer-login-email'),
                             read('preview-login', '#viewer-login-email'),
+                            read('standalone', '.ui-disclosure__summary'),
                         ]);
                     })()`);
-                    for (const pilot of pilotStyles) {
+                    const [settings, mounted, anonymous, authenticated, preview, standalone] = pilotStyles;
+                    assert.deepEqual(mounted.beforeAppearance, standalone.beforeAppearance, 'mounted Admin uses standalone roles in saturated green');
+                    assert.deepEqual(mounted.afterAppearance, mounted.beforeAppearance, 'public root override does not recolor the mounted control');
+                    assert.equal(mounted.after, mounted.before, 'public root override does not resize the mounted control');
+                    const publicPilots = [anonymous, authenticated, preview];
+                    for (const pilot of [settings, ...publicPilots, standalone]) {
                         assert.ok(pilot.after > pilot.before && pilot.after >= overrideControlHeight, 'one shared token reaches each pilot');
                         assert.ok(pilot.validation, 'viewer form keeps its native validation, label and CSRF');
                     }
                     assert.deepEqual(pilotStyles[2].assets, pilotStyles[4].assets, 'anonymous preview uses public assets');
                     assert.equal(pilotStyles[0].surfaceMatch, true, 'Settings group uses the canonical standard surface');
-                    assert.ok(pilotStyles.slice(2).every(pilot => pilot.surfaceMatch),
+                    assert.ok(publicPilots.every(pilot => pilot.surfaceMatch),
                         'public login uses the canonical subtle surface in each public context');
                     assert.deepEqual(pilotStyles.flatMap(pilot => pilot.controlAppearance), [],
                         'the three installed public login contexts keep canonical field and action appearance');
-                    assert.ok(pilotStyles.slice(2).every(pilot => pilot.submitAfter > pilot.submitBefore
+                    assert.ok(publicPilots.every(pilot => pilot.submitAfter > pilot.submitBefore
                         && pilot.submitAfter >= overrideControlHeight),
                     'one authored token sizes the field and the native action across public contexts');
                     assert.deepEqual(pilotStyles[0].settingsStage3, [], 'rendered Settings feedback');

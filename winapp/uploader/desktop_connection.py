@@ -26,7 +26,7 @@ from .linking import (
     ROLLING_GALLERIES_SCOPE, ROLLING_GALLERY_SEARCH_SCOPES,
     ROLLING_PRESENTATION_SCOPES, ROLLING_ADMIN_EDIT_SCOPES, ROLLING_ADMIN_MEDIA_SCOPES,
     ROLLING_SCOPE_SUFFIX,
-    SLIDING_ACCESS_CAPABILITY, THUMBNAIL_BATCH_CAPABILITY, LinkedIdentity,
+    SLIDING_ACCESS_CAPABILITY, THUMBNAIL_BATCH_CAPABILITY, PHOTO_OPERATION_CAPABILITY, LinkedIdentity,
     LinkingError, LinkingGrantRejected, LinkingReconnectRequired, LinkingSession,
     discover_linking_capabilities, linking_issuer, scope_base,
 )
@@ -440,6 +440,7 @@ def restore_desktop_transient_link(
         issuer, grant.token, expires_at, grant.scope,
         gallery_tree_supported=GALLERY_TREE_CAPABILITY in capabilities,
         thumbnail_batch_supported=THUMBNAIL_BATCH_CAPABILITY in capabilities,
+        photo_operations_supported=PHOTO_OPERATION_CAPABILITY in capabilities,
         sliding_access_supported=SLIDING_ACCESS_CAPABILITY in capabilities,
     )
     try:

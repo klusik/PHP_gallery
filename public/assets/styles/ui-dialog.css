@@ -22,7 +22,11 @@ dialog.ui-dialog {
     border: 1px solid var(--ui-border);
     border-radius: var(--ui-surface-radius);
     box-shadow: var(--ui-surface-shadow);
+    color-scheme: var(--ui-admin-color-scheme, inherit);
     font: inherit;
+}
+dialog.ui-dialog:where([data-ui-admin-scope]) {
+    font: normal var(--type-body-size)/var(--type-body-line-height) var(--font-family);
 }
 dialog.ui-dialog[hidden], dialog.ui-dialog:not([open]) { display: none; }
 dialog.ui-dialog::backdrop { background: rgb(0 0 0 / 64%); }

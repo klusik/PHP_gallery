@@ -12,6 +12,7 @@
 """Exercise Watcher recovery with production queue, state and lease owners."""
 
 from copy import deepcopy
+import errno
 import queue
 import os
 import sys
@@ -1678,7 +1679,8 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         """Repair a lost queue commit after the exact linked marker was archived.
 
         Returns:
-            None: One approval is completed with one retained original failure.
+            None: One approval is completed automatically with one archived
+                failure, after physical ownership and a transient write refusal.
         """
         source = self.add_source('approved-repair.png', b'uncertain source bytes')
         digest = self.main.sha256_file(source)
@@ -1698,7 +1700,35 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         self.assertIn('recovery_intent', worker._queue.data)
         self.assertEqual(1, len(self.state.data['reviewed_upload_attempts']))
 
-        worker.recovery_coordinator.repair_interrupted_decision()
+        transport = threading.Event()
+        worker._pending_transport = transport
+        approved = worker._queue.approve_photo_upload
+        with (
+            mock.patch.object(watcher_worker.time, 'monotonic', return_value=0.0) as clock,
+            mock.patch.object(
+                worker._queue, 'approve_photo_upload',
+                side_effect=PermissionError('Temporary queue replacement refusal'),
+            ) as write,
+        ):
+            self.assertTrue(worker._retry_saved_recovery_decision())
+            write.assert_not_called()
+            transport.set()
+            self.assertTrue(worker._retry_saved_recovery_decision())
+            write.assert_called_once()
+            with mock.patch.object(worker, 'is_alive', return_value=True):
+                self.assertTrue(worker.saved_decision_retry_pending())
+            self.assertTrue(worker._retry_saved_recovery_decision())
+            write.assert_called_once()
+            write.side_effect = OSError(errno.ENOSPC, 'The fixture storage is full.')
+            clock.return_value = worker._saved_decision_retry_at
+            self.assertTrue(worker._retry_saved_recovery_decision())
+            self.assertEqual(2, write.call_count)
+            self.assertTrue(worker._retry_saved_recovery_decision())
+            self.assertEqual(2, write.call_count)
+            write.side_effect = approved
+            clock.return_value = worker._saved_decision_retry_at
+            self.assertFalse(worker._retry_saved_recovery_decision())
+            self.assertEqual(3, write.call_count)
 
         self.assertNotIn('recovery_intent', worker._queue.data)
         self.assertEqual(1, len(self.state.data['reviewed_upload_attempts']))

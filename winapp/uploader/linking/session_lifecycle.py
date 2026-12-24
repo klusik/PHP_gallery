@@ -68,6 +68,7 @@ class LinkingSessionLifecycleMixin:
         scope: str = IDENTITY_SCOPE, *, admin_preload_supported: bool = False,
         gallery_tree_supported: bool = False,
         thumbnail_batch_supported: bool = False,
+        photo_operations_supported: bool = False,
         sliding_access_supported: bool = False,
     ) -> None:
         """Create a transient session from a validated token response.
@@ -83,6 +84,8 @@ class LinkingSessionLifecycleMixin:
                 optional complete catalogue tree protocol.
             thumbnail_batch_supported (bool): Whether discovery advertised the
                 optional framed thumbnail batch protocol.
+            photo_operations_supported (bool): Whether discovery advertised
+                durable scoped photo operations.
             sliding_access_supported (bool): Whether discovery promises the
                 day-v1 rolling access deadline after real authenticated traffic.
 
@@ -100,6 +103,7 @@ class LinkingSessionLifecycleMixin:
                 or type(gallery_tree_supported) is not bool
                 or type(sliding_access_supported) is not bool
                 or type(thumbnail_batch_supported) is not bool
+                or type(photo_operations_supported) is not bool
                 or not math.isfinite(expires_at)
                 or expires_at <= time.monotonic()):
             raise LinkingError('Invalid linking session.')
@@ -150,6 +154,7 @@ class LinkingSessionLifecycleMixin:
         self._cover_page_supported: bool | None = None
         self._gallery_tree_supported = gallery_tree_supported
         self._thumbnail_batch_supported = thumbnail_batch_supported
+        self.photo_operations_supported = photo_operations_supported
         self._sliding_access_supported = (
             sliding_access_supported and scope.endswith(ROLLING_SCOPE_SUFFIX)
         )

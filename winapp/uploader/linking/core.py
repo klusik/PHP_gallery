@@ -181,6 +181,7 @@ ADMIN_PRELOAD_CAPABILITY = 'media:admin-preload-v1'
 # Consumers: LinkingAttempt and LinkingSession. Rationale: Discovery negotiates
 # the optional protocol without changing OAuth consent or media authorization.
 THUMBNAIL_BATCH_CAPABILITY = 'media:thumbnail-batch-v1'
+PHOTO_OPERATION_CAPABILITY = 'gallery:photo-operation-v1'
 ADMIN_PRESENTATION_SCOPE_SUFFIX = ADMIN_MEDIA_SCOPE_SUFFIX + ' presentation:read'
 # Purpose: Add deletion only after the existing explicit Admin media consent.
 # Type: str. Units: ordered OAuth scope suffix. Scope: native Admin Photos.

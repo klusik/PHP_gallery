@@ -1,5 +1,81 @@
 # Patch notes
 
+## Version 1.16.1
+
+This patch release improves WinApp upload recovery and separates the gallery's
+public theme from the Admin appearance. It includes WinApp 2.5.0.
+
+### Highlights
+
+#### WinApp upload recovery
+
+- Added durable upload receipts for supported photo requests. WinApp can
+  recover a committed result after a lost response and advance the same queue
+  without uploading the photo again. Older servers and uploads with client
+  thumbnails or camera metadata retain their existing recovery safeguards.
+  [Issue #401](https://github.com/klusik/PHP_gallery/issues/401) ·
+  [PR #644](https://github.com/klusik/PHP_gallery/pull/644)
+- Improved Import recovery when its worker start is refused, a completion event
+  is lost, or an accepted original is temporarily inaccessible.
+  [Issue #458](https://github.com/klusik/PHP_gallery/issues/458) ·
+  [PR #643](https://github.com/klusik/PHP_gallery/pull/643) ·
+  [PR #646](https://github.com/klusik/PHP_gallery/pull/646)
+- Restored the original Force Finish boundary after an interruption and
+  automatically retried publication of saved Watcher decisions after temporary
+  storage failures.
+  [Issue #428](https://github.com/klusik/PHP_gallery/issues/428) ·
+  [PR #645](https://github.com/klusik/PHP_gallery/pull/645) ·
+  [PR #647](https://github.com/klusik/PHP_gallery/pull/647)
+
+#### Admin appearance and forms
+
+- Isolated Admin appearance from the public theme so public colors and controls
+  can be configured independently.
+  [Issue #549](https://github.com/klusik/PHP_gallery/issues/549)
+- Unified the request handling for edit and auxiliary forms in the Admin side
+  panel, preserving their form actions on installations with host aliases.
+  [Issue #422](https://github.com/klusik/PHP_gallery/issues/422)
+
+### Technical Details
+
+#### Backend and database
+
+- Added `database/migrations/202612240001_photo_upload_operations.php` and
+  `app/models/photo_upload_operations.php` to persist scoped upload operations
+  and reconcile receipts with the registered original.
+
+#### Desktop and frontend
+
+- Preserved a detected native Qt child failure when startup readiness had
+  already been reported.
+  [Issue #618](https://github.com/klusik/PHP_gallery/issues/618) ·
+  [PR #642](https://github.com/klusik/PHP_gallery/pull/642)
+- Reused the panel form transport in
+  `public/assets/gallery-modules/admin-side-panel.js` and separated public and
+  Admin style tokens in `public/assets/styles/ui-tokens.css`.
+
+#### Tests
+
+- Qualified receipt recovery against real database storage, including a
+  30-photo case with every committed response lost. Verified FIFO ordering and
+  recovery without duplicate uploads.
+- Added coverage for Import startup and completion, Watcher storage recovery,
+  Admin panel forms, and theme isolation.
+
+### User Impact
+
+#### For visitors
+
+- The public gallery keeps its own theme when administrators change the Admin
+  appearance.
+
+#### For administrators
+
+- Supported WinApp uploads recover automatically from a lost server response.
+  Import and Watcher retain their accepted work through temporary interruptions.
+- Admin side-panel edits use consistent request handling across installation
+  host aliases.
+
 ## Version 1.16.0
 
 This release added a persistent thumbnail warning preference, made fullscreen

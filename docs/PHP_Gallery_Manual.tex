@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.16.0}
-\newcommand{\manualdate}{23 December 2026}
+\newcommand{\version}{1.16.1}
+\newcommand{\manualdate}{24 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -7007,12 +7007,14 @@ the~source/fallback catalog.\\
 \subsection{Advanced appearance and~manual CSS overrides}
 
 Public Theme colors, fonts, decorations and~Custom CSS apply to~the~gallery
-and~its isolated preview. The~standalone Admin area uses its built-in appearance.
+and~its isolated preview. Admin uses its built-in appearance in standalone pages
+and mounted editors. Custom CSS that matches the mounted controls or changes
+their ancestors can still affect them.
 If~the~gallery becomes unreadable, sign in~to~Admin and~open
 \ui{Theme > Custom CSS} to~reset the~installed skin or~clear saved overrides.
 Adjust the~public colors under \ui{Appearance} and~check the~public preview.
 
-Use the shared component presets in Advanced appearance to change density,
+Use the public component presets in Advanced appearance to change density,
 desktop control size, corners, translucency and elevation. The defaults retain
 the~existing appearance, and touch targets retain their minimum sizes.
 

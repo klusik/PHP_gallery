@@ -1217,7 +1217,7 @@ class LinkedUploadState(UploadState):
         failure = value['failure']
         allowed_failure_keys = {
             'sha256', 'uncertain', 'reviewed', 'last_error',
-            'last_failed_at', 'approval_token',
+            'last_failed_at', 'approval_token', 'photo_operation_id',
         }
         return bool(
             set(failure).issubset(allowed_failure_keys)
@@ -1232,6 +1232,9 @@ class LinkedUploadState(UploadState):
             and ('approval_token' not in failure
                  or isinstance(failure['approval_token'], str)
                  and re.fullmatch(r'[a-f0-9]{32}', failure['approval_token']) is not None)
+            and ('photo_operation_id' not in failure
+                 or isinstance(failure['photo_operation_id'], str)
+                 and re.fullmatch(r'[a-f0-9]{32}', failure['photo_operation_id']) is not None)
         )
 
     def _safe_existing_document(self) -> Optional[Dict[str, JsonValue]]:
@@ -1307,6 +1310,11 @@ class LinkedUploadState(UploadState):
                         value['reviewed'] is not True
                         or value.get('uncertain') is not True
                     ))
+                    or ('photo_operation_id' in value and (
+                        value.get('uncertain') is not True
+                        or not isinstance(value['photo_operation_id'], str)
+                        or re.fullmatch(r'[a-f0-9]{32}', value['photo_operation_id']) is None
+                    ))
                     or (value.get('uncertain') is True and (
                         not isinstance(value.get('sha256'), str)
                         or re.fullmatch(r'[a-f0-9]{64}', value['sha256']) is None))):
@@ -1376,9 +1384,14 @@ class LinkedUploadState(UploadState):
             for value in self.data['failures'].values()
         )
 
-    def has_unresolved_upload(self) -> bool:
+    def has_unresolved_upload(
+        self, *, owned_photo: tuple[str, str, str] | None = None,
+    ) -> bool:
         """Block other transfers until the operator reviews the unknown result.
 
+        Args:
+            owned_photo (tuple[str, str, str] | None): The exact path, SHA-256
+                and operation ID whose durable FIFO owner is observing its receipt.
         Returns:
             bool: True when an uncertain marker lacks explicit review. A
                 reviewed original remains uncertain and excluded separately.
@@ -1386,7 +1399,8 @@ class LinkedUploadState(UploadState):
         return any(
             isinstance(value, dict) and value.get('uncertain') is True
             and value.get('reviewed') is not True
-            for value in self.data['failures'].values()
+            and owned_photo != (path, value.get('sha256'), value.get('photo_operation_id'))
+            for path, value in self.data['failures'].items()
         )
 
     def recovery_marker(self) -> tuple[str, str]:
@@ -1581,6 +1595,7 @@ class LinkedUploadState(UploadState):
     def mark_uncertain(
         self, path: Path, file_hash: str, *,
         user_confirmed_repeat: bool = False, approval_token: str = '',
+        photo_operation_id: str = '',
     ) -> None:
         """Persist an ambiguous transfer without scheduling an automatic retry.
 
@@ -1590,6 +1605,8 @@ class LinkedUploadState(UploadState):
             user_confirmed_repeat (bool): Whether this exact dispatch consumed
                 the user's one-time photo approval.
             approval_token (str): Matching archived one-time approval token.
+            photo_operation_id (str): Exact durably admitted scoped upload when
+                recovery must keep its operation identity, or empty for legacy.
 
         Returns:
             None: Preserves an unresolved marker scoped to this exact gallery.
@@ -1602,6 +1619,23 @@ class LinkedUploadState(UploadState):
             RuntimeError: Publication could not be confirmed by readback.
         """
         existing = self.data['failures'].get(str(path))
+        if photo_operation_id:
+            if (user_confirmed_repeat or not re.fullmatch(r'[a-f0-9]{32}', photo_operation_id)
+                    or self.has_unresolved_upload(owned_photo=(str(path), file_hash, photo_operation_id))
+                    or (existing is not None and (
+                        not isinstance(existing, dict) or existing.get('reviewed') is True
+                        or existing.get('photo_operation_id') != photo_operation_id
+                        or existing.get('sha256') != file_hash))):
+                raise ValueError('Linked photo operation does not own its recovery marker.')
+            if existing is not None:
+                return
+            self.data['failures'][str(path)] = {
+                'sha256': file_hash, 'uncertain': True, 'photo_operation_id': photo_operation_id,
+                'last_error': 'Waiting for the exact photo operation receipt.',
+                'last_failed_at': time.time(),
+            }
+            self.save()
+            return
         if user_confirmed_repeat:
             archived = any(
                 entry['approval_token'] == approval_token
@@ -1657,7 +1691,8 @@ class LinkedUploadState(UploadState):
         """
         marker = self.data['failures'].get(str(path))
         if (not isinstance(marker, dict) or marker.get('sha256') != file_hash
-                or marker.get('uncertain') is not True or marker.get('reviewed') is True):
+                or marker.get('uncertain') is not True or marker.get('reviewed') is True
+                or marker.get('photo_operation_id')):
             raise ValueError('Rejected attempt does not own its recovery marker.')
         self.data['failures'].pop(str(path))
         self.save()
@@ -1687,6 +1722,7 @@ class LinkedUploadState(UploadState):
         pending = self.data['failures'].get(str(path))
         if (not isinstance(pending, dict) or pending.get('uncertain') is not True
                 or pending.get('sha256') != file_hash
+                or pending.get('photo_operation_id') != response.get('operation_id')
                 or pending.get('reviewed') is True):
             raise ValueError('Linked upload acknowledgement does not match its marker.')
         super().mark_uploaded(path, file_hash, size, response)

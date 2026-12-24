@@ -61,8 +61,11 @@ locations and confines installer cleanup to the prior runtime's owned directorie
 headless flags before desktop composition. `uploader/launcher.py` owns launch,
 instance activation, and shutdown. On Windows, `windows_startup.py` owns the
 single-instance lease and activation event. `uploader/qt_startup.py` supervises
-the Qt child and bounds startup readiness and teardown. A normal desktop session
-uses one `QApplication`.
+the Qt child and bounds startup readiness and teardown. An observed nonzero
+child exit invalidates its startup acknowledgement. A clean exit can follow
+an acknowledgement when the launcher activates an existing instance. Startup
+supervision ends after the acknowledgement is accepted. A normal desktop
+session uses one `QApplication`.
 
 | Area | Qt owner | Shared domain owners |
 | --- | --- | --- |

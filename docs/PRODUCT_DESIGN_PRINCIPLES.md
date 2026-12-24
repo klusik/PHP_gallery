@@ -42,6 +42,11 @@ it. This applies when the change is entirely behind the interface.
 10. **Semantic Consistency.** Keep action names, visual states, and actual
     effects aligned through normal use, interruption, and recovery.
 
+Administrative controls use the built-in Admin appearance in every host.
+Public content and explicit public previews use the configured public
+appearance. Both contexts use the shared component library.
+See the [Admin appearance contract](ADMIN_DESIGN.md#admin-information-density).
+
 ## Interaction rules
 
 ### Intent and control

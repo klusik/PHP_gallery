@@ -92,7 +92,7 @@ from uploader.gallery_view_preferences import (
     save_photos_tree_preferences,
 )
 from uploader.gui_backend_profile import GuiProfileWork, inspect_gui_profile_work
-from uploader.import_commands import ImportActions, ImportSource
+from uploader.import_commands import ImportActions, ImportCompletion, ImportSource
 from uploader.import_ui_snapshot import (
     ImportHistorySummary, ImportItemView, ImportProgressCounts,
     ImportProgressSnapshot, new_worker_generation,
@@ -2034,6 +2034,68 @@ class QtBackendTests(_NativeQtAppFixture):
         widget._prepared('')
         self.assertFalse(widget.blocks_capture())
 
+    def test_startup_import_retries_only_the_exact_unstarted_worker(self) -> None:
+        """Resume the prepared Import after a proven native start refusal.
+
+        Returns:
+            None: Uses one physical worker after the fake monotonic deadline,
+                fences a temporarily disallowed start and honors cancellation.
+        """
+        actions = ImportActions(
+            mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock(), False,
+        )
+        permitted = mock.Mock(return_value=True)
+        widget = QtImport(
+            actions, mock.Mock(), lambda: None, lambda value: value, mock.Mock(),
+            startup_recovery_allowed=permitted,
+        )
+        self.addCleanup(widget.close_view)
+        entered = Event()
+        worker = ManualUploadThread(
+            MAIN.WatcherConfig(), [], False, 1, 1, Queue(),
+        )
+        start = worker.start
+        with (
+            mock.patch.object(worker, 'run', side_effect=entered.set),
+            mock.patch.object(worker, 'start', side_effect=[RuntimeError('Refused'), None]) as launch,
+            mock.patch('uploader.qt_import.monotonic', return_value=0.0) as clock,
+        ):
+            widget._preparing = 'recovery'
+            widget._start_worker(PreparedImport(worker))
+            widget._prepared('')
+            self.assertTrue(widget.busy())
+            self.assertFalse(widget.blocks_capture())
+            self.assertIs(widget._worker, worker)
+            self.assertIsNone(worker.ident)
+            widget._observe()
+            launch.assert_called_once_with()
+
+            permitted.return_value = False
+            clock.return_value = widget._startup_start_retry_at
+            widget._observe()
+            launch.assert_called_once_with()
+            permitted.return_value = True
+            clock.return_value = widget._startup_start_retry_at
+            launch.side_effect = start
+            widget._observe()
+            worker.join(FIXTURE_CALLBACK_WAIT_SECONDS)
+            self.assertEqual(2, launch.call_count)
+            self.assertTrue(entered.is_set())
+            self.assertIsNotNone(worker.ident)
+            widget._observe()
+            self.assertFalse(widget.busy())
+
+            widget._preparing = 'recovery'
+            refused = ManualUploadThread(MAIN.WatcherConfig(), [], False, 1, 1, Queue())
+            with mock.patch.object(refused, 'start', side_effect=RuntimeError('Refused')) as refuse:
+                widget._start_worker(PreparedImport(refused))
+                widget._prepared('')
+                widget.cancel_startup_recovery()
+                widget._observe()
+                refuse.assert_called_once_with()
+            self.assertFalse(widget.busy())
+            self.assertIsNone(refused.ident)
+
     def test_import_retry_status_tracks_live_fifo_on_native_timer(self) -> None:
         """Display and clear the current Import's retry on Qt's existing timer.
 
@@ -2069,6 +2131,46 @@ class QtBackendTests(_NativeQtAppFixture):
         self.assertEqual(gettext('Cancelling after in-flight requests'), widget.status.text())
         upload.stop.assert_called_once_with()
         upload.is_alive.return_value = False
+
+    def test_import_recovers_terminal_outcome_without_completion_event(self) -> None:
+        """Recover the exact Import presentation after actual worker exit.
+
+        Returns:
+            None: Uses saved terminal evidence for completion and Pause, while
+                a live owner or stale generation cannot settle the active view.
+        """
+        for paused, stale in ((False, False), (True, False), (False, True)):
+            with self.subTest(paused=paused, stale=stale):
+                actions = ImportActions(
+                    mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock(), False,
+                )
+                widget = QtImport(actions, mock.Mock(), lambda: None, lambda value: value, mock.Mock())
+                self.addCleanup(widget.close_view)
+                upload = mock.Mock(spec=MAIN.ManualUploadThread)
+                generation = new_worker_generation()
+                upload.import_job_id = 'accepted-job'
+                upload.import_generation = generation
+                upload.latest_import_projection.return_value = None
+                upload.latest_import_retry_health.return_value = None
+                upload.latest_import_completion.return_value = ImportCompletion(
+                    upload.import_job_id,
+                    new_worker_generation() if stale else generation,
+                    False, paused, False,
+                )
+                upload.is_alive.return_value = True
+                widget._worker = upload
+                widget._upload = upload
+                widget._observe()
+                self.assertIs(widget._worker, upload)
+                upload.latest_import_completion.assert_not_called()
+
+                upload.is_alive.return_value = False
+                widget._observe()
+                self.assertIsNone(widget._worker)
+                self.assertEqual(gettext(
+                    'Import needs review' if stale else ('Import paused' if paused else 'Import finished'),
+                ), widget.status.text())
+                self.assertEqual(upload.import_job_id if paused else None, widget._paused_job_id)
 
     def test_import_options_expand_to_native_mode_choices_and_snapshot_rows(self) -> None:
         """Expose the Tk review options and stable bounded item projection.
@@ -3715,7 +3817,7 @@ class QtBackendTests(_NativeQtAppFixture):
             error='Recovery decision needs repair.', recovery_intent_pending=True,
         )
         commands.review.return_value = CaptureReview(
-            snapshot, True, True, None, 'Gallery',
+            snapshot, True, True, None, 'Gallery', repairing=True,
         )
         with tempfile.TemporaryDirectory() as folder:
             window = QtWindow(
@@ -3745,7 +3847,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     QPushButton, 'watchRecovery-repair',
                 ))
                 self.assertTrue(any(
-                    recovery_text('en', 'watch_recovery_intent_pending')
+                    recovery_text('en', 'watch_recovery_auto_repair')
                     in label.text()
                     for label in dialog.findChildren(QLabel)
                 ))

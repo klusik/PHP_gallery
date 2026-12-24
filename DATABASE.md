@@ -194,7 +194,7 @@ retain the resulting visibility and existing access settings, rather than
 silently importing an old pending deadline into a different installation.
 
 This document describes the database schema used by PHP Gallery as of
-application version 1.16.0. Migration files in `database/migrations/` own DDL.
+application version 1.16.1. Migration files in `database/migrations/` own DDL.
 
 [Versioned schema history](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/DATABASE.md#scheduled-gallery-publication)
 records the 0.96–0.120 release observations. Current contracts remain in
@@ -1424,6 +1424,18 @@ Stores linked Google identities for admin login.
 One local user can have one linked Google account in the current schema.
 
 ## Upload Automation
+
+### `photo_upload_operations`
+
+InnoDB store for one durable companion original per operation. The primary key
+is the client's stable operation ID. Principal and gallery-root digests bind
+access to the current authorized target. The request fingerprint, source
+SHA-256 and source size are immutable. The staged device, inode and reserved
+name witness the original on the gallery filesystem. Image ID and commit time
+are recorded in the same transaction as image registration. The later
+postprocessing marker records completion of gallery presentation and requested
+derivatives. Keep operation rows after deliberate image or credential removal
+so historical IDs continue to fence new mutations. [Upload recovery](docs/UPLOADER_QUEUE.md#head-only-transfer-contract).
 
 ### `gallery_upload_tokens`
 

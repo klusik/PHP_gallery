@@ -524,7 +524,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
             . '</summary><p class="ui-disclosure__body">'
             . e(t(
                 'admin.theme.overrides.precedence',
-                'Built-in styles, installed preset/upload CSS, Theme settings, then manual overrides. Overrides apply only to public pages. CSS specificity and !important still apply.',
+                'Built-in styles, installed preset/upload CSS, Theme settings, then manual overrides. Both public CSS layers can affect Admin panels mounted in the gallery when their rules match. Open standalone Admin to recover from unreadable styling.',
             ))
             . '</p></details>';
     $customCssSourceHtml = (string) ob_get_clean();
@@ -1485,7 +1485,7 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
         '<p class="theme-custom-css-hint">'
             . e(t(
                 'admin.theme.overrides.precedence',
-                'Built-in styles, installed preset/upload CSS, Theme settings, then manual overrides. Overrides apply only to public pages. CSS specificity and !important still apply.',
+                'Built-in styles, installed preset/upload CSS, Theme settings, then manual overrides. Both public CSS layers can affect Admin panels mounted in the gallery when their rules match. Open standalone Admin to recover from unreadable styling.',
             ))
             . '</p><details class="theme-custom-css-details ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t(
@@ -1534,7 +1534,7 @@ function view_render_admin_theme_advanced_appearance(array $model, bool $tags = 
                 $title,
                 $tags
                     ? t('admin.theme.advanced.tag_hint', 'Leave a value empty to follow the preset. Enter hex colors as #RRGGBB or #RRGGBBAA and check contrast in the live preview.')
-                    : t('admin.theme.advanced.hint', 'Shared component and public gallery presentation. Each reset restores one control. Use Save theme to apply spacing, typography and elevation changes.'),
+                    : t('admin.theme.advanced.hint', 'Public component and gallery appearance. Each reset restores one control. Use Save theme to apply spacing, typography and elevation changes.'),
             ) . '</div>';
     $labels = [
         'gallery_grid_gap' => t(

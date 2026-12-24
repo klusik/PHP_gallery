@@ -40,6 +40,11 @@ use function Gallery\Services\upload_automation_store_images;
 use function Gallery\Services\upload_automation_uploaded_files;
 use function Gallery\Services\upload_automation_with_gallery_lock;
 use function Gallery\Services\upload_flight_report_status;
+use function Gallery\Services\upload_automation_photo_operation_status;
+use function Gallery\Services\upload_automation_photo_operation_intent;
+use function Gallery\Services\upload_automation_photo_request_hash;
+use function Gallery\Services\upload_automation_reserve_photo_operation;
+use function Gallery\Services\upload_automation_store_photo_operation;
 use function Gallery\Services\upload_flight_report_attach;
 use const Gallery\Services\APP_LINKING_UPLOAD_SCOPE;
 use const Gallery\Services\APP_LINKING_READ_UPLOAD_SCOPE;
@@ -135,6 +140,82 @@ function app_linking_admit_upload_target(
 }
 
 /**
+ * Bind a photo receipt to a verified linked account and approved scope.
+ *
+ * @param array{issuer:string,identity:array{user_id:int,scope:string}} $auth Verified current linked identity.
+ * @return string Stable scope digest across rotation of the bearer token.
+ */
+function app_linking_photo_operation_principal(array $auth): string
+{
+    return hash('sha256', json_encode(
+        ['linked', $auth['issuer'], $auth['identity']['user_id'], $auth['identity']['scope']],
+        JSON_THROW_ON_ERROR,
+    ));
+}
+
+/**
+ * Reserve or observe a companion photo operation on the existing inventory route.
+ *
+ * @param array{issuer:string,token:string,identity:array{grant_id:int,user_id:int,scope:string}} $auth Verified delegated upload admission.
+ * @param array<string,mixed> $payload Untrusted operation metadata.
+ * @return void Sends the scoped operation state or a bounded refusal.
+ */
+function app_linking_handle_photo_operation(array $auth, array $payload): void
+{
+    $reserve = $payload['action'] === 'photo_operation_reserve';
+    $allowed = ['action', 'gallery_id', 'operation_id'];
+    if ($reserve) {
+        $allowed = [...$allowed, 'filename', 'size', 'sha256', 'create_thumbnails'];
+    }
+    $operationId = $payload['operation_id'] ?? null;
+    $galleryId = $payload['gallery_id'] ?? null;
+    if (array_diff(array_keys($payload), $allowed) !== []
+        || !is_string($operationId) || preg_match('/\A[a-f0-9]{32}\z/D', $operationId) !== 1
+        || !is_int($galleryId) || $galleryId <= 0
+    ) {
+        app_linking_json_error(400, 'invalid_request');
+        return;
+    }
+    $watchKey = $_SERVER['HTTP_X_PHP_GALLERY_WATCH_KEY'] ?? null;
+    if ($watchKey !== null && (!is_string($watchKey)
+        || preg_match('/\Apgw_[a-f0-9]{64}\z/D', $watchKey) !== 1)) {
+        app_linking_json_error(401, 'invalid_token');
+        return;
+    }
+    $gallery = app_linking_upload_target($auth['token'], $auth['issuer'], $galleryId, $watchKey);
+    if ($gallery === null) {
+        app_linking_json_error(404, 'target_unavailable');
+        return;
+    }
+    if (!app_linking_admit_upload_target($auth, 'inventory', $galleryId)) {
+        return;
+    }
+    $gallery = ['id' => $galleryId, 'folder_path' => (string) $gallery['folder_path']];
+    $principal = app_linking_photo_operation_principal($auth);
+    if ($reserve) {
+        $intent = upload_automation_photo_operation_intent($payload);
+        if ($intent === null || $intent['size'] > (int) APP_LINKING_UPLOAD_MAX_BODY_BYTES) {
+            app_linking_json_error(400, 'invalid_request');
+            return;
+        }
+        if (!upload_automation_reserve_photo_operation($gallery, $principal, $intent)) {
+            app_linking_json_error(409, 'operation_conflict');
+            return;
+        }
+    }
+    $current = app_linking_upload_target($auth['token'], $auth['issuer'], $galleryId, $watchKey);
+    if ($current === null || ($current['folder_path'] ?? null) !== $gallery['folder_path']) {
+        app_linking_json_error(404, 'target_unavailable');
+        return;
+    }
+    $status = upload_automation_photo_operation_status($gallery, $principal, $operationId);
+    clear_response_cache_headers();
+    app_linking_security_headers();
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true] + $status, JSON_THROW_ON_ERROR);
+}
+
+/**
  * Return bounded checksum inventory for one explicitly authorized gallery.
  *
  * A deep request offers only bounded positive file evidence. An unknown result
@@ -210,6 +291,12 @@ function cms_app_linking_inventory(): void
         if (is_array($payload)
             && ($payload['action'] ?? null) === 'flight_report_status') {
             app_linking_handle_flight_report($auth, $payload, false);
+            return;
+        }
+        if (is_array($payload) && in_array($payload['action'] ?? null, [
+            'photo_operation_reserve', 'photo_operation_status',
+        ], true)) {
+            app_linking_handle_photo_operation($auth, $payload);
             return;
         }
         if (!is_array($payload) || array_diff(array_keys($payload), [
@@ -400,7 +487,7 @@ function cms_app_linking_upload(): void
         if (!is_string($rawId) || preg_match('/\A[1-9][0-9]{0,18}\z/D', $rawId) !== 1
             || (string) (int) $rawId !== $rawId
             || (isset($_POST['action'])
-                && !in_array($_POST['action'], ['upload', 'flight_report'], true))
+                && !in_array($_POST['action'], ['upload', 'flight_report', 'photo_operation_upload'], true))
             || isset($_POST['api_key'])) {
             app_linking_json_error(400, 'invalid_request');
             return;
@@ -429,10 +516,17 @@ function cms_app_linking_upload(): void
             );
             return;
         }
-        $files = upload_automation_uploaded_files(
-            isset($_FILES['images']) && is_array($_FILES['images']) ? $_FILES['images'] : null,
-            isset($_FILES['image']) && is_array($_FILES['image']) ? $_FILES['image'] : null,
-        );
+        if (($_POST['action'] ?? null) === 'photo_operation_upload') {
+            $files = upload_automation_uploaded_files(
+                null, isset($_FILES['operation_image']) && is_array($_FILES['operation_image'])
+                    ? $_FILES['operation_image'] : null,
+            );
+        } else {
+            $files = upload_automation_uploaded_files(
+                isset($_FILES['images']) && is_array($_FILES['images']) ? $_FILES['images'] : null,
+                isset($_FILES['image']) && is_array($_FILES['image']) ? $_FILES['image'] : null,
+            );
+        }
         $names = is_array($files) ? ($files['name'] ?? null) : null;
         $thumbs = $_FILES['client_thumbnails'] ?? null;
         $thumbnailNames = is_array($thumbs) ? ($thumbs['name'] ?? []) : [];
@@ -481,6 +575,34 @@ function cms_app_linking_upload(): void
             return;
         }
         $camera = upload_automation_sim_camera_metadata($_POST);
+        if (($_POST['action'] ?? null) === 'photo_operation_upload') {
+            $operationId = $_POST['operation_id'] ?? null;
+            if (!is_string($operationId) || preg_match('/\A[a-f0-9]{32}\z/D', $operationId) !== 1
+                || count($entries) !== 1 || $thumbnails !== [] || $camera !== null) {
+                app_linking_json_error(400, 'invalid_request');
+                return;
+            }
+            $folderPath = (string) $gallery['folder_path'];
+            $create = upload_automation_bool($_POST['create_thumbnails'] ?? '1', true);
+            try {
+                $result = upload_automation_store_photo_operation(
+                    ['id' => $galleryId, 'folder_path' => $folderPath], app_linking_photo_operation_principal($auth),
+                    $operationId, upload_automation_photo_request_hash($entries[0]['name'], $create, null),
+                    $entries[0], $create,
+                    static function () use ($auth, $galleryId, $watchKey, $folderPath): bool {
+                        $current = app_linking_upload_target($auth['token'], $auth['issuer'], $galleryId, $watchKey);
+                        return $current !== null && ($current['folder_path'] ?? null) === $folderPath;
+                    },
+                );
+            } catch (\Gallery\Services\PhotoUploadOperationConflict) {
+                app_linking_json_error(409, 'operation_conflict');
+                return;
+            }
+            app_linking_security_headers();
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => true] + $result, JSON_THROW_ON_ERROR);
+            return;
+        }
         $storedResult = upload_automation_store_images(
             $galleryId, $gallery, $entries, $thumbnails, $clientIds, $camera,
             static function () use ($auth, $galleryId, $gallery, $watchKey): bool {

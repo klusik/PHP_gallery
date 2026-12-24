@@ -226,15 +226,18 @@ final class Http
             !$discardResponseBody
                 || ($path === '/api/upload' && $fields !== null
                     && $method === 'GET' && !$jsonBody
-                    && isset($fields['image'])
-                    && $fields['image'] instanceof \CURLFile
                     && is_string($fields['api_key'] ?? null)
                     && preg_match('/^pgu_[a-f0-9]{64}$/D', $fields['api_key']) === 1
                     && is_string($fields['gallery_id'] ?? null)
                     && filter_var($fields['gallery_id'], FILTER_VALIDATE_INT, [
                         'options' => ['min_range' => 1],
                     ]) !== false
-                    && !array_key_exists('action', $fields)
+                    && ((!array_key_exists('action', $fields)
+                            && ($fields['image'] ?? null) instanceof \CURLFile)
+                        || (($fields['action'] ?? null) === 'photo_operation_upload'
+                            && ($fields['operation_image'] ?? null) instanceof \CURLFile
+                            && is_string($fields['operation_id'] ?? null)
+                            && preg_match('/\A[a-f0-9]{32}\z/D', $fields['operation_id']) === 1))
                     && count(array_filter(
                         $fields,
                         static fn(mixed $value): bool => (

@@ -50,6 +50,9 @@ use function Gallery\Models\image_model_find_by_path_hash;
 use function Gallery\Models\image_model_relative_paths_for_gallery_ids;
 use function Gallery\Models\image_model_set_checksums_for_gallery_ids;
 use function Gallery\Models\image_model_set_gps_metadata_for_ids;
+use function Gallery\Models\photo_upload_operation_admit;
+use function Gallery\Models\photo_upload_operation_complete;
+use function Gallery\Models\photo_upload_operation_find;
 use function Gallery\Models\upload_automation_model_acquire_gallery_lock;
 use function Gallery\Models\upload_automation_model_inventory_locks_owned;
 use function Gallery\Models\upload_automation_model_active_tokens_for_gallery;
@@ -1199,12 +1202,259 @@ function upload_automation_with_gallery_lock(
 }
 
 /**
+ * Read the durable outcome of an authorized photo upload operation.
+ *
+ * Missing operations and inaccessible reservations share the same response.
+ * A missing operation is an unknown upload outcome for an observing client.
+ *
+ * @param array{id:int,folder_path:string} $gallery Currently authorized gallery.
+ * @param string $principalHash Digest of the verified principal and upload scope.
+ * @param string $operationId Stable client operation identifier.
+ * @return array{state:string,operation_id:string,gallery_id:int,receipt?:array{image_id:int,sha256:string,size:int}} Bounded pending, unknown or confirmed result.
+ */
+function upload_automation_photo_operation_status(
+    array $gallery,
+    string $principalHash,
+    string $operationId,
+): array {
+    mutation_schema_assert_available(
+        photo_upload_operation_schema_status(), 'upload.photo_operation_status',
+        'Photo receipt storage requires the current schema.',
+        'Photo receipt storage could not be verified.',
+    );
+    $result = ['operation_id' => $operationId, 'gallery_id' => $gallery['id']];
+    $operation = photo_upload_operation_find(
+        $operationId, $principalHash, $gallery['id'], hash('sha256', $gallery['folder_path']),
+    );
+    if ($operation === null) {
+        return ['state' => 'unknown'] + $result;
+    }
+    if ($operation['image_id'] === null && $operation['committed_at'] === null) {
+        return ['state' => 'pending'] + $result;
+    }
+    $imageId = (int) $operation['image_id'];
+    $size = (int) $operation['source_size'];
+    if ($imageId <= 0 || !is_string($operation['committed_at']) || $size <= 0
+        || preg_match('/\A[a-f0-9]{64}\z/D', $operation['source_sha256']) !== 1
+    ) {
+        throw new GalleryUploadStagingException('Photo upload receipt is inconsistent.');
+    }
+    return ['state' => $operation['postprocessed_at'] === null ? 'registered' : 'confirmed'] + $result + ['receipt' => [
+        'image_id' => $imageId, 'sha256' => $operation['source_sha256'], 'size' => $size,
+    ]];
+}
+
+/**
+ * Reserve validated immutable intent before admitting a photo mutation.
+ *
+ * @param array{id:int,folder_path:string} $gallery Currently authorized gallery.
+ * @param string $principalHash Digest of the verified principal and upload scope.
+ * @param array{id:string,request_hash:string,sha256:string,size:int} $intent Validated immutable original and request identity.
+ * @return bool Whether exact readback confirms the admitted intent.
+ */
+function upload_automation_reserve_photo_operation(
+    array $gallery,
+    string $principalHash,
+    array $intent,
+): bool {
+    mutation_schema_assert_available(
+        photo_upload_operation_schema_status(), 'upload.photo_operation_reserve',
+        'Photo receipt storage requires the current schema.',
+        'Photo receipt storage could not be verified.',
+    );
+    $rootHash = hash('sha256', $gallery['folder_path']);
+    photo_upload_operation_admit(
+        $intent['id'], $principalHash, $gallery['id'], $rootHash,
+        $intent['request_hash'], $intent['sha256'], $intent['size'],
+    );
+    $row = photo_upload_operation_find($intent['id'], $principalHash, $gallery['id'], $rootHash);
+    return $row !== null
+        && hash_equals($row['request_hash'], $intent['request_hash'])
+        && hash_equals($row['source_sha256'], $intent['sha256'])
+        && (int) $row['source_size'] === $intent['size'];
+}
+
+/**
+ * Hash the exact original naming and derivative request semantics.
+ *
+ * @param string $filename Original filename before safe storage normalization.
+ * @param bool $createThumbnails Whether server derivatives are requested.
+ * @param array{lat:float,lng:float,altitude:float|null,source:string}|null $camera Canonical capture metadata, when supplied.
+ * @return string Stable SHA-256 request fingerprint.
+ */
+function upload_automation_photo_request_hash(
+    string $filename,
+    bool $createThumbnails,
+    ?array $camera,
+): string {
+    return hash('sha256', json_encode(
+        [$filename, $createThumbnails, $camera],
+        JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION,
+    ));
+}
+
+/**
+ * Validate the supported metadata-only reservation input.
+ *
+ * @param array<string,mixed> $request Untrusted reservation payload.
+ * @return array{id:string,request_hash:string,sha256:string,size:int}|null Validated intent or invalid input.
+ */
+function upload_automation_photo_operation_intent(array $request): ?array
+{
+    $operationId = $request['operation_id'] ?? null;
+    $filename = $request['filename'] ?? null;
+    $size = $request['size'] ?? null;
+    $sha256 = $request['sha256'] ?? null;
+    $create = $request['create_thumbnails'] ?? null;
+    if (!is_string($operationId) || preg_match('/\A[a-f0-9]{32}\z/D', $operationId) !== 1
+        || !is_string($filename) || $filename === '' || !is_supported_image_path($filename)
+        || str_contains($filename, '/') || str_contains($filename, '\\') || str_contains($filename, "\0")
+        || !is_int($size) || $size <= 0 || !is_bool($create)
+        || !is_string($sha256) || preg_match('/\A[a-f0-9]{64}\z/D', $sha256) !== 1
+    ) {
+        return null;
+    }
+
+    return [
+        'id' => $operationId, 'request_hash' => upload_automation_photo_request_hash($filename, $create, null),
+        'sha256' => $sha256, 'size' => $size,
+    ];
+}
+
+/**
+ * Commit or reconcile one admitted companion photo under the shared writer.
+ *
+ * @param array{id:int,folder_path:string} $gallery Initially authorized gallery.
+ * @param string $principalHash Digest of the verified principal and upload scope.
+ * @param string $operationId Stable client operation identifier.
+ * @param string $requestHash Digest of immutable upload request semantics.
+ * @param array{tmp_name:string,name:string,size:int} $entry Validated upload entry.
+ * @param bool $createThumbnails Whether the immutable request enables server derivatives.
+ * @param callable():bool $authorized Recheck the exact target and current credential on the server.
+ * @return array{state:string,operation_id:string,gallery_id:int,receipt?:array{image_id:int,sha256:string,size:int}} Persisted receipt after successful registration or same-operation replay.
+ */
+function upload_automation_store_photo_operation(
+    array $gallery,
+    string $principalHash,
+    string $operationId,
+    string $requestHash,
+    array $entry,
+    bool $createThumbnails,
+    callable $authorized,
+): array {
+    $galleryId = $gallery['id'];
+    return upload_automation_with_gallery_lock($galleryId, static function () use (
+        $gallery, $galleryId, $principalHash, $operationId, $requestHash, $entry, $createThumbnails, $authorized,
+    ): array {
+        $writer = gallery_edit_writer_begin();
+        try {
+            if (!$authorized() || !upload_automation_model_inventory_locks_owned($galleryId, $writer)) {
+                throw new GalleryUploadStagingException('Photo upload authority is unavailable.');
+            }
+            $status = upload_automation_photo_operation_status($gallery, $principalHash, $operationId);
+            $row = photo_upload_operation_find(
+                $operationId, $principalHash, $galleryId, hash('sha256', $gallery['folder_path']),
+            );
+            $sourceHash = @hash_file('sha256', $entry['tmp_name']);
+            if ($sourceHash === false) {
+                throw new GalleryUploadStagingException('Photo upload source could not be inspected.');
+            }
+            if ($row === null || !hash_equals($row['request_hash'], $requestHash)
+                || (int) $row['source_size'] !== $entry['size']
+                || !hash_equals($row['source_sha256'], $sourceHash)
+            ) {
+                throw new PhotoUploadOperationConflict('Photo upload replay conflicts with its reservation.');
+            }
+            if ($status['state'] === 'pending') {
+                gallery_upload_register_operation_original($gallery, $operationId, $principalHash, $requestHash, $entry);
+                $status = upload_automation_photo_operation_status($gallery, $principalHash, $operationId);
+            }
+            if ($status['state'] === 'registered' && $authorized()) {
+                $imageId = (int) $status['receipt']['image_id'];
+                upload_automation_finish_photo_operation(
+                    $gallery, $principalHash, $operationId, $imageId, $createThumbnails,
+                );
+                $status = upload_automation_photo_operation_status($gallery, $principalHash, $operationId);
+            }
+            if ($status['state'] !== 'confirmed'
+                || !upload_automation_model_inventory_locks_owned($galleryId, $writer) || !$authorized()
+            ) {
+                throw new GalleryUploadStagingException('Photo upload result is unavailable.');
+            }
+            return $status;
+        } finally {
+            gallery_edit_writer_end($writer);
+        }
+    });
+}
+
+/**
+ * Finish the existing gallery presentation and derivative work for a registered photo.
+ *
+ * @param array{id:int,folder_path:string} $gallery Target revalidated under the gallery writer.
+ * @param string $principalHash Digest of the verified principal and upload scope.
+ * @param string $operationId Stable client operation identifier.
+ * @param int $imageId Image ID from the durable receipt.
+ * @param bool $createThumbnails Whether the immutable request enables server derivatives.
+ * @return void Persists completion after exact image and derivative verification.
+ * @internal Runs under the same authoritative writer as original registration.
+ */
+function upload_automation_finish_photo_operation(
+    array $gallery,
+    string $principalHash,
+    string $operationId,
+    int $imageId,
+    bool $createThumbnails,
+): void {
+    $galleryId = $gallery['id'];
+    $rootHash = hash('sha256', $gallery['folder_path']);
+    $operation = photo_upload_operation_find($operationId, $principalHash, $galleryId, $rootHash);
+    $image = find_image($imageId, true);
+    $currentGallery = find_gallery($galleryId, true);
+    if ($operation === null || (int) $operation['image_id'] !== $imageId || !is_array($image)
+        || (int) $image['gallery_id'] !== $galleryId || !is_array($currentGallery)
+        || ($currentGallery['folder_path'] ?? null) !== $gallery['folder_path']
+    ) {
+        throw new GalleryUploadStagingException('Registered photo is unavailable for postprocessing.');
+    }
+    $filename = (string) $image['relative_path'];
+    $proof = gallery_upload_delegated_file_identity($gallery['folder_path'], $filename);
+    if ($proof['dev'] !== (int) $operation['staged_device']
+        || $proof['ino'] !== (int) $operation['staged_inode']
+        || $proof['size'] !== (int) $operation['source_size']
+        || !hash_equals($operation['source_sha256'], (string) @hash_file(
+            'sha256', $proof['directory'] . DIRECTORY_SEPARATOR . $filename,
+        ))
+    ) {
+        throw new GalleryUploadStagingException('Registered photo changed before postprocessing.');
+    }
+    if ($filename === $operation['destination_name'] && admin_upload_auto_rename_enabled()) {
+        $rename = gallery_upload_auto_rename_image_ids($galleryId, [$imageId]);
+        if (($rename['failures'] ?? []) !== []) {
+            throw new GalleryUploadStagingException('Registered photo could not be renamed.');
+        }
+    }
+    scan_gallery_refresh_after_changes($currentGallery, 1, ['public_path_scope' => 'gallery_images']);
+    $derived = upload_automation_generate_derivatives(['image_ids' => [$imageId]], $currentGallery, $createThumbnails);
+    if ($derived['failed'] !== 0 || !photo_upload_operation_complete(
+        $operationId, $principalHash, $galleryId, $rootHash, $imageId,
+    )) {
+        throw new GalleryUploadStagingException('Registered photo postprocessing remains pending.');
+    }
+}
+
+/**
  * Limit checksum diagnostic details retained after a partially successful upload.
  * Type: int. Units: error messages. Scope: one automation upload response.
  * Consumers: upload_automation_store_images.
  * Rationale: 3 messages preserve the existing bounded client diagnostic.
  */
 const UPLOAD_AUTOMATION_POST_UPLOAD_ERROR_LIMIT = 3;
+
+/** Refuse an upload that cannot match the exact durable reservation. */
+final class PhotoUploadOperationConflict extends RuntimeException
+{
+}
 
 /**
  * Require every delegated original to have a current matching gallery row.

@@ -436,8 +436,27 @@ try {
                 await evaluate('document.querySelector("[data-lightbox-description-edit]:not([hidden])")?.click()');
             }
             await waitFor('document.querySelector("[data-lightbox-description-dialog]")?.open === true', 'viewer description dialog opened');
+            assert.ok(await evaluate(`(() => {
+                const dialog = document.querySelector('[data-lightbox-description-dialog]');
+                const roles = node => {
+                    const css = getComputedStyle(node);
+                    return [css.color, css.backgroundColor, css.borderColor, css.borderRadius,
+                        css.fontFamily, css.getPropertyValue('--ui-control-height')];
+                };
+                const nodes = [dialog, dialog.querySelector('textarea'), dialog.querySelector('button')];
+                const before = JSON.stringify(nodes.map(roles));
+                const appearance = document.createElement('style');
+                appearance.textContent = ':root{--ink:#084827;--panel:#09d34a;--field:#b7ffd1;--radius:29px;'
+                    + '--font-family:monospace;--theme-component-radius:0px;--ui-control-height:32px}'
+                    + 'body{font-family:var(--font-family)}';
+                document.head.append(appearance);
+                const publicPalette = getComputedStyle(document.body).getPropertyValue('--panel').trim();
+                const after = JSON.stringify(nodes.map(roles));
+                appearance.remove();
+                return publicPalette === '#09d34a' && before === after;
+            })()`), 'the anchored Admin dialog ignores public palette and component presets');
             assert.deepEqual(await evaluate(stage3Expression('[data-lightbox-description-dialog]', {
-                family: 'dialog', modal: true, anchored: true,
+                family: 'dialog', modal: true, anchored: true, adminScope: true,
             })), [], 'viewer description dialog');
             assert.equal(await evaluate(`getComputedStyle(
                 document.querySelector('[data-lightbox-description-dialog]'), '::backdrop'

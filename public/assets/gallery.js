@@ -130,7 +130,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20261223-map-lifecycle-v1';
+} from './gallery-modules/admin-operations.js?v=20261224-panel-form-transport-v1';
 
 /**
  * Runs a setup callback after the DOM is ready.

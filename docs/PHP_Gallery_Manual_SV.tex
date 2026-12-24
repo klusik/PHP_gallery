@@ -66,8 +66,8 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.16.0}
-\newcommand{\manualdate}{23~december~2026}
+\newcommand{\version}{1.16.1}
+\newcommand{\manualdate}{24~december~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -7245,14 +7245,16 @@ Engelska förblir käll- och reservkatalog.\\
 \subsection{Avancerat utseende och manuella CSS-regler}
 
 Offentliga färger, typsnitt, dekorationer och egna CSS-regler gäller för
-galleriet och dess isolerade förhandsvisning. Den fristående administrationen
-använder ett inbyggt utseende. Om galleriet blir oläsligt kan du logga in i
+galleriet och dess isolerade förhandsvisning. Administrationen använder sitt
+inbyggda utseende både fristående och i infogade redigerare. Egen CSS kan ändå
+påverka dem när reglerna träffar deras kontroller eller överordnade element.
+Om galleriet blir oläsligt kan du logga in i
 administrationen och öppna \ui{Tema > Egen CSS} för att återställa det
 installerade utseendet eller rensa sparade CSS-regler. Kontrollera de
 korrigerade färgerna i den offentliga förhandsvisningen.
 
 Förvalen under Avancerat utseende styr täthet, kontrollstorlek, avrundning,
-genomskinlighet och skugga för gemensamma komponenter. Standardvalen bevarar
+genomskinlighet och skugga för publika komponenter. Standardvalen bevarar
 utseendet och pekmålen behåller sin minsta storlek.
 
 Under \ui{Kort och taggar} väljer du ett förval och justerar hörn, utfyllnad,

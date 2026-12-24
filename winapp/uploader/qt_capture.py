@@ -2709,9 +2709,11 @@ class QtCapture(QWidget):
         )
         self._queue_dispatch_active = detail.get('dispatch_active') is True
         if detail.get('head_id'):
-            self._queue_head_reason = gettext(self.sanitize(
-                str(detail.get('reason') or ''),
-            ))
+            if detail.get('photo_operation_retry') is True and queue_state == 'retry_wait':
+                key = 'watch_photo_receipt_wait' if head_phase == 'photo_receipt' else 'watch_photo_will_resume'
+                self._queue_head_reason = recovery_text(self.language, key)
+            else:
+                self._queue_head_reason = gettext(self.sanitize(str(detail.get('reason') or '')))
             self.head.setText(
                 recovery_text(self.language, 'watch_queue_head').format(
                     sequence=detail.get('head_sequence'),
@@ -3024,7 +3026,8 @@ class QtCapture(QWidget):
             ))
         if recovery_intent_pending:
             detail.setText(detail.text() + '\n' + recovery_text(
-                language, 'watch_recovery_intent_pending',
+                language, 'watch_recovery_auto_repair'
+                if review.repairing else 'watch_recovery_intent_pending',
             ))
         elif self._busy:
             detail.setText(detail.text() + '\n' + recovery_text(

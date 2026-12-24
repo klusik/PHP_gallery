@@ -21,6 +21,7 @@ Data models used by the Windows uploader import and activity workflows.
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+import re
 from typing import Dict, List, Optional, Union
 import time
 import uuid
@@ -74,6 +75,88 @@ LINKED_UPLOAD_UNCERTAIN_REASON = (
 LEGACY_UPLOAD_UNCERTAIN_REASON = (
     "Upload outcome is unconfirmed; review the gallery before retrying."
 )
+
+
+@dataclass(frozen=True)
+class PhotoUploadIdentity:
+    """Identify a durable operation without carrying authentication material.
+
+    Args:
+        operation_id (str): Stable identifier already saved by the queue.
+        gallery_id (int): Exact authorized gallery.
+        sha256 (str): Lowercase SHA-256 of the accepted original.
+        size (int): Length of that original in bytes.
+    """
+
+    operation_id: str
+    gallery_id: int
+    sha256: str
+    size: int
+
+    def __post_init__(self) -> None:
+        """Check the input identity before it is sent to any server.
+
+        Returns:
+            None: Leaves the validated, immutable identity available for requests.
+        Raises:
+            ValueError: The caller supplied an invalid operation identity.
+        """
+        if (not isinstance(self.operation_id, str)
+                or re.fullmatch(r'[a-f0-9]{32}', self.operation_id) is None
+                or type(self.gallery_id) is not int or self.gallery_id <= 0
+                or not isinstance(self.sha256, str)
+                or re.fullmatch(r'[a-f0-9]{64}', self.sha256) is None
+                or type(self.size) is not int or self.size <= 0):
+            raise ValueError('Invalid photo upload identity.')
+
+    def state_request(self, filename: str | None = None, create_thumbnails: bool = True) -> dict[str, JsonValue]:
+        """Build a status request or an explicit pre-dispatch reservation.
+
+        Args:
+            filename (str | None): Original filename for reservation, or None
+                to observe state without creating any authority.
+            create_thumbnails (bool): Saved server derivative preference for reservation.
+        Returns:
+            dict[str, JsonValue]: Exact metadata request for this operation.
+        """
+        request: dict[str, JsonValue] = {
+            'action': 'photo_operation_status' if filename is None else 'photo_operation_reserve',
+            'gallery_id': self.gallery_id,
+            'operation_id': self.operation_id,
+        }
+        if filename is not None:
+            request.update(filename=filename, sha256=self.sha256, size=self.size, create_thumbnails=create_thumbnails)
+        return request
+
+    def observe(self, payload: dict[str, JsonValue]) -> tuple[str, int | None]:
+        """Validate an operation response from the current authorized server.
+
+        Args:
+            payload (dict[str, JsonValue]): Decoded JSON state and optional receipt.
+        Returns:
+            tuple[str, int | None]: Unknown or pending without an image ID,
+                or registered or confirmed with its exact durable image ID.
+        Raises:
+            ValueError: State, scope, operation or original evidence conflicts.
+        """
+        state = payload.get('state')
+        expected = {'ok', 'state', 'operation_id', 'gallery_id'}
+        if (payload.get('ok') is not True
+                or type(payload.get('gallery_id')) is not int
+                or payload['gallery_id'] != self.gallery_id
+                or payload.get('operation_id') != self.operation_id):
+            raise ValueError('Photo upload response does not match the saved operation.')
+        if isinstance(state, str) and state in ('unknown', 'pending') and set(payload) == expected:
+            return state, None
+        receipt = payload.get('receipt')
+        if (not isinstance(state, str) or state not in ('registered', 'confirmed')
+                or set(payload) != expected | {'receipt'}
+                or not isinstance(receipt, dict) or set(receipt) != {'image_id', 'sha256', 'size'}
+                or type(image_id := receipt.get('image_id')) is not int or image_id <= 0
+                or type(receipt.get('size')) is not int or receipt['size'] != self.size
+                or receipt['sha256'] != self.sha256):
+            raise ValueError('Photo upload receipt does not match the saved original.')
+        return state, image_id
 
 
 @dataclass

@@ -10,11 +10,22 @@ Keep the primary task usable. Historical state, recoverable inconsistencies and
 unrelated operations must not indefinitely block new intent. Prefer safe
 automatic recovery and isolate unresolved work without burdening the user.
 
+Persist exact upload intent before dispatch and trust only verified server
+receipts for completion and source deletion. Reconcile ambiguous outcomes under
+the same supported operation identity. Retain the original and the legacy
+review barrier when the server cannot prove the outcome. Keep one physical
+mutating owner until its release is observed. Keep ordinary recovery non-modal,
+bounded and off the GUI thread. Preserve damaged state and verified recovery
+evidence. Treat a native test process failure as a failure even after assertions
+or a result report succeed.
+
 Inspect affected code and callers in every change and review. Move required
 behavior and regression assertions to Qt or shared owners before removing active
 Tk remnants in the same change, even outside the feature. Verify callers, hosted
 coverage and shipped payload where applicable. Preserve failures and shared
 behavior. Report exact safety or verification blockers and keep work incomplete.
+Retry a refused startup Import with its exact prepared thread and bounded
+monotonic timing. Retain any physically entered owner and honor explicit exit.
 Never delete user data, shared services, comments or docstrings based on Tk
 names. Correct obsolete prose in place. Follow
 [retirement and evidence](../docs/WINAPP_GUI_BACKENDS.md#remove-discovered-tk-remnants-in-the-same-change).

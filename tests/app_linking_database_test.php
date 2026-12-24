@@ -37,6 +37,13 @@ namespace {
     use function Gallery\Models\app_link_push_model_installation_key;
     use function Gallery\Models\gallery_model_linked_client_page;
     use function Gallery\Models\gallery_model_linked_upload_target;
+    use function Gallery\Models\image_model_insert_scan_row;
+    use function Gallery\Models\photo_upload_operation_admit;
+    use function Gallery\Models\photo_upload_operation_commit;
+    use function Gallery\Models\photo_upload_operation_find;
+    use function Gallery\Models\photo_upload_operation_stage;
+    use Gallery\Services\GalleryUploadStagingException;
+    use function Gallery\Services\gallery_upload_install_staged_original;
     use function Gallery\Services\upload_automation_store_images;
     use function GalleryWorkflow\check;
     use function GalleryWorkflow\fixtureDatabase;
@@ -82,6 +89,148 @@ namespace {
      * while leaving explicit head-reconciliation and multi-client allowance.
      */
     const APP_LINK_FIFO_FIXTURE_ORDINARY_ORIGINALS = 45;
+
+    /**
+     * Generate one operation in the production 32-hex identifier format.
+     * Type: int. Units: random bytes. Scope: photo receipt fixture.
+     * Consumers: app_link_test_photo_operation. Rationale: two hex characters per byte.
+     */
+    const APP_LINK_PHOTO_OPERATION_FIXTURE_ID_BYTES = 16;
+
+    /**
+     * Exercise durable operation admission and receipt rollback with the real images table.
+     *
+     * @param \PDO $pdo Owned connection to the disposable migrated database.
+     * @param int $galleryId Gallery created by this fixture.
+     * @param string $galleryPath Exact fixture gallery folder.
+     * @return void Verifies setup, scope isolation, SQL rollback and durable replay.
+     */
+    function app_link_test_photo_operation(\PDO $pdo, int $galleryId, string $galleryPath): void
+    {
+        $operation = bin2hex(random_bytes(APP_LINK_PHOTO_OPERATION_FIXTURE_ID_BYTES));
+        $principal = hash('sha256', 'fixture-upload-grant');
+        $other = hash('sha256', 'other-fixture-upload-grant');
+        $root = hash('sha256', $galleryPath);
+        $bytes = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0AAAAABJRU5ErkJggg==',
+            true,
+        );
+        check(is_string($bytes), 'The fixture needs exact original image bytes.');
+        $size = strlen($bytes);
+        $content = hash('sha256', $bytes);
+        $filename = 'receipt-fixture-' . $operation . '.png';
+        $request = hash('sha256', $filename);
+        $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gallery-photo-receipt-' . $operation;
+        check(mkdir($directory), 'Create a private receipt staging fixture directory.');
+        $source = $directory . DIRECTORY_SEPARATOR . 'incoming';
+        $temporary = $directory . DIRECTORY_SEPARATOR . '.original.tmp';
+        $target = $directory . DIRECTORY_SEPARATOR . $filename;
+        try {
+            photo_upload_operation_admit($operation, $principal, $galleryId, $root, $request, $content, $size);
+            photo_upload_operation_admit($operation, $other, $galleryId, $root, $content, $request, $size);
+            $row = photo_upload_operation_find($operation, $principal, $galleryId, $root);
+            check($row !== null && $row['request_hash'] === $request && $row['source_sha256'] === $content,
+                'Replay must preserve the original operation binding and content.');
+            check(photo_upload_operation_find($operation, $other, $galleryId, $root) === null,
+                'A different principal receives no operation details.');
+            check(file_put_contents($source, $bytes) === $size, 'Write the exact fixture original.');
+            $metadata = ['size' => $size, 'sha256' => $content];
+            $interrupted = new \RuntimeException('Fixture interruption after durable stage.');
+            try {
+                gallery_upload_install_staged_original(
+                    $source, $target, $temporary, $metadata,
+                    static function (string $phase, array $witness) use (
+                        $operation, $principal, $galleryId, $root, $filename, $interrupted,
+                    ): void {
+                        check($phase === 'installed_inode' && photo_upload_operation_stage(
+                            $operation, $principal, $galleryId, $root, $filename, $witness['dev'], $witness['ino'],
+                        ), 'An admitted operation records its installation witness.');
+                        throw $interrupted;
+                    },
+                    null, true,
+                );
+                check(false, 'The fixture must interrupt before publication.');
+            } catch (\RuntimeException $exception) {
+                if ($exception !== $interrupted) {
+                    throw $exception;
+                }
+            }
+            check(is_file($temporary) && !file_exists($target) && unlink($source),
+                'Interruption retains a private stage independently of the submitted file.');
+            $row = photo_upload_operation_find($operation, $principal, $galleryId, $root);
+            check($row !== null && $row['destination_name'] === $filename, 'Read back the exact stage.');
+            $witness = ['dev' => (int) $row['staged_device'], 'ino' => (int) $row['staged_inode']];
+            check(!photo_upload_operation_stage(
+                $operation, $principal, $galleryId, $root, 'other.png', $witness['dev'], $witness['ino'],
+            ), 'Replay cannot replace the physical witness.');
+            $noRestage = static function (string $phase, array $identity): void {
+                throw new \RuntimeException('Recovery unexpectedly replaced the staged witness.');
+            };
+            gallery_upload_install_staged_original($source, $target, $temporary, $metadata, $noRestage, $witness, true);
+            gallery_upload_install_staged_original($source, $target, $temporary, $metadata, $noRestage, $witness, true);
+            check(file_get_contents($target) === $bytes && !file_exists($temporary),
+                'Recovery publishes the witnessed original once and retains its exact bytes.');
+
+            $now = gmdate('Y-m-d H:i:s');
+            $fields = [
+                'gallery_id' => $galleryId,
+                'relative_path' => $filename,
+                'relative_path_hash' => hash('sha256', $filename),
+                'filename' => $filename,
+                'checksum_sha256' => $content,
+                'file_size' => $size,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+            $pdo->beginTransaction();
+            $wrongId = image_model_insert_scan_row(array_replace($fields, ['checksum_sha256' => $request]));
+            check(!photo_upload_operation_commit($operation, $principal, $galleryId, $root, $wrongId),
+                'A row with a different original checksum cannot be receipted.');
+            $pdo->rollBack();
+
+            $pdo->beginTransaction();
+            $rolledBack = image_model_insert_scan_row($fields);
+            check(photo_upload_operation_commit($operation, $principal, $galleryId, $root, $rolledBack),
+                'An exact image and receipt can share their transaction.');
+            $pdo->rollBack();
+            $row = photo_upload_operation_find($operation, $principal, $galleryId, $root);
+            check($row !== null && $row['image_id'] === null && $row['committed_at'] === null,
+                'SQL rollback leaves the witness and no success receipt.');
+
+            $pdo->beginTransaction();
+            $receiptId = image_model_insert_scan_row($fields);
+            check(photo_upload_operation_commit($operation, $principal, $galleryId, $root, $receiptId),
+                'An exact registration can record the first receipt after rollback.');
+            $pdo->commit();
+            $deleteImage = $pdo->prepare('DELETE FROM images WHERE id = ? AND gallery_id = ? AND relative_path_hash = ?');
+            $deleteImage->execute([$receiptId, $galleryId, $fields['relative_path_hash']]);
+            photo_upload_operation_admit($operation, $principal, $galleryId, $root, $request, $content, $size);
+            $row = photo_upload_operation_find($operation, $principal, $galleryId, $root);
+            check($row !== null && (int) $row['image_id'] === $receiptId && is_string($row['committed_at']),
+                'Replay returns the original receipt even after the image is removed.');
+            check(unlink($target) && file_put_contents($source, $bytes) === $size,
+                'Simulate removal of the published original followed by a replay with the same bytes.');
+            try {
+                gallery_upload_install_staged_original($source, $target, $temporary, $metadata, $noRestage, $witness, true);
+                check(false, 'An exact old witness alone cannot authorize a new physical installation.');
+            } catch (GalleryUploadStagingException) {
+                check(!file_exists($target) && !file_exists($temporary),
+                    'Recovery must retain the missing-target outcome when neither witnessed inode remains.');
+            }
+        } finally {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $pdo->prepare('DELETE FROM photo_upload_operations WHERE operation_id = ? AND principal_hash = ?')
+                ->execute([$operation, $principal]);
+            foreach ([$source, $temporary, $target] as $path) {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+            rmdir($directory);
+        }
+    }
 
     /** Observe the actual session timeout during fixture-owned scope DDL. */
     final class AppLinkScopeFixturePdo extends \PDO
@@ -424,6 +573,7 @@ namespace {
     require_once __DIR__ . '/../app/services/app_linking_recovery.php';
     require_once __DIR__ . '/../app/models/galleries.php';
     require_once __DIR__ . '/../app/models/images.php';
+    require_once __DIR__ . '/../app/models/photo_upload_operations.php';
     require_once __DIR__ . '/../app/models/upload_automation.php';
     require_once __DIR__ . '/../app/services/app_linking.php';
     require_once __DIR__ . '/../app/services/upload_automation.php';
@@ -553,6 +703,7 @@ namespace {
         $insertGallery->execute([$path, hash('sha256', $path), $path, 'Private fixture']);
         $galleryId = (int) $pdo->lastInsertId();
         check($galleryId > 0, 'An owned gallery fixture is required.');
+        app_link_test_photo_operation($pdo, $galleryId, $path);
         $page = gallery_model_linked_client_page(
             (int) $listingGrant['grant_id'], $userId, $listingToken, $issuer,
             $listingScope, $galleryId - 1, 2,

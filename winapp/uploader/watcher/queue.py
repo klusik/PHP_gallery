@@ -205,6 +205,22 @@ class WatchQueueItem:
     disposition: str = ''
     last_source_change: float = 0.0
     disposition_at: float = 0.0
+    photo_operation_gallery_id: int = 0
+    photo_operation_thumbnails: bool | None = None
+    photo_operation_reserved: bool = False
+
+    def record(self) -> dict[str, JsonValue]:
+        """Serialize this item without changing the shape of legacy-only rows.
+
+        Returns:
+            dict[str, JsonValue]: Exact persisted item including any selected
+                photo operation. Older consumers fail closed on that operation.
+        """
+        row = asdict(self)
+        if self.photo_operation_gallery_id == 0:
+            for name in ('photo_operation_gallery_id', 'photo_operation_thumbnails', 'photo_operation_reserved'):
+                row.pop(name)
+        return row
 
 
 def _queue_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
@@ -698,9 +714,9 @@ class WatchQueueStore:
                     except OSError:
                         source = WatchSource(value, '', 0, self.clock(), 0.0,
                                              self.clock(), 'legacy_unknown')
-                    row['items'].append(asdict(WatchQueueItem(
+                    row['items'].append(WatchQueueItem(
                         uuid.uuid4().hex, sequence, source,
-                    )))
+                    ).record())
                 row['next_sequence'] = len(pending) + 1
                 row['pending'] = pending
             elif (row.get('schema_version') != 2 or row.get('binding') != self.binding
@@ -1009,6 +1025,13 @@ class WatchQueueStore:
             or item.disposition not in ('', 'uploaded', 'duplicate',
                                         'confirmed_by_receipt', 'skipped_by_user')
                     or not isinstance(item.reason, str) or not isinstance(item.phase, str)
+                    or type(item.photo_operation_gallery_id) is not int
+                    or item.photo_operation_gallery_id < 0
+                    or type(item.photo_operation_reserved) is not bool
+                    or (item.photo_operation_gallery_id == 0 and (
+                        item.photo_operation_reserved or item.photo_operation_thumbnails is not None))
+                    or (item.photo_operation_gallery_id > 0 and (
+                        type(item.photo_operation_thumbnails) is not bool or not item.sha256 or item.source.size <= 0))
                     or (item.http_status is not None and (
                         type(item.http_status) is not int or not 100 <= item.http_status <= 599))
                     or any(type(value) not in (int, float) or not math.isfinite(value)
@@ -1276,7 +1299,7 @@ class WatchQueueStore:
             row['retained_stop'] = False
             updated = replace(current, state='preparing', phase='manual_approval',
                               inventory_ready=False, next_retry_at=0.0, reason='')
-            row['items'] = [asdict(updated) if raw['item_id'] == item.item_id else raw
+            row['items'] = [updated.record() if raw['item_id'] == item.item_id else raw
                             for raw in row['items']]
             row['pending'] = [raw['source']['path'] for raw in row['items']
                               if raw['state'] not in ('acknowledged', 'skipped')]
@@ -1333,7 +1356,7 @@ class WatchQueueStore:
                 raise ValueError('Approved FIFO head disappeared.')
             updated = replace(current, state='dispatching', phase='upload', reason='')
             row = copy.deepcopy(self.data)
-            row['items'] = [asdict(updated) if raw['item_id'] == item.item_id else raw
+            row['items'] = [updated.record() if raw['item_id'] == item.item_id else raw
                             for raw in row['items']]
             row['approved_upload'] = None
             for entry in reversed(row['approval_history']):
@@ -1423,7 +1446,8 @@ class WatchQueueStore:
                 approved_generation = (old is not None
                                        and isinstance(pending_approval, dict)
                                        and pending_approval.get('item_id') == old['item_id'])
-                if (old is not None and old['state'] != 'skipped' and old['state'] not in (
+                if (old is not None and not old.get('photo_operation_gallery_id') and old['state'] not in (
+                        'skipped',
                         'acknowledged', 'dispatching', 'uncertain')):
                     if approved_generation:
                         # A changed path generation is appended behind the
@@ -1433,9 +1457,9 @@ class WatchQueueStore:
                                 'Capture queue item capacity reached; '
                                 'unaccepted sources retained.'
                             )
-                        raw = asdict(WatchQueueItem(
+                        raw = WatchQueueItem(
                             uuid.uuid4().hex, row['next_sequence'], source,
-                        ))
+                        ).record()
                         row['items'].append(raw)
                         latest[source.path] = raw
                         row['next_sequence'] += 1
@@ -1456,9 +1480,9 @@ class WatchQueueStore:
                         'Capture queue item capacity reached; '
                         'unaccepted sources retained.'
                     )
-                raw = asdict(WatchQueueItem(
+                raw = WatchQueueItem(
                     uuid.uuid4().hex, row['next_sequence'], source,
-                ))
+                ).record()
                 row['items'].append(raw)
                 latest[source.path] = raw
                 row['next_sequence'] += 1
@@ -1514,7 +1538,8 @@ class WatchQueueStore:
             OSError: Durable publication fails.
         """
         allowed = {'state', 'sha256', 'attempts', 'next_retry_at', 'reason',
-                   'phase', 'http_status', 'inventory_ready', 'disposition'}
+                   'phase', 'http_status', 'inventory_ready', 'disposition',
+                   'photo_operation_gallery_id', 'photo_operation_thumbnails', 'photo_operation_reserved'}
         with self.lock:
             current = self.head()
             if (current is None or current.item_id != item.item_id
@@ -1522,6 +1547,16 @@ class WatchQueueStore:
                     or set(changes) - allowed):
                 raise ValueError('Only the current FIFO head may advance.')
             updated = replace(current, **changes)
+            if current.photo_operation_gallery_id and (
+                updated.photo_operation_gallery_id != current.photo_operation_gallery_id
+                or updated.photo_operation_thumbnails is not current.photo_operation_thumbnails
+                or updated.sha256 != current.sha256
+                or (current.photo_operation_reserved and not updated.photo_operation_reserved)
+            ):
+                raise ValueError('The selected photo upload operation cannot change.')
+            if (not current.photo_operation_gallery_id and updated.photo_operation_gallery_id
+                    and (current.state != 'preparing' or current.disposition or updated.photo_operation_reserved)):
+                raise ValueError('Photo operation selection requires an admitted pre-dispatch head.')
             if self.data.get('force_finished') is True:
                 live_success = (
                     current.state == 'dispatching'
@@ -1533,9 +1568,9 @@ class WatchQueueStore:
             if (updated.state == 'acknowledged'
                     or updated.disposition in ('confirmed_by_receipt', 'skipped_by_user')):
                 updated = replace(updated, disposition_at=self.clock())
-            self._item(asdict(updated))
+            self._item(updated.record())
             row = copy.deepcopy(self.data)
-            row['items'] = [asdict(updated) if raw['item_id'] == item.item_id else raw
+            row['items'] = [updated.record() if raw['item_id'] == item.item_id else raw
                             for raw in row['items']]
             approval = row.get('approved_upload')
             if (updated.state in ('acknowledged', 'skipped')

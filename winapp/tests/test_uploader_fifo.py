@@ -24,13 +24,14 @@ from typing import Callable
 from unittest import mock
 
 from watcher_test_support import load_main_module
-from uploader.models import JsonValue
+from uploader.models import JsonValue, PhotoUploadIdentity
+from uploader import http_transport
 from uploader.linking import LinkingError, LinkingResponseError
 from uploader.linked_upload import UploadPipelineLease
 from uploader.watcher import state as watcher_state
 from uploader import discovery as watch_discovery
 from uploader.watcher.queue import (
-    WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchSource, observe_watch_source,
+    WATCH_QUEUE_RETRY_SECONDS, WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchSource, observe_watch_source,
 )
 from uploader.watcher.health import WatchHealthCondition
 from uploader.watcher.workers import watcher as watcher_worker
@@ -60,6 +61,12 @@ FIFO_EVENT_POLL_SECONDS = 0.05
 # Rationale: Five minutes matches the queue retry ceiling and exceeds both
 # controlled wall-clock shifts without relying on real network time.
 INVENTORY_RETRY_AFTER_FIXTURE_SECONDS = 300
+
+# Purpose: Virtually sustain one outage well past maximum backoff.
+# Type: int. Units: attempts. Scope: one isolated FIFO transport fixture.
+# Consumers: test_long_outage_keeps_one_head_after_reaching_retry_cap.
+# Rationale: Twelve attempts reach the cap and exercise multiple capped waits.
+LONG_OUTAGE_FIXTURE_ATTEMPTS = 12
 
 # Purpose: Let a fixture hash remain physically held beyond the dispatch assertion.
 # Type: float. Units: seconds. Scope: one historical-read worker regression.
@@ -646,6 +653,91 @@ class UploaderFifoTests(unittest.TestCase):
         self.scan()
         self.assertEqual(['inventory', 'upload'], [stage for stage, _ in self.trace])
 
+    def test_long_outage_keeps_one_head_after_reaching_retry_cap(self) -> None:
+        """Keep exact FIFO intent through repeated capped server retries.
+
+        Returns:
+            None: The recovery sends both items once in order and consumes
+                only one inventory request per elapsed failed attempt.
+        """
+        source = self.create('outage-first.png')
+        later = self.create('outage-second.png')
+        self.worker._queue.reconcile([
+            observe_watch_source(source, self.births[source.name]),
+            observe_watch_source(later, self.births[later.name]),
+        ])
+        self.worker._queue._retry_jitter_sample = lambda: 0.0
+        ticks = [watcher_worker.time.monotonic()]
+        watcher_worker.time.monotonic = lambda: ticks[0]
+        endpoint = self.worker.config.gallery_url
+        head_id = self.worker._queue.head().item_id
+        refresh = self.worker.remote_inventory.refresh
+        refresh.side_effect = None
+        refresh.return_value = False
+        for attempt in range(LONG_OUTAGE_FIXTURE_ATTEMPTS):
+            self.worker.remote_inventory.last_error = LinkingResponseError(
+                'linking', 'app_linking_inventory', 504, 'json', 'http_status',
+            )
+            self.worker._consume_head(self.folder, endpoint)
+            head = self.worker._queue.head()
+            assert head is not None
+            self.assertEqual((head_id, 'retry_wait', attempt + 1), (head.item_id, head.state, head.attempts))
+            self.worker._consume_head(self.folder, endpoint)
+            self.assertEqual(attempt + 1, refresh.call_count)
+            delay = head.next_retry_at - self.now
+            self.assertLessEqual(delay, WATCH_QUEUE_RETRY_SECONDS[1])
+            self.now = head.next_retry_at
+            ticks[0] = self.worker._retry_monotonic_deadlines[head_id]
+        self.assertEqual(WATCH_QUEUE_RETRY_SECONDS[1], delay)
+        self.assertEqual([], self.trace)
+        refresh.side_effect = self.inventory
+        self.worker.remote_inventory.last_error = None
+        self.worker._consume_head(self.folder, endpoint)
+        self.worker._consume_head(self.folder, endpoint)
+        self.assertEqual(
+            [('inventory', source.name), ('upload', source.name),
+             ('inventory', later.name), ('upload', later.name)],
+            self.trace,
+        )
+        self.assertIsNone(self.worker._queue.head())
+
+    def test_temporarily_unavailable_original_waits_for_monotonic_retry(self) -> None:
+        """Resume the same original after source access returns and time jumps.
+
+        Returns:
+            None: No later request starts while the original is unavailable
+                or its exact monotonic deadline remains pending.
+        """
+        source = self.create('unavailable.png')
+        later = self.create('later.png')
+        self.worker._queue.reconcile([
+            observe_watch_source(source, self.births[source.name]),
+            observe_watch_source(later, self.births[later.name]),
+        ])
+        ticks = [watcher_worker.time.monotonic()]
+        watcher_worker.time.monotonic = lambda: ticks[0]
+        endpoint = self.worker.config.gallery_url
+        is_file = Path.is_file
+        with mock.patch.object(
+            Path, 'is_file', autospec=True, side_effect=lambda path: path != source and is_file(path),
+        ):
+            self.worker._consume_head(self.folder, endpoint)
+        head = self.worker._queue.head()
+        assert head is not None
+        self.assertEqual(('retry_wait', 'source'), (head.state, head.phase))
+        self.now = head.next_retry_at + INVENTORY_RETRY_AFTER_FIXTURE_SECONDS
+        self.worker._consume_head(self.folder, endpoint)
+        self.assertEqual([], self.trace)
+        ticks[0] = self.worker._retry_monotonic_deadlines[head.item_id]
+        self.worker._consume_head(self.folder, endpoint)
+        self.worker._consume_head(self.folder, endpoint)
+        self.assertEqual(
+            [('inventory', source.name), ('upload', source.name),
+             ('inventory', later.name), ('upload', later.name)],
+            self.trace,
+        )
+        self.assertEqual(b'unavailable.png', source.read_bytes())
+
     def test_unstable_head_prevents_every_later_request(self) -> None:
         """Retain a partial older file even when the newer file is stable.
 
@@ -698,6 +790,114 @@ class UploaderFifoTests(unittest.TestCase):
         self.assertEqual(before, self.trace)
         self.assertEqual('uncertain', self.worker._queue.head().state)
         self.assertTrue((self.folder / 'a.png').exists())
+
+    def test_reserved_photo_recovers_its_exact_receipt_without_resending(self) -> None:
+        """Recover a lost response using the durable capable head after reload.
+
+        Returns:
+            None: One POST and the exact status receipt acknowledge the head,
+                without a legacy replay or a user recovery action.
+        """
+        source = self.create('a.png')
+        self.worker._client_thumbnail_preference = False
+        self.worker.remote_inventory.photo_operation_gallery_id = 7
+        endpoint = 'https://gallery.example.test/index.php?page=upload_automation_upload'
+        submitted: list[PhotoUploadIdentity] = []
+        receipt_visible = False
+
+        def metadata_request(
+            _url: str, _key: str, request: dict[str, JsonValue], *,
+            before_request: Callable[[], None] | None,
+        ) -> tuple[dict[str, JsonValue], str]:
+            """Observe reservation or return a previously committed receipt.
+
+            Args:
+                _url (str): Captured endpoint for this synthetic connection.
+                _key (str): Captured fixture-only API key.
+                request (dict[str, JsonValue]): Request with action, operation_id,
+                    gallery_id and, on reservation, sha256, size and options.
+                before_request (Callable[[], None] | None): Optional active owner checkpoint.
+            Returns:
+                tuple[dict[str, JsonValue], str]: Scoped response with ok, state,
+                    operation_id, gallery_id and optional receipt, then endpoint.
+            """
+            self.trace.append((str(request['action']), str(request['operation_id'])))
+            payload: dict[str, JsonValue] = {
+                'ok': True, 'operation_id': request['operation_id'], 'gallery_id': request['gallery_id'],
+                'state': 'confirmed' if receipt_visible else ('unknown' if submitted else 'pending'),
+            }
+            if receipt_visible:
+                identity = submitted[0]
+                payload['receipt'] = {'image_id': 91, 'sha256': identity.sha256, 'size': identity.size}
+            return payload, endpoint
+
+        def commit_and_lose_reply(
+            _url: str, _key: str, _path: Path, _create_thumbnails: bool, *,
+            before_request: Callable[[], None] | None, expected_sha256: str, expected_size: int,
+            selected_endpoint: str, single_dispatch: bool, before_dispatch: Callable[[], None],
+            photo_operation: PhotoUploadIdentity,
+        ) -> dict[str, JsonValue]:
+            """Store the only mutation before losing the response.
+
+            Args:
+                _url (str): Authorized endpoint chosen by reservation.
+                _key (str): Fixture-only API key.
+                _path (Path): Exact original owned by the active queue.
+                _create_thumbnails (bool): Persisted derivative preference.
+                before_request (Callable[[], None] | None): Optional active owner checkpoint.
+                expected_sha256 (str): Verified original digest.
+                expected_size (int): Verified original size in bytes.
+                selected_endpoint (str): Exact endpoint confirmed by reservation.
+                single_dispatch (bool): Use only the selected endpoint.
+                before_dispatch (Callable[[], None]): Durable dispatch checkpoint.
+                photo_operation (PhotoUploadIdentity): Bound operation for reconciliation.
+            Returns:
+                dict[str, JsonValue]: Upload response with state and receipt.
+                    This fixture always raises before returning the response.
+            Raises:
+                LegacyUploadResponseError: Synthetic failure after server commitment.
+            """
+            identity = photo_operation
+            self.assertEqual((identity.sha256, identity.size), (expected_sha256, expected_size))
+            self.assertEqual(endpoint, selected_endpoint)
+            self.assertTrue(single_dispatch)
+            before_dispatch()
+            self.assertTrue(self.worker._queue.head().photo_operation_reserved)
+            submitted.append(identity)
+            raise http_transport.LegacyUploadResponseError(None)
+
+        with (
+            mock.patch.object(http_transport, 'post_json_resolved', side_effect=metadata_request),
+            mock.patch.object(http_transport, 'multipart_upload', side_effect=commit_and_lose_reply) as transport,
+        ):
+            self.scan()
+            head = self.worker._queue.head()
+            self.assertIsNotNone(head)
+            self.assertEqual('retry_wait', head.state)
+            self.assertTrue(head.photo_operation_reserved)
+            self.assertEqual(head.item_id, submitted[0].operation_id)
+            self.worker._queue.restore()
+            self.worker._retry_monotonic_deadlines.clear()
+            self.worker.remote_inventory.photo_operation_gallery_id = None
+            self.now = head.next_retry_at
+            self.scan()
+            head = self.worker._queue.head()
+            self.assertEqual('retry_wait', head.state)
+            self.assertEqual('photo_receipt', head.phase)
+            self.assertTrue(head.photo_operation_reserved)
+            receipt_visible = True
+            self.worker._retry_monotonic_deadlines.clear()
+            self.now = head.next_retry_at
+            self.scan()
+        transport.assert_called_once()
+        self.worker.upload_watched_file.assert_not_called()
+        self.assertEqual([
+            'inventory', 'photo_operation_reserve', 'photo_operation_status', 'photo_operation_status',
+        ], [
+            kind for kind, _value in self.trace
+        ])
+        self.assertEqual('acknowledged', self.worker._queue.items()[0].state)
+        self.assertEqual(b'a.png', source.read_bytes())
 
     def test_thumbnail_failure_is_retryable_without_any_upload(self) -> None:
         """Classify local preparation errors before the write-ahead dispatch marker.

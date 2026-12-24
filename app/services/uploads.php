@@ -43,11 +43,18 @@ use Throwable;
 use function Gallery\Core\is_dng_image_path;
 use function Gallery\Core\is_supported_image_path;
 use function Gallery\Core\normalize_relative_path;
+use function Gallery\Core\now_sql;
 use function Gallery\Core\path_inside;
 use function Gallery\Core\slugify;
 use function Gallery\Models\image_model_existing_ids_for_gallery;
 use function Gallery\Models\image_model_find_by_path_hash;
 use function Gallery\Models\image_model_relative_paths_for_gallery_ids;
+use function Gallery\Models\image_model_set_checksums_for_gallery_ids;
+use function Gallery\Models\photo_upload_operation_assert_independent;
+use function Gallery\Models\photo_upload_operation_commit;
+use function Gallery\Models\photo_upload_operation_find;
+use function Gallery\Models\photo_upload_operation_registration_transaction;
+use function Gallery\Models\photo_upload_operation_stage;
 
 require_once __DIR__ . '/gallery_edit_concurrency.php';
 
@@ -1946,4 +1953,272 @@ function store_uploaded_gallery_branding_asset_owned(
     $relative = 'branding/' . $stem . '.' . $extension;
     set_gallery_branding_asset_path($galleryId, $kind, $relative);
     return $relative;
+}
+
+/** Refuse staged original publication without exact filesystem evidence. */
+final class GalleryUploadStagingException extends RuntimeException
+{
+}
+
+/**
+ * Synchronize a directory entry before it can support a durable upload receipt.
+ *
+ * @param string $path Exact staged or published original pathname.
+ * @return void Returns after the containing directory has been synchronized.
+ * @throws GalleryUploadStagingException If the platform cannot confirm publication durability.
+ */
+function gallery_upload_sync_original_directory(string $path): void
+{
+    $directory = @fopen(dirname($path), 'rb');
+    if (!is_resource($directory)) {
+        throw new GalleryUploadStagingException('Could not open the original directory for synchronization.');
+    }
+    try {
+        if (!@fsync($directory)) {
+            throw new GalleryUploadStagingException('Could not synchronize the original directory.');
+        }
+    } finally {
+        fclose($directory);
+    }
+}
+
+/**
+ * Register an admitted companion original and atomically commit its receipt.
+ *
+ * @param array{id:int,folder_path:string} $gallery Target revalidated under the gallery writer.
+ * @param string $operationId Stable client operation identifier.
+ * @param string $principalHash Digest of the verified principal and upload scope.
+ * @param string $requestHash Digest of immutable upload request semantics.
+ * @param array{tmp_name:string,name:string,size:int} $entry Validated upload entry.
+ * @return int Stable image ID after its receipt and row commit.
+ * @throws Throwable If installation, registration or commitment cannot be confirmed.
+ * @internal The caller must retain the shared gallery writer through receipt commitment.
+ */
+function gallery_upload_register_operation_original(
+    array $gallery,
+    string $operationId,
+    string $principalHash,
+    string $requestHash,
+    array $entry,
+): int {
+    mutation_schema_assert_available(
+        photo_upload_operation_schema_status(), 'upload.photo_operation',
+        'Photo receipt storage requires the current schema.',
+        'Photo receipt storage could not be verified.',
+    );
+    mutation_schema_assert_available(
+        upload_ingestion_schema_status(), 'upload.photo_operation',
+        'Image registration requires the current schema.',
+        'Image registration storage could not be verified.',
+    );
+    thumbnail_metadata_preflight_write_schema('upload.photo_operation');
+    photo_upload_operation_assert_independent();
+
+    $original = gallery_upload_install_operation_original($gallery, $operationId, $principalHash, $requestHash, $entry);
+    $galleryId = $gallery['id'];
+    $galleryPath = $gallery['folder_path'];
+    $filename = $original['filename'];
+    $directory = gallery_upload_delegated_directory_identity($galleryPath)['directory'];
+    $path = $directory . DIRECTORY_SEPARATOR . $filename;
+    return photo_upload_operation_registration_transaction(static function () use (
+        $gallery, $galleryId, $galleryPath, $directory, $path, $filename, $original, $operationId, $principalHash,
+    ): int {
+        $sortOrder = next_gallery_image_sort_order($galleryId);
+        scan_gallery_image_file_entry(
+            $gallery, $directory, $path, $filename, exif_gps_schema_ready(), $sortOrder,
+            ['upload_fast_path' => true],
+        );
+        $row = uploaded_gallery_image_row_by_path($galleryId, $filename);
+        $imageId = (int) ($row['id'] ?? 0);
+        if ($imageId <= 0) {
+            throw new GalleryUploadStagingException('Could not register the installed photo upload original.');
+        }
+        image_model_set_checksums_for_gallery_ids($galleryId, [$imageId => $original['sha256']], now_sql());
+        if (!photo_upload_operation_commit($operationId, $principalHash, $galleryId, hash('sha256', $galleryPath), $imageId)) {
+            throw new GalleryUploadStagingException('Could not bind the photo upload receipt to its image row.');
+        }
+        return $imageId;
+    });
+}
+
+/**
+ * Publish the exact original for a durable companion upload reservation.
+ *
+ * @param array{id:int,folder_path:string} $gallery Target revalidated under the gallery writer.
+ * @param string $operationId Stable client operation identifier.
+ * @param string $principalHash Digest of the verified principal and upload scope.
+ * @param string $requestHash Digest of immutable upload request semantics.
+ * @param array{tmp_name:string,name:string,size:int} $entry Validated upload entry.
+ * @return array{filename:string,sha256:string,size:int} Exact original installed for row registration.
+ * @throws GalleryUploadStagingException If the operation or original is unavailable or conflicts.
+ * @internal The caller must retain the shared gallery writer through row registration.
+ */
+function gallery_upload_install_operation_original(
+    array $gallery,
+    string $operationId,
+    string $principalHash,
+    string $requestHash,
+    array $entry,
+): array {
+    if (preg_match('/\A[a-f0-9]{32}\z/D', $operationId) !== 1) {
+        throw new GalleryUploadStagingException('Invalid photo upload operation.');
+    }
+
+    $galleryPath = $gallery['folder_path'];
+    $galleryId = $gallery['id'];
+    $rootHash = hash('sha256', $galleryPath);
+    $operation = photo_upload_operation_find($operationId, $principalHash, $galleryId, $rootHash);
+    if ($operation === null || $operation['image_id'] !== null
+        || !hash_equals($operation['request_hash'], $requestHash)
+        || (int) $operation['source_size'] !== $entry['size']
+        || !hash_equals($operation['source_sha256'], (string) @hash_file('sha256', $entry['tmp_name']))
+    ) {
+        throw new GalleryUploadStagingException('Photo upload is unavailable or conflicts with its reservation.');
+    }
+
+    $directory = gallery_upload_delegated_directory_identity($galleryPath);
+    $filename = $operation['destination_name'];
+    $witness = null;
+    if ($filename === null) {
+        [$filename] = unique_gallery_upload_target($gallery, $entry['name']);
+        if (uploaded_gallery_image_row_by_path($galleryId, $filename) !== null) {
+            throw new GalleryUploadStagingException('Photo upload pathname is unavailable.');
+        }
+    } else {
+        if ($operation['staged_device'] === null || (int) $operation['staged_inode'] < 1) {
+            throw new GalleryUploadStagingException('Photo upload stage is inconsistent.');
+        }
+        $witness = ['dev' => (int) $operation['staged_device'], 'ino' => (int) $operation['staged_inode']];
+    }
+    if (normalize_relative_path($filename) !== $filename || str_contains($filename, '/')
+        || !is_supported_image_path($filename)
+    ) {
+        throw new GalleryUploadStagingException('Photo upload pathname is invalid.');
+    }
+
+    $prefix = $directory['directory'] . DIRECTORY_SEPARATOR;
+    $metadata = ['sha256' => $operation['source_sha256'], 'size' => (int) $operation['source_size']];
+    gallery_upload_install_staged_original(
+        $entry['tmp_name'], $prefix . $filename, $prefix . '.photo-operation-' . $operationId . '.tmp',
+        $metadata,
+        static function (string $phase, array $identity) use (
+            $operationId, $principalHash, $galleryId, $rootHash, $filename,
+        ): void {
+            if ($phase !== 'installed_inode' || !photo_upload_operation_stage(
+                $operationId, $principalHash, $galleryId, $rootHash, $filename, $identity['dev'], $identity['ino'],
+            )) {
+                throw new GalleryUploadStagingException('Could not retain the photo upload installation witness.');
+            }
+        },
+        $witness, true,
+    );
+    $operation = photo_upload_operation_find($operationId, $principalHash, $galleryId, $rootHash);
+    $proof = gallery_upload_delegated_file_identity($galleryPath, $filename);
+    if ($operation === null || $operation['destination_name'] !== $filename
+        || $proof['dev'] !== (int) $operation['staged_device'] || $proof['ino'] !== (int) $operation['staged_inode']
+        || $proof['size'] !== $metadata['size'] || array_intersect_key($proof, $directory) !== $directory
+        || !hash_equals($metadata['sha256'], (string) @hash_file('sha256', $prefix . $filename))
+        || gallery_upload_delegated_file_identity($galleryPath, $filename) !== $proof
+    ) {
+        throw new GalleryUploadStagingException('Could not verify the installed photo upload original.');
+    }
+
+    return ['filename' => $filename] + $metadata;
+}
+
+/**
+ * Install the original atomically after staging and verifying it on the target filesystem.
+ * @param string $source Verified upload staging source.
+ * @param string $target Exact reserved gallery filename.
+ * @param string $temporary Private sibling .tmp excluded from delivery and indexing.
+ * @param array{size:int,sha256:string} $metadata Expected complete-byte identity.
+ * @param callable(string,array<string,mixed>):void $checkpoint Persist the prepared inode before publishing it.
+ * @param array{dev:int,ino:int}|null $installedIdentity Prior install witness when recovering after interruption.
+ * @param bool $retainPrepared Retain verified staging across errors under the existing gallery writer.
+ * @return void Leaves the exact verified original at its reserved target or throws.
+ */
+function gallery_upload_install_staged_original(
+    string $source,
+    string $target,
+    string $temporary,
+    array $metadata,
+    callable $checkpoint,
+    ?array $installedIdentity,
+    bool $retainPrepared = false,
+): void {
+    clearstatcache(true, $target);
+    clearstatcache(true, $temporary);
+    if (is_link($target) || is_link($temporary)) {
+        throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+    }
+    if (file_exists($target)) {
+        $stat = @lstat($target);
+        if ($installedIdentity === null || !is_array($stat)
+            || $stat['dev'] !== $installedIdentity['dev']
+            || $stat['ino'] !== $installedIdentity['ino']
+            || !is_file($target) || $stat['size'] !== $metadata['size']
+            || !hash_equals($metadata['sha256'], (string) @hash_file('sha256', $target))
+        ) {
+            throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+        }
+        if ($retainPrepared) {
+            gallery_upload_sync_original_directory($target);
+        }
+        return;
+    }
+    if ($retainPrepared && $installedIdentity !== null) {
+        $staged = @lstat($temporary);
+        if (!is_array($staged) || !is_file($temporary)
+            || $staged['dev'] !== $installedIdentity['dev']
+            || $staged['ino'] !== $installedIdentity['ino']
+            || $staged['size'] !== $metadata['size']
+            || !hash_equals($metadata['sha256'], (string) @hash_file('sha256', $temporary))
+            || file_exists($target) || is_link($target) || !@rename($temporary, $target)
+        ) {
+            throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+        }
+        gallery_upload_sync_original_directory($target);
+        return;
+    }
+    if (file_exists($temporary) && (!is_file($temporary) || !@unlink($temporary))) {
+        throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+    }
+    $input = @fopen($source, 'rb');
+    $output = @fopen($temporary, 'xb');
+    try {
+        if (!is_resource($input) || !is_resource($output)) {
+            throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+        }
+        @chmod($temporary, 0600);
+        if (@stream_copy_to_stream($input, $output, $metadata['size'] + 1) !== $metadata['size']
+            || !@fflush($output) || !@fsync($output)
+            || !hash_equals($metadata['sha256'], (string) @hash_file('sha256', $temporary))
+        ) {
+            throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+        }
+        $stat = fstat($output);
+        if (!is_array($stat) || $stat['ino'] < 1) {
+            throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+        }
+        if ($retainPrepared) {
+            gallery_upload_sync_original_directory($temporary);
+        }
+        $checkpoint('installed_inode', ['dev' => $stat['dev'], 'ino' => $stat['ino']]);
+        if (file_exists($target) || is_link($target) || !@rename($temporary, $target)) {
+            throw new GalleryUploadStagingException('Could not verify or install the staged original.');
+        }
+        if ($retainPrepared) {
+            gallery_upload_sync_original_directory($target);
+        }
+    } finally {
+        if (is_resource($input)) {
+            fclose($input);
+        }
+        if (is_resource($output)) {
+            fclose($output);
+            if (!$retainPrepared && is_file($temporary)) {
+                @unlink($temporary);
+            }
+        }
+    }
 }

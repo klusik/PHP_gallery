@@ -116,6 +116,17 @@ try {
         ], JSON_THROW_ON_ERROR),
     ]);
     $smartId = (int) $pdo->lastInsertId();
+    $pdo->exec(
+        "INSERT INTO tags (name, slug, media_type, created_at, updated_at)
+         VALUES ('Browser appearance', 'browser-appearance', 'image', NOW(), NOW())",
+    );
+    $appearanceTagId = (int) $pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO gallery_tags (gallery_id, tag_id) VALUES (?, ?)')
+        ->execute([(int) $seed['root_id'], $appearanceTagId]);
+    $pdo->prepare(
+        'INSERT INTO image_tags (image_id, tag_id)
+         SELECT id, ? FROM images WHERE gallery_id = ? ORDER BY id LIMIT 1',
+    )->execute([$appearanceTagId, (int) $seed['root_id']]);
     $logEventKey = 'browser-log-' . $token;
     $severitySettingKey = 'admin_logs_severity_filter_json';
     $savedSeveritySetting = $pdo->prepare(

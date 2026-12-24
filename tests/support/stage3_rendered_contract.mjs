@@ -12,11 +12,11 @@
 /**
  * Inspect a rendered component in the browser, including dynamically mounted markup.
  * @param {Element|null} element Root selected by the audited workflow's independent feature hook.
- * @param {{family:string,state?:string,notice?:boolean,anchored?:boolean,mode?:string,hidden?:boolean,modal?:boolean}} expected Audited family, variant and observed workflow state expectations.
+ * @param {{family:string,state?:string,notice?:boolean,anchored?:boolean,adminScope?:boolean,mode?:string,hidden?:boolean,modal?:boolean}} expected Audited family, variant and observed workflow state expectations.
  * @return {string[]} Deterministic contract violations; empty for a compliant component.
  */
 export function stage3Violations(element, expected) {
-    const {family, state, notice = false, anchored = false, mode, hidden, modal} = expected;
+    const {family, state, notice = false, anchored = false, adminScope = false, mode, hidden, modal} = expected;
     const owner = 'ui-' + family;
     const errors = [];
     if (!element?.classList.contains(owner)) return ['family: expected .' + owner];
@@ -134,6 +134,10 @@ export function stage3Violations(element, expected) {
         }
         if (allowed) node.className = allowed;
     }
+    if (adminScope) {
+        if (!element.hasAttribute('data-ui-admin-scope')) errors.push('scope: expected Admin appearance');
+        reference.setAttribute('data-ui-admin-scope', '');
+    }
     if (variant) reference.classList.add(variant);
     if (element.hasAttribute('open')) reference.setAttribute('open', '');
     element.after(reference);
@@ -165,7 +169,7 @@ export function stage3Violations(element, expected) {
 /**
  * Serialize a production fixture check for isolated DevTools evaluation.
  * @param {string} selector Independent feature or catalog hook selecting the audited component.
- * @param {{family:string,state?:string,notice?:boolean,anchored?:boolean,mode?:string,hidden?:boolean,modal?:boolean}} expected Expected rendered contract.
+ * @param {{family:string,state?:string,notice?:boolean,anchored?:boolean,adminScope?:boolean,mode?:string,hidden?:boolean,modal?:boolean}} expected Expected rendered contract.
  * @return {string} JavaScript expression yielding the violation list.
  */
 export function stage3Expression(selector, expected) {

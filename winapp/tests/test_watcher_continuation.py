@@ -1001,7 +1001,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
 
         Returns:
             None: The original pending photo remains local and the running
-                shared finalizer cannot advance to analysis during publication.
+            shared finalizer cannot advance to analysis during publication.
+            A repeated request leaves the original publication and owner intact.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
@@ -1137,6 +1138,17 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                     self.assertTrue(saved_queue['force_finished'])
                     self.assertEqual([str(original)], saved_queue['pending'])
                     self.assertEqual(b'accepted before force finish', original.read_bytes())
+                    saved_plan_bytes = (session / 'completion.json').read_bytes()
+                    saved_queue_bytes = (session / 'watch-drain.json').read_bytes()
+                    # The mocked projection does not deliver a completion callback.
+                    with self.assertRaisesRegex(ValueError, 'pending-work identity changed'):
+                        capture.force_finish()
+                    self.assertEqual(saved_plan_bytes, (session / 'completion.json').read_bytes())
+                    self.assertEqual(saved_queue_bytes, (session / 'watch-drain.json').read_bytes())
+                    self.assertTrue(active_worker._transport_active.is_set())
+                    self.assertEqual(b'accepted before force finish', original.read_bytes())
+                    pipeline_native.verify.assert_called_once()
+                    active_worker.stop.assert_called_once()
                 finally:
                     if capture.lease is not None:
                         capture.lease.release()

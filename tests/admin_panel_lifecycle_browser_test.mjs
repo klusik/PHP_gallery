@@ -177,12 +177,17 @@ async function serveFixture(request, response) {
         catch { response.writeHead(500).end('Mouse fixture unavailable'); }
         return;
     }
+    if (pathname === '/fixture-native-post' && fixtureName === 'admin_panel_lifecycle.html' && request.method === 'POST') {
+        response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        request.pipe(response);
+        return;
+    }
     if (pathname === '/__key') {
         const parameters = new URL(request.url, 'http://localhost').searchParams;
         const key = parameters.get('key');
         if (!['Tab', 'Escape'].includes(key)
             && !(key === 'Enter' && ['gallery_creation.html',
-                'gallery_tags.html', 'gallery_display.html'].includes(fixtureName))) {
+                'gallery_tags.html', 'gallery_display.html', 'admin_panel_lifecycle.html'].includes(fixtureName))) {
             response.writeHead(400).end();
             return;
         }

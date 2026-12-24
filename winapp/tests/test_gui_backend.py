@@ -1792,3 +1792,33 @@ class QtStartupAndRecoveryTests(unittest.TestCase):
         self.assertEqual("startup_failed", qt_startup.supervise_qt_startup([
             sys.executable, "-c", script,
         ]))
+
+    def test_startup_handshake_respects_observed_child_exit(self) -> None:
+        """Check child exit alongside an exact startup acknowledgement.
+
+        Returns:
+            None: A native failure observed before readiness is accepted
+                produces a startup failure even after a valid report.
+        """
+        for state, exit_status, report_before_exit, expected in (
+            ("ready", -11, True, "startup_failed"),
+            ("ready", -11, False, "startup_failed"),
+            ("ready", None, True, None),
+            ("activated", 0, False, None),
+        ):
+            with self.subTest(state=state, exit_status=exit_status,
+                              report_before_exit=report_before_exit):
+                child = MagicMock()
+                child.poll.return_value = exit_status
+                report = {"nonce": "fixture", "state": state, "reason": None}
+                responses = [report] if report_before_exit else [{}, report]
+                with (
+                    patch.object(qt_startup.uuid, "uuid4",
+                                 return_value=SimpleNamespace(hex="fixture")),
+                    patch.object(qt_startup.subprocess, "Popen", return_value=child),
+                    patch.object(qt_startup, "_read_startup_document", side_effect=responses),
+                ):
+                    self.assertEqual(expected, qt_startup.supervise_qt_startup(["fixture"]))
+                child.kill.assert_not_called()
+                if expected is not None:
+                    child.wait.assert_called_once_with(timeout=qt_startup.QT_STARTUP_REAP_SECONDS)

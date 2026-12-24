@@ -178,7 +178,8 @@ def supervise_qt_startup(command: list[str]) -> QtStartupFailure | None:
         command (list[str]): Public launcher, original config and tray intent.
     Returns:
         QtStartupFailure | None: None when Qt is ready or an existing owner was
-            activated; otherwise an allowlisted startup refusal reason.
+            activated and no nonzero child exit has been observed; otherwise
+            an allowlisted startup refusal reason.
     Raises:
         OSError: A child could not be proven stopped after a refused startup.
     """
@@ -198,20 +199,24 @@ def supervise_qt_startup(command: list[str]) -> QtStartupFailure | None:
         try:
             while time.monotonic() < deadline:
                 report = _read_startup_document(directory / QT_STARTUP_RESPONSE)
+                exit_status = child.poll()
                 if report.get("nonce") == nonce:
                     state = report.get("state")
                     if state in ("ready", "activated") and report.get("reason") is None:
-                        return None
+                        if exit_status in (None, 0):
+                            return None
+                        break
                     reported_reason = report.get("reason")
                     if state == "refused" and reported_reason in QT_STARTUP_FAILURES:
                         reason = cast(QtStartupFailure, reported_reason)
                         break
-                if child.poll() is not None:
+                if exit_status is not None:
                     # Read once more in case the child published at the same time.
                     final = _read_startup_document(directory / QT_STARTUP_RESPONSE)
                     if final.get("nonce") == nonce:
                         state = final.get("state")
-                        if state in ("ready", "activated") and final.get("reason") is None:
+                        if (state in ("ready", "activated") and final.get("reason") is None
+                                and exit_status == 0):
                             return None
                         if state == "refused" and final.get("reason") in QT_STARTUP_FAILURES:
                             reason = cast(QtStartupFailure, final["reason"])

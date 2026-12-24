@@ -22,6 +22,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from queue import Full
 from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
 from .. import http_transport
@@ -33,17 +34,17 @@ from ..localization import gettext_noop
 from ..mode_admission import WorkKind
 from ..mode_coordinator import CoordinatedWork, GuiModeOwner, ModeConfigPort, ModeCoordinatorError
 from ..import_commands import (
-    ImportEvents, can_rebuild_import_queue, read_verified_import_retry,
+    ImportCompletion, ImportEvents, can_rebuild_import_queue, read_verified_import_retry,
 )
 from ..models import (
     ImportItem, ImportJob, ITEM_ACTIVE_STATES, LEGACY_UPLOAD_UNCERTAIN_REASON,
-    LINKED_UPLOAD_UNCERTAIN_REASON, RECOVERABLE_ITEM_STATES, JsonValue,
+    LINKED_UPLOAD_UNCERTAIN_REASON, RECOVERABLE_ITEM_STATES, JsonValue, PhotoUploadIdentity,
 )
 from ..state_store import (
     JobStateStore, TransientImportReadError, is_transient_local_read_error,
 )
 from ..watcher.health import WatchHealthFacts
-from ..watcher.queue import WatchQueueStore, WatchSource, observe_watch_source
+from ..watcher.queue import WatchQueueItem, WatchQueueStore, WatchSource, observe_watch_source
 from ..watcher import runtime, state as watcher_state
 from ..watcher.state import ConfigStore, WatcherConfig, capture_worker_config
 from ..watcher.workers import thumbnails
@@ -255,6 +256,7 @@ class ManualUploadThread(threading.Thread):
         self.import_job_id = job.id if job is not None else ""
         self._progress_lock = threading.Lock()
         self._progress_snapshot: ImportProgressSnapshot | None = None
+        self._import_completion: ImportCompletion | None = None
         self._progress_rows: dict[int, ImportItemView] = {}
         self._dirty_job_items: set[int] = set()
         self._fifo_rebuild_allowed = False
@@ -405,12 +407,19 @@ class ManualUploadThread(threading.Thread):
                 progress carries an ImportProgressSnapshot.
 
         Returns:
-            None: Enqueues the payload and current job identifier when present.
+            None: Enqueues the payload and job ID when present. A saturated
+                queue leaves terminal delivery to the verified completion slot.
         """
         event = {"kind": kind, "payload": dict(payload)}
         if self.job is not None:
             event["job_id"] = self.job.id
-        self.events.put(event)
+        if kind == 'job_completed' and self.latest_import_completion() is not None:
+            try:
+                self.events.put_nowait(event)
+            except Full:
+                logging.debug('Import completion remains available for worker observation.')
+        else:
+            self.events.put(event)
 
     def item_for_path(self, path: Path) -> Optional[ImportItem]:
         """Return the durable item record associated with one local path.
@@ -625,6 +634,16 @@ class ManualUploadThread(threading.Thread):
                 snapshot, items=tuple(self._progress_rows.values()), complete_rows=True,
             )
 
+    def latest_import_completion(self) -> ImportCompletion | None:
+        """Return terminal evidence retained after physical lease cleanup.
+
+        Returns:
+            ImportCompletion | None: This generation's in-memory terminal state,
+                or None until the worker has reached its cleanup boundary.
+        """
+        with self._progress_lock:
+            return self._import_completion
+
     def latest_import_retry_health(self) -> WatchHealthFacts | None:
         """Project a live Import retry without reading its durable queue.
 
@@ -766,18 +785,23 @@ class ManualUploadThread(threading.Thread):
             )
 
 
-    def emit(self, level: str, message: str) -> None:
+    def emit(self, level: str, message: str, *, wait: bool = True) -> None:
         """
         Send a status message to the GUI and persistent log.
 
         Args:
             level (str): Logging level name such as info, warning, or error.
             message (str): Human-readable status message.
+            wait (bool): Wait for room during normal progress. Terminal
+                diagnostics always reach the log and need no view to drain.
 
         Returns:
             None: Send a status message to the GUI and persistent log.
         """
-        self.events.put((level, message))
+        try:
+            self.events.put((level, message), block=wait)
+        except Full:
+            logging.debug('Import terminal diagnostic remains available in the log.')
         log_method = getattr(logging, level if level in {"debug", "info", "warning", "error"} else "info")
         log_method(message)
 
@@ -805,7 +829,7 @@ class ManualUploadThread(threading.Thread):
             self._run_owned()
             completed = True
         except (OSError, ValueError, RuntimeError) as exc:
-            self.emit('error', f'Import cannot acquire safe recovery state: {exc}')
+            self.emit('error', f'Import cannot acquire safe recovery state: {exc}', wait=False)
         finally:
             cleanup_errors = []
             if self._linked_lease is not None:
@@ -829,20 +853,25 @@ class ManualUploadThread(threading.Thread):
                         'error', 'Import ownership cleanup needs recovery: '
                         + ', '.join(f'{owner}={error}'
                                     for owner, error in cleanup_errors),
+                        wait=False,
                     )
                 except Exception:  # noqa: BLE001
                     logging.exception('Import ownership cleanup report was lost.')
             if self.import_job_id:
                 last_saved = self._progress_snapshot
                 paused = self._pause_committed and not cleanup_errors
+                completion = ImportCompletion(
+                    self.import_job_id, self.import_generation,
+                    self._cancel_requested and self._cancel_committed, paused,
+                    not completed or last_saved is None or not paused and not last_saved.finished_at,
+                )
+                with self._progress_lock:
+                    self._import_completion = completion
                 self.emit_structured("job_completed", {
-                    "generation": self.import_generation,
-                    "cancelled": self._cancel_requested and self._cancel_committed,
-                    "paused": paused,
-                    "needs_review": (
-                        not completed or last_saved is None
-                        or not paused and not last_saved.finished_at
-                    ),
+                    "generation": completion.generation,
+                    "cancelled": completion.cancelled,
+                    "paused": completion.paused,
+                    "needs_review": completion.needs_review,
                 })
 
     def _run_owned(self) -> None:
@@ -886,8 +915,10 @@ class ManualUploadThread(threading.Thread):
             self.emit('error', gettext_noop('Linked import requires a durable item recovery record.'))
             return
         if self.linked_state is not None and self.linked_state.has_unresolved_upload():
-            self.emit('error', LINKED_UPLOAD_UNCERTAIN_REASON)
-            return
+            owned_photo = self._linked_photo_operation_witness()
+            if owned_photo is None or self.linked_state.has_unresolved_upload(owned_photo=owned_photo):
+                self.emit('error', LINKED_UPLOAD_UNCERTAIN_REASON)
+                return
         if not self.paths:
             self.emit("warning", gettext_noop("No manual upload files were selected."))
             if self.job is not None:
@@ -1089,6 +1120,8 @@ class ManualUploadThread(threading.Thread):
                             'The saved Import outcome lacks a matching upload receipt; '
                             'review is required.',
                         )
+                    if head.photo_operation_gallery_id:
+                        _verify_import_photo_receipt(head, result)
                     # The accepted job acknowledgement was saved before its
                     # queue acknowledgement. Recover it locally, never by
                     # starting another transfer or treating inventory as proof.
@@ -1118,8 +1151,9 @@ class ManualUploadThread(threading.Thread):
                     self.completed_uploads += 1
                     completed.add(original.id)
                 current = journal.head()
-                if current is not None and current.state in (
-                        'uncertain', 'auth_required', 'blocked'):
+                if current is not None and (
+                        current.state in ('auth_required', 'blocked')
+                        or (current.state == 'uncertain' and not current.photo_operation_gallery_id)):
                     self.failed += 1
                     self.update_item(Path(current.source.path), 'failed_permanent',
                                      (LINKED_UPLOAD_UNCERTAIN_REASON if self.linked_target is not None
@@ -1142,6 +1176,31 @@ class ManualUploadThread(threading.Thread):
                             'Import is waiting for its original upload transport to finish; writer ownership is retained.'
                         ))
             self._fifo_consumer = None
+
+    def _linked_photo_operation_witness(self) -> tuple[str, str, str] | None:
+        """Identify at most one unresolved operation owned by this accepted Import.
+
+        Returns:
+            tuple[str, str, str] | None: Exact current path, digest and operation
+                ID, or None when this worker cannot observe the pending marker.
+        """
+        job = self.job
+        target = self.linked_target
+        if job is None or target is None:
+            return None
+        journal = _import_queue_for_binding(job, target.binding(), target)
+        try:
+            journal.restore(read_only=True)
+        except FileNotFoundError:
+            return None
+        head = journal.head()
+        if (head is None or not head.photo_operation_reserved
+                or head.photo_operation_gallery_id != target.gallery_id):
+            return None
+        item = self.item_for_path(Path(head.source.path))
+        if item is None or item.sha256 != head.sha256 or item.size != head.source.size:
+            return None
+        return head.source.path, head.sha256, head.item_id
 
     def preload_remote_inventory(self, upload_url: str) -> None:
         """
@@ -1815,6 +1874,33 @@ def _verify_initial_import_fifo(
             raise ValueError('An accepted Import source generation changed before Start.')
 
 
+def _verify_import_photo_receipt(entry: WatchQueueItem, result: dict[str, JsonValue]) -> None:
+    """Verify a persisted capable receipt against its original FIFO identity.
+
+    Args:
+        entry (WatchQueueItem): Exact reserved FIFO item with original digest and size.
+        result (dict[str, JsonValue]): Saved state, receipt and normalized image counts/IDs.
+    Returns:
+        None: The exact receipt can settle the local FIFO without network work.
+    Raises:
+        ValueError: Reservation, receipt, original or normalized counts conflict.
+    """
+    if not entry.photo_operation_reserved:
+        raise ValueError('The confirmed Import item lacks its photo reservation.')
+    identity = PhotoUploadIdentity(
+        entry.item_id, entry.photo_operation_gallery_id, entry.sha256, entry.source.size,
+    )
+    fields = {
+        key: value for key, value in result.items() if key not in ('uploaded', 'scanned', 'image_ids')
+    }
+    state, image_id = identity.observe(fields)
+    ids = result.get('image_ids')
+    if (state != 'confirmed' or type(image_id) is not int
+            or not isinstance(ids, list) or len(ids) != 1
+            or type(ids[0]) is not int or ids[0] != image_id):
+        raise ValueError('The saved Import receipt does not match its FIFO image.')
+
+
 def verified_running_import_sources(
     job: ImportJob, binding: str, scope: str, *,
     cancelled: threading.Event | None = None,
@@ -1828,8 +1914,9 @@ def verified_running_import_sources(
         cancelled (threading.Event | None): Optional passive preparation fence
             checked before each source hash; it grants no state mutation.
     Returns:
-        tuple[list[Path], int]: Original ordered item paths if every unresolved
-            head is provably pre-send, plus the number of ambiguous FIFO items.
+        tuple[list[Path], int]: Original ordered paths when unresolved work has
+            pre-send proof or a supported exact identity for server observation,
+            plus the count of legacy ambiguous items.
             A nonzero count means no worker may be admitted.
     Raises:
         OSError: The retained queue or an unresolved original source is unavailable.
@@ -1880,8 +1967,14 @@ def verified_running_import_sources(
                 raise ValueError('A confirmed Import item lacks its exact receipt.')
             acknowledged = (entry.state == 'acknowledged'
                             and entry.disposition == 'uploaded')
-            receipt_lag = (entry.state == 'uncertain' and current_head is not None
-                           and entry.item_id == current_head.item_id)
+            if entry.photo_operation_gallery_id:
+                _verify_import_photo_receipt(entry, receipt)
+            receipt_lag = (
+                current_head is not None and entry.item_id == current_head.item_id
+                and (entry.state == 'uncertain' or (
+                    entry.photo_operation_reserved and entry.state in ('preparing', 'retry_wait')
+                ))
+            )
             if not (acknowledged or receipt_lag):
                 raise ValueError('A confirmed Import receipt does not match its FIFO row.')
             result.append(Path(item.path))
@@ -1893,6 +1986,15 @@ def verified_running_import_sources(
                     or entry.state != 'acknowledged'
                     or entry.disposition != 'duplicate'):
                 raise ValueError('A duplicate Import result lacks exact FIFO evidence.')
+            result.append(Path(item.path))
+            continue
+        if (current_head is not None and entry.item_id == current_head.item_id
+                and entry.photo_operation_gallery_id > 0 and entry.photo_operation_reserved
+                and entry.state in ('preparing', 'dispatching', 'uncertain', 'retry_wait')
+                and item.state in ('queued', 'uploading') and not item.server_result
+                and item.sha256 == entry.sha256 and item.size == entry.source.size):
+            # The consumer observes this exact reservation before reading or
+            # sending an original. Unknown server evidence cannot create a new reservation.
             result.append(Path(item.path))
             continue
         if (entry.item_id in uncertain_item_ids
@@ -1912,9 +2014,17 @@ def verified_running_import_sources(
         if not re.fullmatch(r'[0-9a-f]{64}', item.sha256):
             raise ValueError('The accepted Import item has no exact source hash.')
         path = Path(item.path)
-        before = observe_watch_source(path, entry.source.first_seen)
-        digest = http_transport.sha256_file(path)
-        after = observe_watch_source(path, entry.source.first_seen)
+        try:
+            before = observe_watch_source(path, entry.source.first_seen)
+            digest = http_transport.sha256_file(path)
+            after = observe_watch_source(path, entry.source.first_seen)
+        except OSError as error:
+            if not isinstance(error, FileNotFoundError) and not is_transient_local_read_error(error):
+                raise
+            # This exact pre-dispatch slot can wait for its original. The live
+            # consumer still checks its recorded generation and digest before sending.
+            result.append(path)
+            continue
         if (before.signature != entry.source.signature
                 or after.signature != before.signature
                 or before.size != item.size or digest != item.sha256):

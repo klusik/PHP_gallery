@@ -677,8 +677,24 @@ contract_require(
 contract_count(
     $sidePanel,
     'fetch(renderedFormActionRequestUrl(form), {',
-    5,
+    4,
     'Expected current-origin normalization is missing from one or more side-panel form mutation fetches.',
+    $failures,
+    $checks,
+);
+
+contract_require(
+    $sidePanel,
+    'new URL(origin + renderedFormActionRequestUrl(form))',
+    'The shared edit and auxiliary transport must resolve rendered paths on the active origin.',
+    $failures,
+    $checks,
+);
+contract_count(
+    $sidePanel,
+    'await postAdminPanelForm(',
+    2,
+    'Both edit and auxiliary handlers must use the shared same-origin form transport.',
     $failures,
     $checks,
 );

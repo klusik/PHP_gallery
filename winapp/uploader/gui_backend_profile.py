@@ -118,7 +118,7 @@ class CaptureAdmission:
 
     blocked: bool = False
     pending: bool = False
-    uncertain: frozenset[tuple[str, str]] = frozenset()
+    uncertain: frozenset[tuple[str, str, str | None]] = frozenset()
     retry_target: GuiProfileRetryTarget | None = None
     retry_target_verified: bool = False
     retry_finish: StartupFinishCandidate | None = None
@@ -146,7 +146,7 @@ def _inspect_captures(
         ValueError: An existing plan or journal cannot be safely interpreted.
     """
     pending_capture = False
-    uncertain: set[tuple[str, str]] = set()
+    uncertain: set[tuple[str, str, str | None]] = set()
     retry_target: GuiProfileRetryTarget | None = None
     retry_target_verified = False
     retry_finish: StartupFinishCandidate | None = None
@@ -248,8 +248,8 @@ def _inspect_captures(
                 retry_finish = finish_candidate
             pending_capture = True
             head = queue.head()
-            if head is not None and head.state == 'uncertain' and head.sha256:
-                uncertain.add((head.source.path, head.sha256))
+            if head is not None and head.sha256 and (head.state == 'uncertain' or head.photo_operation_reserved):
+                uncertain.add((head.source.path, head.sha256, head.item_id if head.photo_operation_reserved else None))
         elif exists:
             row = WatchQueueStore.read_journal(journal)
             pending = row.get('pending')
@@ -287,7 +287,7 @@ def _inspect_captures(
 
 def _inspect_import_queue(
     profile: Path, job: ImportJob, binding: str, scope: str,
-) -> frozenset[tuple[str, str]] | None:
+) -> frozenset[tuple[str, str, str | None]] | None:
     """Verify an import's original selection and queue without normalization.
 
     Args:
@@ -296,8 +296,8 @@ def _inspect_import_queue(
         binding (str): Verification of the exact currently selected connection.
         scope (str): Original approved linked scope or empty for API-key uploads.
     Returns:
-        frozenset[tuple[str, str]] | None: Exact uncertain source/digest
-            witnesses, possibly empty. None means there is no verified owner.
+        frozenset[tuple[str, str, str | None]] | None: Exact unresolved source,
+            digest and optional operation witnesses. None means no verified owner.
     Raises:
         OSError: Journal or its path could not be read safely.
         ValueError: Queue contains invalid identity, scope or FIFO evidence.
@@ -323,17 +323,19 @@ def _inspect_import_queue(
             or queue.data.get('approved_upload')):
         return None
     original_by_path = {item.path: item for item in job.items}
-    uncertain: set[tuple[str, str]] = set()
+    uncertain: set[tuple[str, str, str | None]] = set()
+    head = queue.head()
     for item in queue.items():
-        if item.state != 'uncertain':
+        scoped_operation = head is not None and item.item_id == head.item_id and item.photo_operation_reserved
+        if item.state != 'uncertain' and not scoped_operation:
             continue
         original = original_by_path.get(item.source.path)
         if original is None or not item.sha256 or original.sha256 != item.sha256:
             return None
-        uncertain.add((item.source.path, item.sha256))
+        uncertain.add((item.source.path, item.sha256, item.item_id if scoped_operation else None))
     for original in job.items:
         if original.reason in (LEGACY_UPLOAD_UNCERTAIN_REASON, LINKED_UPLOAD_UNCERTAIN_REASON):
-            if (original.path, original.sha256) not in uncertain:
+            if not any((path, digest) == (original.path, original.sha256) for path, digest, _ in uncertain):
                 return None
     return frozenset(uncertain)
 
@@ -421,7 +423,7 @@ def inspect_gui_profile_work(
             recoverable = []
             paused_imports = []
             running_imports = []
-            import_uncertain: set[tuple[str, str]] = set()
+            import_uncertain: set[tuple[str, str, str | None]] = set()
             import_binding = capture_binding if capture_scope else legacy_import_binding
             queue_root = profile / 'import-queues'
             for job in jobs:
@@ -559,7 +561,12 @@ def inspect_gui_profile_work(
                     if (not isinstance(source, str) or not isinstance(digest, str)
                             or re.fullmatch(r'[a-f0-9]{64}', digest) is None):
                         return GuiProfileWork(True, refusal_stage=stage)
-                    witness = source, digest
+                    operation = failure.get('photo_operation_id')
+                    if operation is not None and (
+                        not isinstance(operation, str) or re.fullmatch(r'[a-f0-9]{32}', operation) is None
+                    ):
+                        return GuiProfileWork(True, refusal_stage=stage)
+                    witness = source, digest, operation
                     if history == capture_history and witness in capture.uncertain:
                         continue
                     if history == import_history and witness in import_uncertain:

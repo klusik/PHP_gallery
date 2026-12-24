@@ -300,6 +300,15 @@ function app_linking_discovery_capabilities(
     if (in_array('rolling_access', $capabilities, true)) {
         $capabilities[] = 'rolling_access:day-v1';
     }
+    try {
+        if (in_array('gallery:upload', $capabilities, true)
+            && PHP_OS_FAMILY !== 'Windows'
+            && photo_upload_operation_schema_status()['state'] === 'available') {
+            $capabilities[] = 'gallery:photo-operation-v1';
+        }
+    } catch (Throwable) {
+        // Keep ordinary linked uploads available when receipt storage cannot be verified.
+    }
     if (in_array('galleries:list', $capabilities, true)) {
         $capabilities[] = 'galleries:tree-v1';
         try {

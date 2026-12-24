@@ -20,24 +20,51 @@
  */
 
 :root,
-:where([data-theme-preview-page]) {
+:where(
+    [data-theme-preview-page],
+    .admin-side-panel, .picture-manager-toolbar, .public-reorder-toolbar,
+    .public-subgallery-sort-toolbar, .admin-account-notice, .public-render-profile,
+    .quick-photo-tag-popover, .public-gallery-benchmark,
+    .public-admin-edit-button, .public-admin-delete-form, .public-admin-visibility-menu,
+    .public-reorder-handle, .public-tag-admin-actions, .lightbox-description-edit-button,
+    [data-quick-photo-tag-trigger], [data-gallery-side-panel-link], [data-picture-manager-select],
+    [data-ui-admin-scope]
+) {
     --ui-control-height: 28px;
     --ui-touch-height: 44px;
     --ui-field-padding-x: 8px;
     --ui-surface-padding: 12px;
 }
 
-/* A draft reset restores the baseline even when Admin inherits a saved preset. */
-:where([data-theme-preview-page]) {
+/* Rebind inherited appearance presets at the boundary, leaving public CSS precedence intact. */
+:where(
+    [data-theme-preview-page],
+    .admin-side-panel, .picture-manager-toolbar, .public-reorder-toolbar,
+    .public-subgallery-sort-toolbar, .admin-account-notice, .public-render-profile,
+    .quick-photo-tag-popover, .public-gallery-benchmark,
+    .public-admin-edit-button, .public-admin-delete-form, .public-admin-visibility-menu,
+    .public-reorder-handle, .public-tag-admin-actions, .lightbox-description-edit-button,
+    [data-quick-photo-tag-trigger], [data-gallery-side-panel-link], [data-picture-manager-select],
+    [data-ui-admin-scope]
+) {
     --theme-component-radius: initial;
     --theme-component-panel-coverage: initial;
     --theme-component-shadow: initial;
 }
 
-/* Standalone Admin inputs derive from the project's neutral canvas, ink and brand.
-   A public document keeps the root palette supplied by its own stylesheet cascade. */
-:root.admin-document {
-    color-scheme: light;
+/* Bind the neutral palette on the Admin document and independent Admin roots.
+   Public launchers share these values while retaining their media-specific layout. */
+:root.admin-document,
+:where(
+    .admin-side-panel, .picture-manager-toolbar, .public-reorder-toolbar,
+    .public-subgallery-sort-toolbar, .admin-account-notice, .public-render-profile,
+    .quick-photo-tag-popover, .public-gallery-benchmark,
+    .public-admin-edit-button, .public-admin-delete-form, .public-admin-visibility-menu,
+    .public-reorder-handle, .public-tag-admin-actions, .lightbox-description-edit-button,
+    [data-quick-photo-tag-trigger], [data-gallery-side-panel-link], [data-picture-manager-select],
+    [data-ui-admin-scope]
+) {
+    --ui-admin-color-scheme: light;
     --paper: #f3f6fa;
     --panel: #fff;
     --ink: #182230;
@@ -51,7 +78,16 @@
 }
 
 :root,
-:where([data-ui-theme-scope]) {
+:where(
+    [data-ui-theme-scope],
+    .admin-side-panel, .picture-manager-toolbar, .public-reorder-toolbar,
+    .public-subgallery-sort-toolbar, .admin-account-notice, .public-render-profile,
+    .quick-photo-tag-popover, .public-gallery-benchmark,
+    .public-admin-edit-button, .public-admin-delete-form, .public-admin-visibility-menu,
+    .public-reorder-handle, .public-tag-admin-actions, .lightbox-description-edit-button,
+    [data-quick-photo-tag-trigger], [data-gallery-side-panel-link], [data-picture-manager-select],
+    [data-ui-admin-scope]
+) {
     --ui-text: var(--ink);
     --ui-text-muted: var(--muted);
     --ui-accent: var(--accent);
@@ -71,4 +107,27 @@
     --ui-surface-media: color-mix(in srgb, var(--panel) 82%, transparent);
     --ui-surface-radius: var(--theme-component-radius, min(var(--radius), 8px));
     --ui-surface-shadow: var(--theme-component-shadow, 0 8px 24px color-mix(in srgb, var(--ink) 12%, transparent));
+}
+
+/* Start a new inherited type context at mounted Admin roots. */
+.public-page :is(
+    .admin-side-panel, .picture-manager-toolbar, .public-reorder-toolbar,
+    .public-subgallery-sort-toolbar, .admin-account-notice, .public-render-profile,
+    .quick-photo-tag-popover, .public-gallery-benchmark,
+    .public-admin-delete-form, .public-admin-visibility-menu, .public-tag-admin-actions
+) {
+    color-scheme: var(--ui-admin-color-scheme);
+    font: normal var(--type-body-size)/var(--type-body-line-height) var(--font-family);
+}
+
+:root.admin-document {
+    color-scheme: var(--ui-admin-color-scheme);
+}
+
+.public-page :is(
+    .public-admin-edit-button, .public-reorder-handle, .lightbox-description-edit-button,
+    [data-quick-photo-tag-trigger], [data-gallery-side-panel-link], [data-picture-manager-select],
+    [data-ui-admin-scope]
+) {
+    font-family: var(--font-family);
 }

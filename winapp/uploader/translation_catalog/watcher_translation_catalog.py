@@ -102,6 +102,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "File preparation will be retried",
            "watch_health_retry_inventory": "Gallery inventory will be retried",
            "watch_health_retry_upload": "Upload will be retried",
+           "watch_photo_will_resume": "Upload will continue automatically.",
+           "watch_photo_receipt_wait": "Waiting for upload confirmation.",
            "watch_health_reason_uncertain_head": "Upload result is unknown; review this head",
            "watch_health_reason_authorization_required": "Reconnect to the same gallery",
            "watch_health_reason_blocked_head": "Current queue head is blocked",
@@ -212,6 +214,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_snapshot_failed": "Pending queue could not be read. No recovery decision is available.",
            "watch_recovery_decision_unexpected": "Recovery decision could not be completed. The item remains pending.",
            "watch_preferences_unverified": "The flight settings could not be checked. Showing the last known choices.",
+           "watch_recovery_auto_repair": "The saved decision will continue automatically.",
            "watch_recovery_intent_pending": "A saved recovery decision is still unresolved. Keep this session and its original files. Retry the saved decision only when the exact target and storage evidence are available.",
            "watch_recovery_retry_saved_decision": "Retry saved decision",
            "watch_recovery_decision_processing": "Saving the selected recovery decision…",
@@ -337,6 +340,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "Příprava souboru se zopakuje",
            "watch_health_retry_inventory": "Kontrola inventáře galerie se zopakuje",
            "watch_health_retry_upload": "Upload se zopakuje",
+           "watch_photo_will_resume": "Nahrávání bude automaticky pokračovat.",
+           "watch_photo_receipt_wait": "Čeká se na potvrzení nahrání.",
            "watch_health_reason_uncertain_head": "Výsledek uploadu není znám; zkontrolujte tuto položku",
            "watch_health_reason_authorization_required": "Znovu se připojte ke stejné galerii",
            "watch_health_reason_blocked_head": "Aktuální hlava fronty je blokována",
@@ -447,6 +452,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_snapshot_failed": "Čekající frontu nelze načíst. Rozhodnutí o obnově nejsou dostupná.",
            "watch_recovery_decision_unexpected": "Rozhodnutí o obnově se nepodařilo dokončit. Položka zůstává ve frontě.",
            "watch_preferences_unverified": "Nastavení letu se nepodařilo ověřit. Zobrazuji poslední známou volbu.",
+           "watch_recovery_auto_repair": "Uložené rozhodnutí se automaticky dokončí.",
            "watch_recovery_intent_pending": "Uložené rozhodnutí o obnově stále není vyřešeno. Ponechte tuto relaci i původní soubory. Zopakujte rozhodnutí až po zpřístupnění přesného cíle a úložiště.",
            "watch_recovery_retry_saved_decision": "Zopakovat uložené rozhodnutí",
            "watch_recovery_decision_processing": "Ukládá se zvolené rozhodnutí o obnově…",
@@ -572,6 +578,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "Dateivorbereitung wird wiederholt",
            "watch_health_retry_inventory": "Galerieabgleich wird wiederholt",
            "watch_health_retry_upload": "Upload wird wiederholt",
+           "watch_photo_will_resume": "Der Upload wird automatisch fortgesetzt.",
+           "watch_photo_receipt_wait": "Warte auf die Bestätigung des Uploads.",
            "watch_health_reason_uncertain_head": "Upload-Ergebnis unbekannt; diesen Eintrag prüfen",
            "watch_health_reason_authorization_required": "Mit derselben Galerie erneut verbinden",
            "watch_health_reason_blocked_head": "Aktueller Warteschlangenkopf ist blockiert",
@@ -682,6 +690,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_snapshot_failed": "Ausstehende Warteschlange konnte nicht gelesen werden. Keine Wiederherstellungsentscheidung verfügbar.",
            "watch_recovery_decision_unexpected": "Die Wiederherstellungsentscheidung konnte nicht abgeschlossen werden. Der Eintrag bleibt ausstehend.",
            "watch_preferences_unverified": "Die Flugeinstellungen konnten nicht geprüft werden. Die zuletzt bekannten Einstellungen werden angezeigt.",
+           "watch_recovery_auto_repair": "Die gespeicherte Entscheidung wird automatisch abgeschlossen.",
            "watch_recovery_intent_pending": "Eine gespeicherte Wiederherstellungsentscheidung ist noch ungeklärt. Behalten Sie diese Sitzung und die Originaldateien. Wiederholen Sie die Entscheidung erst, wenn das genaue Ziel und der Speicherzugriff verfügbar sind.",
            "watch_recovery_retry_saved_decision": "Gespeicherte Entscheidung wiederholen",
            "watch_recovery_decision_processing": "Die ausgewählte Wiederherstellungsentscheidung wird gespeichert…",
@@ -807,6 +816,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "Filförberedelsen kommer att försökas igen",
            "watch_health_retry_inventory": "Gallerikontrollen kommer att försökas igen",
            "watch_health_retry_upload": "Uppladdningen kommer att försökas igen",
+           "watch_photo_will_resume": "Uppladdningen fortsätter automatiskt.",
+           "watch_photo_receipt_wait": "Väntar på bekräftelse av uppladdningen.",
            "watch_health_reason_uncertain_head": "Uppladdningsresultatet är okänt; granska köns första post",
            "watch_health_reason_authorization_required": "Återanslut till samma galleri",
            "watch_health_reason_blocked_head": "Köns aktuella första post är blockerad",
@@ -917,6 +928,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_snapshot_failed": "Den väntande kön kunde inte läsas. Inget återställningsbeslut är tillgängligt.",
            "watch_recovery_decision_unexpected": "Återställningsbeslutet kunde inte slutföras. Objektet är fortfarande väntande.",
            "watch_preferences_unverified": "Flyginställningarna kunde inte kontrolleras. De senast kända valen visas.",
+           "watch_recovery_auto_repair": "Det sparade beslutet slutförs automatiskt.",
            "watch_recovery_intent_pending": "Ett sparat återställningsbeslut är fortfarande olöst. Behåll sessionen och originalfilerna. Försök igen först när exakt mål och lagringsåtkomst är tillgängliga.",
            "watch_recovery_retry_saved_decision": "Försök med sparat beslut igen",
            "watch_recovery_decision_processing": "Det valda återställningsbeslutet sparas…",
@@ -1018,6 +1030,9 @@ def format_fifo_retry_caption(facts: WatchHealthFacts | None, language: str) -> 
     """
     if not isinstance(facts, WatchHealthFacts) or facts.head_state != 'retry_wait':
         return ''
+    if facts.photo_operation_retry:
+        key = 'watch_photo_receipt_wait' if facts.head_phase == 'photo_receipt' else 'watch_photo_will_resume'
+        return recovery_text(language, key)
     if facts.physical_transport_active is True:
         return recovery_text(language, 'watch_health_reason_transport_active')
     health = project_watch_health(

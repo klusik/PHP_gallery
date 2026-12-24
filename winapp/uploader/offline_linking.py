@@ -37,7 +37,7 @@ from .linking.core import _valid_token
 from .linking.transport import _request_json
 from .linking import (
     ADMIN_PRELOAD_CAPABILITY, GALLERY_TREE_CAPABILITY,
-    SLIDING_ACCESS_CAPABILITY, THUMBNAIL_BATCH_CAPABILITY,
+    SLIDING_ACCESS_CAPABILITY, THUMBNAIL_BATCH_CAPABILITY, PHOTO_OPERATION_CAPABILITY,
     CLIENT_ID,
     GALLERIES_SCOPE,
     IDENTITY_SCOPE,
@@ -796,6 +796,7 @@ def restore_saved_offline_session(
         admin_preload_supported=ADMIN_PRELOAD_CAPABILITY in capabilities,
         gallery_tree_supported=GALLERY_TREE_CAPABILITY in capabilities,
         thumbnail_batch_supported=THUMBNAIL_BATCH_CAPABILITY in capabilities,
+        photo_operations_supported=PHOTO_OPERATION_CAPABILITY in capabilities,
         sliding_access_supported=SLIDING_ACCESS_CAPABILITY in capabilities,
     )
     try:
