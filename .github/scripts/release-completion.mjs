@@ -24,6 +24,7 @@ import {isAncestor,verifyFastForwardHistory} from './release-reconciliation.mjs'
 import {verifyPreparedAssets} from './release-asset-integrity.mjs';
 import {loadReleaseCoverage} from './coverage-artifacts.mjs';
 import {loadDraftAssets,fillDraftAssets} from './release-draft-assets.mjs';
+import {completionPhase,completionCount,startCompletionDiagnostics,finishCompletionDiagnostics} from './release-completion-diagnostics.mjs';
 import {synchronizeReleaseTree} from './release-linear-sync.mjs';
 
 /** Exact qualification, provenance, lifecycle and installer-impact fields owned by the gate.
@@ -212,6 +213,7 @@ export async function waitForMergeability(repository,number,candidate,previousMa
 export function completeRelease(record,repository,number,adapters={}) {
     const call=adapters.api ?? api;
     const git=adapters.git ?? command;
+    completionPhase('authorization');
     let pr=call('repos/'+repository+'/pulls/'+number);
     requireBotPullRequest(pr,repository,record.candidate_sha,'main');
     if (pr.head.ref!==record.branch || pr.base.repo?.full_name!==repository) throw new Error('BLOCKED foreign PR identity.');
@@ -227,6 +229,7 @@ export function completeRelease(record,repository,number,adapters={}) {
     const reviews=call('repos/'+repository+'/pulls/'+number+'/reviews?per_page=100');
     const approval=effectiveOwnerReview(reviews,{...pr,merged_at:pr.merged_at ?? new Date().toISOString()},repository.split('/')[0],record.candidate_sha);
     if (!approval) throw new Error('BLOCKED sole human owner approval of exact Q is missing.');
+    completionPhase('protected-merge');
     if (!pr.merged) {
         if (pr.state!=='open' || pr.base.sha!==record.initial_main_sha || main!==record.initial_main_sha
             || !pr.mergeable || !/^[a-f0-9]{40}$/.test(pr.merge_commit_sha ?? '')) throw new Error('BLOCKED main drift or release is not mergeable.');
@@ -248,6 +251,7 @@ export function completeRelease(record,repository,number,adapters={}) {
     const observed=inspectMergedPromotion(request,repository,{...adapters,api:call,record});
     if (observed.pr.number!==number) throw new Error('BLOCKED merged PR identity changed.');
     verifyCandidate(record,repository,{...adapters,publishedMainSha:observed.main.sha});
+    completionPhase('immutable-tag');
     const tag='v_'+record.version;
     const tags=call('repos/'+repository+'/git/matching-refs/tags/'+tag);
     if (!Array.isArray(tags)) throw new Error('BLOCKED immutable tag inventory unavailable.');
@@ -272,6 +276,7 @@ export function completeRelease(record,repository,number,adapters={}) {
             reviewed_sha:record.candidate_sha,merge_commit_sha:observed.pr.merge_commit_sha,
             merged_at:observed.pr.merged_at,approval:observed.ownerReview}};
     const result={state:'TAGGED',tag,main_sha:observed.main.sha,candidate_sha:record.candidate_sha,synchronization:'PENDING',detail:'',evidence};
+    completionPhase('develop-reconciliation');
     // Tag completion remains valid if a concurrent feature prevents the independent develop FF.
     try {
         requireOwnerRuleset(call,repository,'develop','Reviewed main-to-develop release reconciliation','Complete required CI matrix');
@@ -300,7 +305,7 @@ export function completeRelease(record,repository,number,adapters={}) {
             if (call('repos/'+repository+'/git/ref/heads/develop').object?.sha!==record.candidate_sha) throw new Error('BLOCKED develop differs after FF.');
             result.synchronization='RECONCILED_FF';
         }
-    } catch (error) {result.synchronization='BLOCKED_DEVELOP_POLICY_OR_RACE';result.detail=error.message;}
+    } catch (error) {completionCount('reconciliation_failures');result.synchronization='BLOCKED_DEVELOP_POLICY_OR_RACE';result.detail=error.message;}
     return result;
 }
 
@@ -395,6 +400,7 @@ export function prepareDraftRelease(record,repository,result,adapters={}) {
         // A failed response does not prove the create-only POST was rejected.
         // Read the complete inventory again without repeating any write; a verified
         // matching draft can continue, while a published release stays read-only.
+        completionCount('draft_create_readbacks');
         const recovered=existingRelease();
         if (recovered) return recovered;
         throw new Error('Draft create API failed for '+tag+' on verified M '+result.main_sha+': '+error.message,{cause:error});
@@ -445,6 +451,7 @@ export async function main() {
         await waitForMergeability(repository,pr.number,record.candidate_sha,record.initial_main_sha);
         const current=api('repos/'+repository+'/pulls/'+pr.number);
         verifyCandidate(record,repository,{publishedMainSha:current.merged?current.merge_commit_sha:undefined});
+        completionPhase('approval-observation');
         if (await observeApproval(record,repository,pr.number)==='PENDING') {
             const handoff=await retryDispatch(record,repository,pr.number,api,process.env.GITHUB_RUN_ID);
             output('GITHUB_STEP_SUMMARY','Exact-Q owner review remains pending; automatic continuation '+handoff+'.');
@@ -454,6 +461,7 @@ export async function main() {
     const result=await retryCompletion(record,repository,pr.number);
     let draftError=null;
     try {
+        completionPhase('draft-preparation');
         const draft=prepareDraftRelease(record,repository,result);
         result.draft_status=draft.status;
         result.draft_url=draft.url;
@@ -471,9 +479,11 @@ export async function main() {
         }
     } catch (error) {
         draftError=error;
+        completionCount('draft_failures');
         result.draft_status='DRAFT_PENDING';
         result.draft_error=error.message;
     } finally {
+        if (!draftError) completionPhase('retain-completion');
         // Preserve verified tag/merge evidence even if the optional draft API step fails.
         writeFileSync(resolve(process.env.RUNNER_TEMP,'release-completion.json'),JSON.stringify(result,null,2)+'\n');
         const proof=JSON.stringify(result.evidence,null,2)+'\n';
@@ -492,5 +502,9 @@ export async function main() {
     output('GITHUB_OUTPUT','draft_ready='+(result.draft_status==='DRAFT_READY'));
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
-    main().catch(error=>{process.stderr.write(error.message+'\n');process.exitCode=1;});
+    if (process.env.RELEASE_ACTION!=='open') startCompletionDiagnostics(line=>process.stdout.write(line+'\n'));
+    main().then(()=>finishCompletionDiagnostics(false),error=>{
+        finishCompletionDiagnostics(true);
+        process.stderr.write(error.message+'\n');process.exitCode=1;
+    });
 }

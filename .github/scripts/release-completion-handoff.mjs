@@ -11,6 +11,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {completionPhase,completionCount} from './release-completion-diagnostics.mjs';
 import {api,validateRequest,requireQualificationChecks} from './release-promotion.mjs';
 import {qualificationRequest,waitForMergeability,completeRelease} from './release-completion.mjs';
 import {requireBotPullRequest,effectiveOwnerReview} from './release-owner-authorization.mjs';
@@ -145,10 +146,13 @@ export async function observeApproval(record,repository,number,call=api,pause=mi
 export async function retryCompletion(record,repository,number,adapters={},pause=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds))) {
     for (let attempt=0;attempt<3;attempt++) {
         try {
+            completionPhase('mergeability');
             await waitForMergeability(repository,number,record.candidate_sha,record.initial_main_sha,adapters.api ?? api,pause);
             const result=completeRelease(record,repository,number,adapters);
             if (result.synchronization!=='BLOCKED_DEVELOP_POLICY_OR_RACE' || attempt===2) return result;
         } catch (error) {if (attempt===2) throw error;}
+        completionCount('completion_retries');
+        completionPhase('completion-recovery');
         await pause(10000);
     }
     throw new Error('BLOCKED completion retries exhausted.');

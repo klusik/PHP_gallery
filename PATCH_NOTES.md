@@ -1,5 +1,34 @@
 # Patch notes
 
+## Version 1.16.3
+
+This maintenance release gives maintainers phase-by-phase timing and transfer
+information for automatic release completion.
+
+### Highlights
+
+#### Release completion
+
+- Added lightweight release completion diagnostics for elapsed time, API
+  requests, and observed application payload bytes. [#658](https://github.com/klusik/PHP_gallery/issues/658)
+- Improved visibility into asset uploads, downloads, digest verification,
+  predecessor reuse, and recovery. [#476](https://github.com/klusik/PHP_gallery/issues/476)
+
+### Technical Details
+
+#### Release automation
+
+- Reused the existing transport and verification operations for measurement.
+  The release keeps its integrity, qualification, and authorization guarantees.
+- Added regression assertions for upload measurements, reuse of existing
+  assets, and full-byte verification when provider digests are unavailable.
+
+### User Impact
+
+- Maintainers can identify which release phases consume time and distinguish
+  measured payload bytes from transfers with unavailable byte counts.
+- Gallery visitor and administrator workflows are unchanged.
+
 ## Version 1.16.2
 
 This maintenance release improved development, qualification, and release efficiency without changing the Gallery’s user-facing functionality.

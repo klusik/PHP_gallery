@@ -177,6 +177,21 @@ tag
 is never moved. An interrupted merge/tag/draft sequence resumes from observed
 immutable state instead of rolling back or rebuilding the candidate.
 
+### Completion diagnostics
+
+The dispatched release workflow runs completion and its local modules from the
+exact Q checkout after authenticating the successful server qualification.
+The completion step logs monotonic phase milliseconds and explicit API calls,
+including repeated endpoints. Approval observation includes human waiting.
+Per-asset upload records report elapsed time and acknowledged body bytes.
+Binary download counters use complete response bytes captured by the transport.
+Partial or failed transfers, paginated CLI calls with opaque request counts,
+artifact extraction commands, redirects and HTTP/TLS overhead have unknown wire
+totals. Transfer totals exclude local file sizes and unavailable traffic.
+Digest-only verification, full-byte fallback, predecessor and draft asset
+reuse, and recovery counters describe operations already required by completion.
+Branch retirement reports separately in its existing workflow job.
+
 ## Develop synchronization, draft and attachments
 
 After verified M/tag, schema 4 requires unchanged selected develop A to be an

@@ -10,6 +10,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {startCompletionDiagnostics,finishCompletionDiagnostics} from '../../.github/scripts/release-completion-diagnostics.mjs';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {assetHash,downloadBytes,uploadBytes,qualificationAssets,loadDraftAssets,fillDraftAssets,verifyInstallerPair} from '../../.github/scripts/release-draft-assets.mjs';
@@ -27,6 +28,8 @@ const binaryAdapters={pause:milliseconds=>delays.push(milliseconds),spawn:(progr
     assert.equal(options.timeout,60000);assert.equal(options.maxBuffer,512*1024*1024);
     assert.deepEqual(args,['api',artifactPath]);return binarySuccess;
 }};
+const diagnostics=[];
+startCompletionDiagnostics(line=>diagnostics.push(line));
 assert.ok(downloadBytes(artifactPath,binaryAdapters).equals(completeBytes));
 assert.equal(binaryCalls,1);
 assert.ok(downloadBytes(assetPath,{spawn:(program,args)=>{
@@ -213,15 +216,26 @@ loaded.set('release-evidence.json',receipt);
 loaded.set('release-evidence.sha256',Buffer.from(assetHash(receipt)+'  release-evidence.json\n'));
 assert.throws(()=>fillDraftAssets(record,completion,7,new Map([...loaded].filter(([name])=>name!=='SHA256SUMS')),adapters),/incomplete/);
 inventoryReads=0;binaryAssetReads=0;
+finishCompletionDiagnostics(false);
+assert.match(diagnostics.join('\n'),/download_payload_bytes=\d+/);
+assert.match(diagnostics.join('\n'),/Release upload original.bin ms=\d+ payload_bytes=6/);
+diagnostics.length=0;
+startCompletionDiagnostics(line=>diagnostics.push(line));
 const fresh=fillDraftAssets(record,completion,7,loaded,adapters);
 assert.equal(fresh.status,'DRAFT_READY');
 assert.deepEqual(fresh.assets,[...uploaded.values()].map(({row:{name,size,digest}})=>({name,size,digest})));
 assert.equal(inventoryReads,2,'A fresh draft uses only the initial and final inventories.');
 assert.equal(binaryAssetReads,0,'Authenticated matching complete-file digests avoid binary readback.');
+finishCompletionDiagnostics(false);
+assert.match(diagnostics.join('\n'),/digest_only_checks=32/);
+diagnostics.length=0;
+startCompletionDiagnostics(line=>diagnostics.push(line));
 const count=uploadCount;
 inventoryReads=0;
 assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).count,16);
 assert.equal(uploadCount,count);assert.equal(binaryAssetReads,0);assert.equal(inventoryReads,2);
+finishCompletionDiagnostics(false);
+assert.match(diagnostics.join('\n'),/draft_assets_reused=16/);
 uploaded.clear();
 mode='interrupt';assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/missing release asset/);
 assert.equal(uploaded.size,0);
@@ -244,11 +258,16 @@ for (const digest of [null,'malformed digest']) {
     uploaded.clear();binaryAssetReads=0;
     const row=add('production.zip',loaded.get('production.zip'));
     row.digest=digest;
+    diagnostics.length=0;
+    startCompletionDiagnostics(line=>diagnostics.push(line));
     assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).status,'DRAFT_READY');
     assert.equal(binaryAssetReads,2,'Missing or invalid digests require full byte checks at both inventories.');
     const conflicting=Buffer.alloc(row.size);
     uploaded.set(row.id,{row,bytes:conflicting});
     assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/conflicting/);
+    finishCompletionDiagnostics(true);
+    assert.match(diagnostics.join('\n'),/failed_phase=asset-verification/);
+    assert.match(diagnostics.join('\n'),/full_byte_fallbacks=3/);
 }
 uploaded.clear();binaryAssetReads=0;
 const wrongDigest=add('production.zip',loaded.get('production.zip'));
