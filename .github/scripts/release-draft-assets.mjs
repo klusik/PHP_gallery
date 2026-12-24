@@ -11,9 +11,9 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {observedSpawn} from './github-api-transport.mjs';
 import {performance} from 'node:perf_hooks';
-import {completionPhase,completionCount,completionRequest,completionUpload} from './release-completion-diagnostics.mjs';
-import {spawnSync} from 'node:child_process';
+import {completionPhase,completionCount,recordOperation,measureOperation} from './release-completion-diagnostics.mjs';
 import {createHash} from 'node:crypto';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
@@ -99,10 +99,13 @@ export function downloadBytes(path,adapters={}) {
     // downloads require octet-stream to select file bytes rather than metadata.
     const args=['api',path,...(asset?['-H','Accept: application/octet-stream']:[])];
     for (let attempt=0;attempt<ASSET_TRANSFER_ATTEMPTS;attempt++) {
-        const response=(adapters.spawn ?? spawnSync)('gh',args,{encoding:null,timeout:60000,maxBuffer:MAX_ASSET_BYTES,shell:false});
-        completionRequest('GET',path);
+        const started=performance.now();
+        const response=observedSpawn('gh',args,{encoding:null,timeout:60000,maxBuffer:MAX_ASSET_BYTES,shell:false},adapters.spawn);
+        const complete=!response.error && response.status===0 && Buffer.isBuffer(response.stdout);
+        recordOperation('transfer','download',performance.now()-started,complete?'success':'failure',
+            complete?response.stdout.length:null);
         if (attempt) completionCount('download_retries');
-        if (!response.error && response.status===0 && Buffer.isBuffer(response.stdout)) {
+        if (complete) {
             completionCount('downloads');
             completionCount('download_payload_bytes',response.stdout.length);
             return response.stdout;
@@ -110,7 +113,7 @@ export function downloadBytes(path,adapters={}) {
         completionCount('download_attempts_unknown_bytes');
         const error=transferError('binary download '+path,response);
         if (!error.retryable || attempt===ASSET_TRANSFER_ATTEMPTS-1) throw error;
-        (adapters.pause ?? pauseTransfer)(ASSET_TRANSFER_DELAY_MS);
+        measureOperation('wait','retry-backoff',()=> (adapters.pause ?? pauseTransfer)(ASSET_TRANSFER_DELAY_MS));
     }
     throw new Error('BLOCKED binary attempts exhausted.');
 }
@@ -134,12 +137,11 @@ export function uploadBytes(repository,releaseId,name,bytes,adapters={}) {
         const args=['api',`https://uploads.github.com/repos/${repository}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`,
             '--method','POST','-H','Content-Type: application/octet-stream','-H','Content-Length: '+bytes.length,'--input',file];
         const started=performance.now();
-        const response=(adapters.spawn ?? spawnSync)('gh',args,{encoding:null,timeout:60000,maxBuffer:16*1024*1024,shell:false});
+        const response=observedSpawn('gh',args,{encoding:null,timeout:60000,maxBuffer:16*1024*1024,shell:false},adapters.spawn);
         const complete=!response.error && response.status===0;
-        completionRequest('POST',args[1]);
         completionCount(complete?'uploads':'upload_attempts_unknown_bytes');
         if (complete) completionCount('upload_payload_bytes',bytes.length);
-        completionUpload(name,performance.now()-started,complete?bytes.length:null);
+        recordOperation('transfer','upload',performance.now()-started,complete?'success':'failure',complete?bytes.length:null);
         if (response.error || response.status!==0) throw transferError('asset upload',response);
         try {return JSON.parse(response.stdout?.toString('utf8') ?? '');} catch {return null;}
     } finally {rmSync(directory,{recursive:true,force:true});}
@@ -201,7 +203,8 @@ export function qualificationAssets(record,name,owner,files,adapters={}) {
         || !Number.isFinite(Date.parse(job.started_at)) || !Number.isFinite(Date.parse(job.completed_at))) throw new Error('BLOCKED artifact provenance or attempt window differs: '+name);
     const bytes=download(`repos/${record.repository}/actions/artifacts/${metadata.id}/zip`);
     if (bytes.length!==metadata.size_in_bytes) throw new Error('BLOCKED artifact size differs: '+name);
-    const entries=parseVerifiedZip(bytes,metadata.digest,{allowedNames:files,maxBytes:MAX_ASSET_BYTES});
+    const entries=measureOperation('local','verify-extract-archive',()=>
+        parseVerifiedZip(bytes,metadata.digest,{allowedNames:files,maxBytes:MAX_ASSET_BYTES}));
     if (JSON.stringify(call(`repos/${record.repository}/actions/artifacts/${metadata.id}`))!==JSON.stringify(metadata)) throw new Error('BLOCKED artifact changed during download.');
     return entries;
 }
@@ -379,7 +382,7 @@ export function fillDraftAssets(record,completion,releaseId,files,adapters={}) {
             const row=confirmed ? response : inspect().get(name);
             if (verify(row,proof)) {verifiedIds.set(name,row.id);break;}
             if (failure?.retryable!==true || attempt===ASSET_TRANSFER_ATTEMPTS-1) throw new Error('BLOCKED missing release asset after upload: '+name+(failure?'; '+failure.message:''));
-            (adapters.pause ?? pauseTransfer)(ASSET_TRANSFER_DELAY_MS);
+            measureOperation('wait','retry-backoff',()=> (adapters.pause ?? pauseTransfer)(ASSET_TRANSFER_DELAY_MS));
         }
     }
     const final=inspect();

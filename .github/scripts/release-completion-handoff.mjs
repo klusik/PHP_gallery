@@ -11,7 +11,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {completionPhase,completionCount} from './release-completion-diagnostics.mjs';
+import {completionPhase,completionCount,measureWait} from './release-completion-diagnostics.mjs';
 import {api,validateRequest,requireQualificationChecks} from './release-promotion.mjs';
 import {qualificationRequest,waitForMergeability,completeRelease} from './release-completion.mjs';
 import {requireBotPullRequest,effectiveOwnerReview} from './release-owner-authorization.mjs';
@@ -92,7 +92,8 @@ export async function retryDispatch(record,repository,number,call=api,currentRun
     for (let attempt=0;attempt<3;attempt++) {
         try {return dispatchCompletion(record,repository,number,call,currentRun);}
         catch (error) {if (attempt===2) throw error;}
-        await pause(10000);
+        completionCount('handoff_retries');
+        await measureWait('retry-backoff',pause,10000);
     }
     throw new Error('BLOCKED dispatch retries exhausted.');
 }
@@ -109,6 +110,7 @@ export async function retryDispatch(record,repository,number,call=api,currentRun
 export async function observeApproval(record,repository,number,call=api,pause=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds)),probes=240) {
     if (!Number.isSafeInteger(probes) || probes<1 || probes>240) throw new Error('BLOCKED invalid approval wait bound.');
     for (let attempt=0;attempt<probes;attempt++) {
+        completionCount('approval_poll_iterations');
         for (let retry=0;retry<3;retry++) {
             try {
                 const pr=call('repos/'+repository+'/pulls/'+number);
@@ -128,9 +130,10 @@ export async function observeApproval(record,repository,number,call=api,pause=mi
                 if (effectiveOwnerReview(reviews,{...pr,merged_at:new Date().toISOString()},repository.split('/')[0],record.candidate_sha)) return 'READY';
                 break;
             } catch (error) {if (retry===2) throw error;}
-            await pause(10000);
+            completionCount('approval_read_retries');
+            await measureWait('retry-backoff',pause,10000);
         }
-        await pause(60000);
+        await measureWait('poll',pause,60000);
     }
     return 'PENDING';
 }
@@ -151,9 +154,9 @@ export async function retryCompletion(record,repository,number,adapters={},pause
             const result=completeRelease(record,repository,number,adapters);
             if (result.synchronization!=='BLOCKED_DEVELOP_POLICY_OR_RACE' || attempt===2) return result;
         } catch (error) {if (attempt===2) throw error;}
-        completionCount('completion_retries');
         completionPhase('completion-recovery');
-        await pause(10000);
+        completionCount('completion_retries');
+        await measureWait('retry-backoff',pause,10000);
     }
     throw new Error('BLOCKED completion retries exhausted.');
 }

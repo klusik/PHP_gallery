@@ -9,7 +9,8 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {appendFileSync,writeFileSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
+import {observedSpawn} from './github-api-transport.mjs';
+import {diagnoseCli} from './release-completion-diagnostics.mjs';
 
 /** GitHub workflow run API fields used by the diagnostics adapter.
  * @typedef {{id?:number|null,run_attempt?:number|null,html_url?:string|null,status?:string,conclusion?:string|null,created_at?:string|null,run_started_at?:string|null,updated_at?:string|null}} ProviderWorkflowRun
@@ -347,7 +348,7 @@ function runCli() {
         }
     };
     const api = (path) => {
-        const result = spawnSync('gh', ['api', path], {
+        const result = observedSpawn('gh', ['api', path], {
             encoding: 'utf8', timeout: DIAGNOSTIC_API_TIMEOUT_MS,
             maxBuffer: DIAGNOSTIC_API_MAX_BUFFER_BYTES, shell: false,
         });
@@ -436,4 +437,7 @@ function parseDependencyResults(value) {
     }
 }
 
-if (process.env.INTEGRATION_DIAGNOSTICS_CLI === 'true') runCli();
+if (process.env.INTEGRATION_DIAGNOSTICS_CLI === 'true') {
+    diagnoseCli('adverse-path-report');
+    runCli();
+}

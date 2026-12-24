@@ -11,6 +11,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {diagnoseCli} from './release-completion-diagnostics.mjs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {api,command,output} from './release-promotion.mjs';
@@ -129,5 +130,6 @@ export function main() {
     output('GITHUB_STEP_SUMMARY',JSON.stringify(result,null,2));
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+    diagnoseCli('release-initialization');
     try {main();} catch (error) {process.stderr.write(error.message+'\n');process.exitCode=1;}
 }

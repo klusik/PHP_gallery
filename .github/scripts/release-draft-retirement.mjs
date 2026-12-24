@@ -12,6 +12,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {diagnoseCli} from './release-completion-diagnostics.mjs';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -182,6 +183,7 @@ export function main() {
     output('GITHUB_STEP_SUMMARY','Release branch cleanup: '+outcome.state+'\n\n'+outcome.detail);
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+    diagnoseCli('release-cleanup');
     try {main();} catch (error) {
         output('GITHUB_STEP_SUMMARY','Release branch cleanup: BLOCKED\n\n'+error.message);
         process.stderr.write(error.message+'\n');process.exitCode=1;

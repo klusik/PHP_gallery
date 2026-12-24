@@ -374,6 +374,16 @@ test, artifact and cross-workflow wait durations only when the provider records
 expose those boundaries; otherwise report them as unavailable rather than
 estimating them.
 
+The selected workflow logs one `Operation diagnostics` JSON record per
+instrumented command process, including failure when the process can exit
+normally. Selection, preparation publication, independent BASIC, sealing,
+protected publication and cleanup recovery use the shared
+[release operation schema](RELEASE_LIFECYCLE.md#operation-diagnostics).
+Frozen-base evaluation, shell preparation and cleanup, hosted qualification
+and opaque Actions transfers also have provider step or job durations where
+available. An older authority revision only supplies its installed diagnostics.
+Use the immutable selected workflow and frozen base when attributing coverage.
+
 Portable WinApp retains a progress report through discovery and each partition.
 It identifies the last started child and its log when execution stops before the
 complete report. Required Chromium retains its existing per-fixture diagnostics.

@@ -24,7 +24,7 @@ import {isAncestor,verifyFastForwardHistory} from './release-reconciliation.mjs'
 import {verifyPreparedAssets} from './release-asset-integrity.mjs';
 import {loadReleaseCoverage} from './coverage-artifacts.mjs';
 import {loadDraftAssets,fillDraftAssets} from './release-draft-assets.mjs';
-import {completionPhase,completionCount,startCompletionDiagnostics,finishCompletionDiagnostics} from './release-completion-diagnostics.mjs';
+import {completionPhase,completionCount,diagnoseCli,measureWait} from './release-completion-diagnostics.mjs';
 import {synchronizeReleaseTree} from './release-linear-sync.mjs';
 
 /** Exact qualification, provenance, lifecycle and installer-impact fields owned by the gate.
@@ -189,6 +189,7 @@ export async function waitForMergeability(repository,number,candidate,previousMa
     // GitHub computes the test merge asynchronously. Thirty two-second waits
     // cover short metadata propagation without adding a second human action.
     for (let attempt=0;attempt<30;attempt++) {
+        completionCount('mergeability_poll_iterations');
         const pr=call('repos/'+repository+'/pulls/'+number);
         requireBotPullRequest(pr,repository,candidate,'main');
         if (pr.merged) return;
@@ -198,7 +199,7 @@ export async function waitForMergeability(repository,number,candidate,previousMa
         }
         if (pr.mergeable===false) throw new Error('BLOCKED release PR has merge conflicts.');
         if (pr.mergeable===true && /^[a-f0-9]{40}$/.test(pr.merge_commit_sha ?? '')) return;
-        await pause(2000);
+        await measureWait('poll',pause,2000);
     }
     throw new Error('BLOCKED GitHub merge preview remained unavailable within the bounded wait.');
 }
@@ -432,9 +433,8 @@ export async function main() {
                 output('GITHUB_STEP_SUMMARY','Approve the exact qualified release PR once: '+pr.html_url+'; completion '+handoff+'.');
                 return;
             } catch (error) {if (attempt===2) throw error;}
-            await new Promise(resolve=>{
-                setTimeout(resolve,RELEASE_PROPOSAL_RETRY_DELAY_MS);
-            });
+            completionCount('proposal_retries');
+            await measureWait('retry-backoff',ms=>new Promise(resolve=>setTimeout(resolve,ms)),RELEASE_PROPOSAL_RETRY_DELAY_MS);
         }
     }
     const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
@@ -502,9 +502,8 @@ export async function main() {
     output('GITHUB_OUTPUT','draft_ready='+(result.draft_status==='DRAFT_READY'));
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
-    if (process.env.RELEASE_ACTION!=='open') startCompletionDiagnostics(line=>process.stdout.write(line+'\n'));
-    main().then(()=>finishCompletionDiagnostics(false),error=>{
-        finishCompletionDiagnostics(true);
+    diagnoseCli(process.env.RELEASE_ACTION==='open'?'release-pr':'qualification');
+    main().catch(error=>{
         process.stderr.write(error.message+'\n');process.exitCode=1;
     });
 }

@@ -11,6 +11,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {diagnoseCli} from './release-completion-diagnostics.mjs';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -116,4 +117,7 @@ function main() {
     writeFileSync(process.env.OUTPUT_MATRIX_CHECK,JSON.stringify(matrixCheck,null,2)+'\n');
 }
 
-if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) main();
+if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+    diagnoseCli('release-qualification');
+    main();
+}
