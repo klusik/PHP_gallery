@@ -11,6 +11,8 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {performance} from 'node:perf_hooks';
+import {completionPhase,completionCount,completionRequest,completionUpload} from './release-completion-diagnostics.mjs';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
@@ -98,7 +100,14 @@ export function downloadBytes(path,adapters={}) {
     const args=['api',path,...(asset?['-H','Accept: application/octet-stream']:[])];
     for (let attempt=0;attempt<ASSET_TRANSFER_ATTEMPTS;attempt++) {
         const response=(adapters.spawn ?? spawnSync)('gh',args,{encoding:null,timeout:60000,maxBuffer:MAX_ASSET_BYTES,shell:false});
-        if (!response.error && response.status===0 && Buffer.isBuffer(response.stdout)) return response.stdout;
+        completionRequest('GET',path);
+        if (attempt) completionCount('download_retries');
+        if (!response.error && response.status===0 && Buffer.isBuffer(response.stdout)) {
+            completionCount('downloads');
+            completionCount('download_payload_bytes',response.stdout.length);
+            return response.stdout;
+        }
+        completionCount('download_attempts_unknown_bytes');
         const error=transferError('binary download '+path,response);
         if (!error.retryable || attempt===ASSET_TRANSFER_ATTEMPTS-1) throw error;
         (adapters.pause ?? pauseTransfer)(ASSET_TRANSFER_DELAY_MS);
@@ -124,7 +133,13 @@ export function uploadBytes(repository,releaseId,name,bytes,adapters={}) {
         // GitHub requires a known length for the original binary upload body.
         const args=['api',`https://uploads.github.com/repos/${repository}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`,
             '--method','POST','-H','Content-Type: application/octet-stream','-H','Content-Length: '+bytes.length,'--input',file];
+        const started=performance.now();
         const response=(adapters.spawn ?? spawnSync)('gh',args,{encoding:null,timeout:60000,maxBuffer:16*1024*1024,shell:false});
+        const complete=!response.error && response.status===0;
+        completionRequest('POST',args[1]);
+        completionCount(complete?'uploads':'upload_attempts_unknown_bytes');
+        if (complete) completionCount('upload_payload_bytes',bytes.length);
+        completionUpload(name,performance.now()-started,complete?bytes.length:null);
         if (response.error || response.status!==0) throw transferError('asset upload',response);
         try {return JSON.parse(response.stdout?.toString('utf8') ?? '');} catch {return null;}
     } finally {rmSync(directory,{recursive:true,force:true});}
@@ -228,6 +243,7 @@ export function loadDraftAssets(record,adapters={}) {
     const call=adapters.api ?? api,git=adapters.git ?? command;
     const names=['production.zip','core-manifest.json','production-files.json','release-metadata.json','release-notes.md',
         'qualification-evidence.zip','SHA256SUMS','final-integrity.json','PHP_Gallery_Manual.pdf','PHP_Gallery_Manual_CZ.pdf','PHP_Gallery_Manual_DE.pdf','PHP_Gallery_Manual_SV.pdf'];
+    completionPhase('distribution-artifacts');
     const entries=qualificationAssets(record,'manual-release-assets','Prepare manual release assets',names,adapters);
     verifyPreparedAssets(entries,record.candidate_sha,record.source_base);
     const binding=JSON.parse(entries.get('final-integrity.json').toString('utf8'));
@@ -247,6 +263,7 @@ export function loadDraftAssets(record,adapters={}) {
     if (record.installer_required===true || record.installer_required===undefined && record.winapp_changed===true) {
         pair=qualificationAssets(record,'manual-winapp-installer','Prepare Windows companion installer',[installerName,'winapp-update.json'],adapters);
     } else if (record.installer_required===false || record.winapp_changed===false) {
+        completionPhase('predecessor-installer');
         const previous=call(`repos/${record.repository}/releases/tags/${record.previous_stable_tag}`);
         if (previous.draft!==false || previous.prerelease!==false || previous.tag_name!==record.previous_stable_tag
             || peelReleaseTag(call,record.repository,record.previous_stable_tag).commit_sha!==record.previous_stable_sha
@@ -263,6 +280,7 @@ export function loadDraftAssets(record,adapters={}) {
             const matches=previous.assets?.filter(asset=>asset.name===name);
             if (matches?.length!==1) throw new Error('BLOCKED predecessor companion asset missing or ambiguous: '+name);
             pair.set(name,releaseAssetBytes(record.repository,matches[0],adapters));
+            completionCount('predecessor_assets_reused');
         }
     } else throw new Error('BLOCKED unknown installer policy.');
     verifyInstallerPair(pair,version);
@@ -297,6 +315,7 @@ export function fillDraftAssets(record,completion,releaseId,files,adapters={}) {
         if (release.draft!==true) throw new Error('BLOCKED published release is immutable.');
     };
     const inspect=()=>{
+        completionPhase('draft-inventory');
         checkDraft();
         const byName=new Map(),ids=new Set();
         for (let page=1;page<=10;page++) {
@@ -315,14 +334,20 @@ export function fillDraftAssets(record,completion,releaseId,files,adapters={}) {
         throw new Error('BLOCKED release asset inventory exceeded bound.');
     };
     const verify=(asset,proof,id)=>{
+        completionPhase('asset-verification');
         if (!asset) return false;
         if (!Number.isSafeInteger(asset.id) || asset.id<1 || asset.state!=='uploaded'
             || (id!==undefined && asset.id!==id)) throw new Error('BLOCKED incomplete or changed release asset identity: '+proof.name);
         // GitHub hashes the full upload. Compare against the authenticated local bytes;
         // only absent or malformed metadata needs complete binary readback.
-        const digestMatches=()=>/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')
-            ? asset.digest===proof.digest
-            : (adapters.download ?? downloadBytes)(`repos/${repository}/releases/assets/${asset.id}`).equals(files.get(proof.name));
+        const digestMatches=()=>{
+            if (/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')) {
+                completionCount('digest_only_checks');
+                return asset.digest===proof.digest;
+            }
+            completionCount('full_byte_fallbacks');
+            return (adapters.download ?? downloadBytes)(`repos/${repository}/releases/assets/${asset.id}`).equals(files.get(proof.name));
+        };
         if (asset.size!==proof.size || !digestMatches()) throw new Error('BLOCKED conflicting release asset: '+proof.name);
         return true;
     };
@@ -335,7 +360,7 @@ export function fillDraftAssets(record,completion,releaseId,files,adapters={}) {
         const proof={name,size:bytes.length,digest:'sha256:'+assetHash(bytes)};
         assets.push(proof);
         const row=initial.get(name);
-        if (verify(row,proof)) verifiedIds.set(name,row.id);
+        if (verify(row,proof)) {verifiedIds.set(name,row.id);completionCount('draft_assets_reused');}
     }
     for (const proof of assets) {
         const {name}=proof;
@@ -343,12 +368,15 @@ export function fillDraftAssets(record,completion,releaseId,files,adapters={}) {
         for (let attempt=0;attempt<ASSET_TRANSFER_ATTEMPTS;attempt++) {
             const existing=attempt===0 ? undefined : inspect().get(name);
             if (verify(existing,proof)) {verifiedIds.set(name,existing.id);break;}
+            completionPhase('asset-upload');
             if (attempt===0) checkDraft();
+            else completionCount('upload_retries');
             let response,failure;
             try {response=(adapters.upload ?? uploadBytes)(repository,releaseId,name,files.get(name));} catch (error) {failure=error;}
             // Reconcile unknown responses and concurrent create-only collisions through GitHub.
-            const row=response?.name===name && Number.isSafeInteger(response.id) && response.state==='uploaded'
-                ? response : inspect().get(name);
+            const confirmed=response?.name===name && Number.isSafeInteger(response.id) && response.state==='uploaded';
+            if (!confirmed) completionCount('upload_readbacks');
+            const row=confirmed ? response : inspect().get(name);
             if (verify(row,proof)) {verifiedIds.set(name,row.id);break;}
             if (failure?.retryable!==true || attempt===ASSET_TRANSFER_ATTEMPTS-1) throw new Error('BLOCKED missing release asset after upload: '+name+(failure?'; '+failure.message:''));
             (adapters.pause ?? pauseTransfer)(ASSET_TRANSFER_DELAY_MS);

@@ -12,6 +12,7 @@
  */
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {completionCount,completionRequest} from './release-completion-diagnostics.mjs';
 import {api} from './github-api-transport.mjs';
 import {parseVerifiedZip} from './artifact-data.mjs';
 
@@ -50,11 +51,16 @@ const COLLECTION_MAX_PAGES=5;
  * @returns {Buffer} Complete raw archive; nonzero, timeout or oversized responses throw.
  */
 function downloadArchive(repository,artifactId) {
-    const result=spawnSync('gh',['api',`repos/${repository}/actions/artifacts/${artifactId}/zip`],
+    const path=`repos/${repository}/actions/artifacts/${artifactId}/zip`;
+    const result=spawnSync('gh',['api',path],
         {encoding:null,timeout:ARTIFACT_DOWNLOAD_TIMEOUT_MS,maxBuffer:MAX_ARTIFACT_BYTES,shell:false});
+    completionRequest('GET',path);
     if (result.error || result.status!==0 || !Buffer.isBuffer(result.stdout)) {
+        completionCount('download_attempts_unknown_bytes');
         throw new Error('BLOCKED complete hosted artifact transport failed.');
     }
+    completionCount('downloads');
+    completionCount('download_payload_bytes',result.stdout.length);
     return result.stdout;
 }
 

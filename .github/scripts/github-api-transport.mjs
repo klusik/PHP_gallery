@@ -11,6 +11,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {spawnSync} from 'node:child_process';
+import {completionCount,completionRequest} from './release-completion-diagnostics.mjs';
 
 /** Bound one command process before a hosted transport can hang its caller.
  * Type: number. Units: milliseconds. Scope: one literal child process.
@@ -36,6 +37,15 @@ const COMMAND_MAX_BUFFER_BYTES=16*1024*1024;
 export function command(executable,args,input=null) {
     const result=spawnSync(executable,args,{encoding:'utf8',input,
         timeout:COMMAND_TIMEOUT_MS,maxBuffer:COMMAND_MAX_BUFFER_BYTES});
+    if (executable==='gh' && args[0]==='api') {
+        const method=args.indexOf('--method');
+        if (!args.includes('--paginate')) completionRequest(method===-1?'GET':args[method+1],args[1]);
+        else completionCount('paginated_api_calls_unknown_requests');
+    }
+    if (executable==='gh' && args[0]==='run' && args[1]==='download') {
+        completionCount('opaque_download_attempts');
+        if (!result.error && result.status===0) completionCount('downloads_unknown_bytes');
+    }
     if (result.error || result.status!==0) {
         const stderr=result.stderr ?? '';
         const denied=executable==='gh' && args[0]==='api' && /HTTP (401|403)/.test(stderr);
