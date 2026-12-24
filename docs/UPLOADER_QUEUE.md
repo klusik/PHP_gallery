@@ -581,6 +581,13 @@ the original the operator chose to keep.
 
 ### Force finish and operation ownership
 
+Startup can finish publishing the local plan after a durable Force Finish
+queue marker when one pending plan, target and scope match exactly. The
+existing workspace and upload leases fence this repair. It reuses the saved
+force timestamp, leaves the admission cutoff and original bytes in place,
+and does not dispatch photos or resume flight analysis. Missing, changed or
+competing evidence remains available for review.
+
 **Force finish** closes logical capture/finalization even when graceful Finish
 times out or a worker does not return. It stops new admission and dispatch
 immediately and publishes a durable, terminal `force_finished` decision for the

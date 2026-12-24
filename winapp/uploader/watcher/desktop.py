@@ -1341,7 +1341,7 @@ class DesktopCapture:
         self, intent: StartupFinishIntent,
         expected_binding: str | None = None,
     ) -> StartupFinishAttempt:
-        """Resume one exact persisted ordinary Finish through the shared owner.
+        """Resume one exact persisted Finish or repair an interrupted local closure.
 
         Args:
             intent (StartupFinishIntent): Shared cancellation/admission arbitration.
@@ -1388,8 +1388,18 @@ class DesktopCapture:
             if isinstance(error.__cause__, OSError):
                 return StartupFinishAttempt(binding, False, retry_io=True)
             return StartupFinishAttempt(binding, False)
-        if candidate is None or intent.is_set() or self.snapshot().alive:
+        if intent.is_set() or self.snapshot().alive:
             return StartupFinishAttempt(binding, False)
+        if candidate is None:
+            if candidate_pin is not None or needs_restore:
+                return StartupFinishAttempt(binding, False)
+            try:
+                repaired = self._resume_published_force_finish(binding, _target, intent)
+            except OSError:
+                return StartupFinishAttempt(binding, False, retry_io=True)
+            except (RuntimeError, ValueError):
+                return StartupFinishAttempt(binding, False)
+            return StartupFinishAttempt(binding, repaired)
         try:
             mode = self.owner.view()
             if needs_restore:
@@ -1443,6 +1453,51 @@ class DesktopCapture:
         except (OSError, RuntimeError, ValueError):
             return StartupFinishAttempt(binding, False)
         return StartupFinishAttempt(binding, bool(admitted))
+
+    def _resume_published_force_finish(
+        self, binding: str, target: LinkedUploadTarget | None, intent: StartupFinishIntent,
+    ) -> bool:
+        """Repair a torn plan publication after the exact queue was force-finished.
+
+        Args:
+            binding (str): Verified current gallery binding.
+            target (LinkedUploadTarget | None): Current linked target, or None for legacy.
+            intent (StartupFinishIntent): Claim and cancellation fence for this startup command.
+        Returns:
+            bool: True after the original plan reaches durable local closure.
+        Raises:
+            OSError: Temporary publication failure leaves the original queue marker retained.
+            ValueError: Saved or current ownership evidence changed.
+            RuntimeError: The existing persistence owner could not be acquired.
+        """
+        plans = pending_sessions(self.root, binding)
+        if len(plans) != 1 or plans[0].local_only or plans[0].abandoned:
+            return False
+        plan = plans[0]
+        try:
+            journal = WatchQueueStore.read_journal(plan.directory / 'watch-drain.json')
+        except FileNotFoundError:
+            return False
+        scope = target.session.approved_scope() if target is not None else ''
+        if target is not None and (not isinstance(scope, str) or not scope):
+            return False
+        force_at = journal.get('force_finished_at')
+        if (journal.get('schema_version') != 2 or journal.get('binding') != binding
+                or journal.get('session_id') != plan.session_id or journal.get('scope') != scope
+                or journal.get('frozen') is not True or journal.get('force_finished') is not True
+                or journal.get('completed') is not False or type(force_at) not in (int, float)
+                or not math.isfinite(force_at) or force_at <= 0):
+            return False
+        if not intent.claim():
+            return False
+        persist_retained_capture_closure(
+            watcher_state.CONFIG_DIR, self._workspace(), plan, target is not None,
+            float(force_at), lambda _step: None, published_force_scope=scope,
+        )
+        self.capture_closed = True
+        self.more_retained = False
+        self.emit('success', recovery_text(current_language(), 'force_finish_saved'))
+        return True
 
     def revoke_legacy(self) -> None:
         """Start the existing Finish barrier with explicit legacy revocation.

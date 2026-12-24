@@ -429,7 +429,7 @@ class StartupFinishAttempt:
 
     Attributes:
         binding (str | None): Exact binding pinned across transient retries.
-        admitted (bool): Whether the existing Finish owner was admitted.
+        admitted (bool): Whether the existing Finish owner drained or repaired exact terminal intent.
         retry_io (bool): Whether transient read-side I/O may be retried.
     """
 
@@ -1096,6 +1096,7 @@ def persist_retained_capture_closure(
     cutoff: float, step: Callable[[str], None], *,
     active_pipeline: UploadPipelineLease | None = None,
     active_target: LinkedTargetLease | None = None,
+    published_force_scope: str | None = None,
 ) -> None:
     """Close one inactive reviewed capture under its original durable owners.
 
@@ -1110,6 +1111,8 @@ def persist_retained_capture_closure(
             pipeline lease held in its Force Finish publication fence, if any.
         active_target (LinkedTargetLease | None): Original live writer's lease
             for this exact linked binding, if held by the same publication fence.
+        published_force_scope (str | None): Expected scope when recovering the
+            plan side of an already published terminal queue marker.
     Returns:
         None: The original journal and plan have durable local terminal markers.
     """
@@ -1146,6 +1149,8 @@ def persist_retained_capture_closure(
         try:
             row = WatchQueueStore.read_journal(path)
         except FileNotFoundError:
+            if published_force_scope is not None:
+                raise
             # The recorder plan may be created before the first photo journal.
             pass
         else:
@@ -1157,6 +1162,16 @@ def persist_retained_capture_closure(
                 raise ValueError('Retained capture boundary is unavailable.')
             journal = WatchQueueStore(path, plan.binding, Path(folder), recursive, scope=scope)
             journal.restore(for_close=True)
+            if published_force_scope is not None and (
+                journal.data.get('schema_version') != 2
+                or journal.data.get('session_id') != plan.session_id
+                or journal.data.get('scope') != published_force_scope
+                or journal.data.get('force_finished_at') != cutoff
+                or journal.data.get('frozen') is not True
+                or journal.data.get('completed') is not False
+                or not journal.force_finished
+            ):
+                raise ValueError('The retained Force Finish marker changed before recovery.')
             step('journal_terminal_write')
             journal.force_finish(cutoff)
             pristine_shell = _is_pristine_unscanned_journal(journal)

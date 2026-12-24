@@ -32,7 +32,7 @@ from uploader.watcher import desktop as watcher_desktop
 from uploader.watcher.capture_session import (
     StartupFinishCandidate, StartupFinishIntent, inspect_startup_finish,
 )
-from uploader.watcher.queue import WatchQueueStore
+from uploader.watcher.queue import WatchQueueStore, observe_watch_source
 
 # Purpose: Keep the positive cutoff fixture stable and independent of wall time.
 # Type: float. Units: Unix seconds. Scope: startup Finish eligibility fixture.
@@ -176,6 +176,57 @@ class QtStartupFinishTests(unittest.TestCase):
             self.assertIsNone(inspect_startup_finish(
                 root, STARTUP_FINISH_BINDING_FIXTURE, threading.Event(),
             ))
+
+    def test_command_repairs_only_the_plan_after_a_durable_force_cutoff(self) -> None:
+        """Advance an exact torn closure without transport or original deletion.
+
+        Returns:
+            None: One published force cutoff survives a plan write failure,
+                retry and duplicate startup observation.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary)
+            root = profile / 'flights'
+            directory = root / ('d' * 32)
+            directory.mkdir(parents=True)
+            folder = profile / 'originals'
+            folder.mkdir()
+            source = folder / 'accepted.png'
+            original = b'accepted original before interrupted Force Finish'
+            source.write_bytes(original)
+            binding = STARTUP_FINISH_BINDING_FIXTURE
+            SessionPlan(directory, binding, (), False).save()
+            journal_path = directory / 'watch-drain.json'
+            queue = WatchQueueStore(journal_path, binding, folder, False)
+            queue.initialize([])
+            queue.reconcile([observe_watch_source(source, STARTUP_FINISH_CUTOFF_FIXTURE)])
+            queue.force_finish(STARTUP_FINISH_CUTOFF_FIXTURE)
+            before = journal_path.read_bytes()
+
+            with mock.patch.object(watcher_desktop.watcher_state, 'CONFIG_DIR', profile):
+                capture = watcher_desktop.DesktopCapture(
+                    mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock(),
+                )
+                capture._connection = mock.Mock(return_value=(None, None, None, binding))
+                capture._finish = mock.Mock()
+                try:
+                    with mock.patch.object(SessionPlan, 'persist_abandoned', side_effect=OSError('Fixture disk refusal.')):
+                        blocked = capture.resume_pending_finish(StartupFinishIntent())
+                    self.assertFalse(blocked.admitted)
+                    self.assertTrue(blocked.retry_io)
+                    self.assertFalse(SessionPlan.load(directory).completed)
+                    self.assertEqual(before, journal_path.read_bytes())
+
+                    recovered = capture.resume_pending_finish(StartupFinishIntent(), binding)
+                    self.assertTrue(recovered.admitted)
+                    self.assertTrue(SessionPlan.load(directory).abandoned)
+                    self.assertEqual(before, journal_path.read_bytes())
+                    self.assertEqual(original, source.read_bytes())
+                    self.assertFalse(capture.resume_pending_finish(StartupFinishIntent(), binding).admitted)
+                    capture._finish.assert_not_called()
+                finally:
+                    if capture.lease is not None:
+                        capture.lease.release()
 
     def test_startup_finish_claim_arbitrates_cancel_order(self) -> None:
         """Fence pre-claim cancellation and retain post-claim ownership.
