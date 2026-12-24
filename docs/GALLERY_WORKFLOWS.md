@@ -24,10 +24,11 @@ Admin URL, emits no mutation, and restores Back. Separate controlled redirect
 coverage verifies pending File, history, notice cleanup and semantic controls.
 These fixtures do not establish device acceptance.
 
-The live browser journey also checks standalone Admin appearance in Settings
-and Create Gallery. It saves public colors and type, uploads installed CSS,
+The live browser journey checks standalone Admin appearance in Settings
+and Create Gallery, plus the gallery, photo and tag drawers in public pages. It saves public colors and type, uploads installed CSS,
 saves final overrides and compares resolved styles across the Admin shell,
-navigation, surfaces, fields and actions. It checks the public document and
+navigation, surfaces, fields and actions. It checks inherited token isolation
+and direct Custom CSS effects in the shared public document. It checks the public document and
 the sandboxed visual editor, the real Settings AJAX form replacement, a new
 Admin login and recovery through Theme. The appearance changes use the same
 disposable installation and mutation endpoints as the rest of the workflow.
@@ -83,6 +84,16 @@ Node.js;
 an installed Chrome/Chromium/Edge; and either MySQL 8 locally or a disposable
 MySQL/MariaDB service. Browser execution preserves Chromium's sandbox. Running
 Chromium as root without a working sandbox is unsupported.
+
+On Codex Cloud, launch the existing browser runner as the workspace user in
+an execution context that allows Chromium to create its own user namespace.
+If the restricted shell reports `/proc/self/uid_map: Read-only file system`,
+verify with `unshare -Ur true` in the approved execution context, then run
+`node tests/component_library_browser_test.mjs /usr/bin/chromium` there.
+A successful fixture reports its verified loopback DevTools endpoint and
+`PASS production component library`. Keep the stock browser arguments and
+its browser sandbox. Run the disposable full-stack fixture in the same
+execution context with `GALLERY_WORKFLOW_BROWSER=/usr/bin/chromium`.
 
 ## Local disposable MySQL
 

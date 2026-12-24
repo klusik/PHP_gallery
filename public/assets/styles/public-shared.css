@@ -1900,7 +1900,7 @@ body.has-map-overlay {
 }
 
 .public-page .site-header .nav .public-header-preview.is-preview-active {
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--header-action-surface, transparent));
     border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 

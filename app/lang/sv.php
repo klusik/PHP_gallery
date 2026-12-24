@@ -1967,7 +1967,7 @@ return [
     'admin.theme.language.interface_group' => 'Gränssnittsspråk',
     'admin.theme.appearance.save_scope_hint' => 'Reglage sparas direkt. Använd Spara tema för övriga ändringar.',
     'admin.theme.appearance.switch_refused' => 'Inställningen kunde inte ändras. Ladda om dess sparade tillstånd.',
-    'admin.theme.advanced.hint' => 'Utseende för gemensamma komponenter och det publika galleriet. Varje återställning gäller en inställning. Spara temat för att använda ändringarna.',
+    'admin.theme.advanced.hint' => 'Utseende för publika komponenter och galleriet. Varje återställning gäller en inställning. Spara temat för att använda ändringarna.',
     'admin.telemetry.tab_overview' => 'Översikt',
     'admin.telemetry.tab_collection' => 'Insamling och integritet',
     'admin.telemetry.tab_storage' => 'Historik och underhåll',

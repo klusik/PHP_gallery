@@ -48,6 +48,7 @@ use function Gallery\Services\t;
 
 /**
  * Render the admin-only subgallery date-sort preview toolbar.
+ * Use the opaque shared surface to keep the controls legible on public backgrounds.
  *
  * @param array{active_mode?:string,urls?:array{default?:string,asc?:string,
  *     desc?:string},save_url?:string,csrf_html?:string,gallery_id?:int} $viewModel
@@ -63,7 +64,7 @@ function view_render_public_subgallery_date_sort_toolbar(array $viewModel): void
     $descCurrent = $activeMode === 'desc' ? ' aria-current="true"' : '';
 
     echo
-        '<div class="public-subgallery-sort-toolbar public-gallery-control-bar ui-surface ui-surface--translucent" aria-label="'
+        '<div class="public-subgallery-sort-toolbar public-gallery-control-bar ui-surface" aria-label="'
             . e(t('public.subgallery_sort.label', 'Subgallery sort'))
             . '">';
     echo

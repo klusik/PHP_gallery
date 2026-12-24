@@ -20,7 +20,7 @@
  */
 
 :root,
-:where([data-ui-theme-scope]) {
+:where([data-ui-theme-scope], .admin-side-panel, .quick-photo-tag-popover) {
     --ui-chip-public-bg: var(--field);
     --ui-chip-public-text: var(--ui-text);
     --ui-chip-public-border: var(--accent);

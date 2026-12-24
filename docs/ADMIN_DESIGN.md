@@ -109,13 +109,25 @@ constructors or tests. See the [binding Qt-only policy](WINAPP_GUI_BACKENDS.md).
 
 ## Admin information density
 
-Standalone Admin uses the built-in document palette and typography in
-`ui-tokens.css` so operators can repair public appearance from Theme even when
-the public gallery becomes unreadable. Use the same canonical components in
-Admin and public documents. The Admin layout loads only trusted assets. Public
-Theme, branding and Custom CSS belong to the public document and its isolated
-preview. The [component catalog](UI_COMPONENT_CATALOG.md#admin-workspace-composition)
-defines the workspace headers, surface roles and width variants.
+Admin chrome uses the built-in palette, typography and component geometry in
+`ui-tokens.css`. The same roles apply to standalone Admin, authenticated
+gallery drawers and administrative overlays and actions. Public content and
+explicit public previews use the public Theme and its component presets.
+See the [component catalog](UI_COMPONENT_CATALOG.md#ownership-and-precedence)
+for token and stylesheet ownership.
+
+Standalone Admin excludes both the installed public stylesheet and saved CSS
+overrides so operators can repair the public gallery from Theme. Within a
+public document, mounted Admin roots rebind inherited appearance tokens.
+Both public CSS layers still share that document and retain their existing
+order and priority. Rules matching Admin nodes can override their styles,
+including local tokens and `!important` declarations. Root or ancestor
+changes such as root font size (which controls `rem`), transforms, opacity
+and hidden ancestors can affect mounted tools even outside the Admin root.
+Use standalone Admin for recovery. Complete isolation from arbitrary CSS
+requires a separate document. A framed Admin document could protect inner
+controls from direct public selectors, while the host could still style or
+hide its frame. Standalone Admin already provides the separate document.
 
 Maximize useful content in the visible Admin workspace. Treat unused working
 space as a layout defect. Put related values, filters and actions together in

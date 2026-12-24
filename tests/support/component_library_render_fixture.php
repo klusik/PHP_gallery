@@ -27,9 +27,9 @@ namespace {
     function component_fixture_styles(string $mode): void
     {
         $admin = str_starts_with($mode, 'catalog-') || str_starts_with($mode, 'content-admin-')
-            || $mode === 'settings' || $mode === 'mounted' || $mode === 'standalone';
+            || $mode === 'settings' || $mode === 'standalone';
         $preview = $mode === 'preview-login';
-        $user = $mode === 'authenticated-login' || $preview
+        $user = $mode === 'authenticated-login' || $mode === 'mounted' || $preview
             ? ['id' => 42, 'username' => 'Fixture admin'] : null;
         $bodyClass = $admin ? 'admin-page' : 'public-page';
         foreach (\Gallery\Controllers\shared_layout_stylesheet_files_for_context($bodyClass, $user, $preview) as $file) {
@@ -39,6 +39,10 @@ namespace {
         $darkContent = str_starts_with($mode, 'content-') && str_ends_with($mode, '-dark');
         $theme = $darkNotice || $darkContent
             ? ['theme_paper' => '#131b23', 'theme_panel' => '#1c2834'] : [];
+        if ($mode === 'mounted') {
+            $theme = ['theme_paper' => '#126934', 'theme_panel' => '#09d34a',
+                'theme_accent' => '#006622', 'theme_radius' => '29', 'theme_font' => 'serif'];
+        }
         if ($darkContent) {
             $theme += ['theme_accent' => '#8cc8f4', 'theme_accent_dark' => '#a8d7f6'];
         }
@@ -47,8 +51,10 @@ namespace {
         if ($darkContent) {
             $palette .= ':root{--muted:#a9bacc;--field:#222e3b;}';
         }
-        echo '<style>' . theme_fixture_css($theme) . $palette . '</style>';
-        echo '<link rel="stylesheet" href="/public/assets/styles/mobile-gallery.css">';
+        if ($mode !== 'standalone') {
+            echo '<style>' . theme_fixture_css($theme) . $palette . '</style>';
+            echo '<link rel="stylesheet" href="/public/assets/styles/mobile-gallery.css">';
+        }
     }
 
     /** Render an actual viewer login page from disposable presentation data.
@@ -223,10 +229,11 @@ namespace {
         );
     }
     ob_start();
-    echo '<!doctype html><html lang="' . $locale . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Component library fixture</title>';
+    echo '<!doctype html><html lang="' . $locale . '"'
+        . ($mode === 'standalone' ? ' class="admin-document"' : '') . '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Component library fixture</title>';
     component_fixture_styles($mode);
     echo '</head><body class="' . ((str_contains($mode, 'login') || str_starts_with($mode, 'legacy-notice-')
-                || str_starts_with($mode, 'content-public-'))
+                || str_starts_with($mode, 'content-public-') || $mode === 'mounted')
             ? 'public-page' : 'admin-page')
         . '"><main class="site-main">';
 

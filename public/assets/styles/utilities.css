@@ -627,7 +627,7 @@ body.public-reorder-active {
     padding: 0;
     border: 1px solid var(--accent-dark);
     border-radius: var(--radius, 16px);
-    background: transparent;
+    background: var(--header-action-surface, transparent);
     color: var(--accent-dark);
     box-shadow: none;
     font-size: 0.82rem;
@@ -637,9 +637,13 @@ body.public-reorder-active {
     white-space: nowrap;
 }
 
+.public-header-action[data-ui-admin-scope] {
+    --header-action-surface: var(--ui-surface-bg);
+}
+
 .public-page .site-header .nav .public-header-action:not(.is-update-pending):hover {
     border-color: var(--accent-dark);
-    background: color-mix(in srgb, var(--accent-dark) 7%, transparent);
+    background: color-mix(in srgb, var(--accent-dark) 7%, var(--header-action-surface, transparent));
 }
 
 .public-page .site-header .nav .public-header-action:focus-visible {

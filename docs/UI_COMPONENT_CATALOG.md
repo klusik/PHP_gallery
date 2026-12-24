@@ -11,16 +11,16 @@ Use [ADMIN_DESIGN.md](ADMIN_DESIGN.md) for visual requirements.
 
 ## Ownership and precedence
 
-Theme → Appearance → Advanced appearance can set shared component density,
+Theme → Appearance → Advanced appearance can set public component density,
 control height, radius, panel transparency and elevation. The default emits
 no overrides. Density adjusts field and surface padding. The roomy geometry
 preset makes canonical desktop controls 32 px high and retains the 44 px
 narrow/coarse minimum. The opacity override applies to translucent surfaces.
-Photographic surfaces retain their dedicated contrast treatment. The catalog
-renders saved presets with its active, light and dark palettes.
+Photographic surfaces retain their dedicated contrast treatment. The Appearance preview renders the public presets. The Component Library
+uses the built-in geometry in its Admin, light and dark samples.
 
 `ui-tokens.css` owns the built-in canvas, ink, panel, controls and typography on
-the Admin document root. On public documents, `base.css`, the generated Theme
+the Admin document root and mounted Admin scopes. For public content, `base.css`, the generated Theme
 stylesheet and public Custom CSS supply the palette inputs. Both contexts use
 the same semantic roles and canonical component CSS. PHP views choose semantic
 elements and variants. Each feature owns its layout, domain state and requests.
@@ -52,12 +52,15 @@ list and `admin-document` root. The layout controller admits neither public CSS
 source to that document. The shared header supplies the separately configured
 Admin side-panel animation duration from its bounded preference.
 
-The cinematic Admin aliases resolve against the active document palette.
-The Component Library rebinds those aliases and shared semantic roles on
-`data-ui-theme-scope` for its built-in examples. Keep arbitrary public CSS in
-the existing sandboxed public visual editor or isolated draft iframe. The
-miniature Appearance preview uses the prepared public Theme values. An editor
-mounted in a public gallery keeps that host's document context and assets.
+The drawer root binds the same semantic roles, chip tokens and cinematic
+aliases as standalone Admin. Fragment replacement stays inside that scope.
+The quick tag popover and Lightbox description dialog own their scopes
+because they can render outside the drawer. Gallery actions and the
+visibility menu also resolve against Admin values. The Admin date-sort toolbar
+uses the standard opaque surface to preserve contrast over dark galleries. Existing media controls
+retain their contrast treatments. The Component Library rebinds roles on
+`data-ui-theme-scope` for its built-in examples. Explicit Appearance and
+draft previews use prepared public values. See the [Custom CSS boundary](ADMIN_DESIGN.md#admin-information-density).
 
 ### Admin workspace composition
 
@@ -300,7 +303,7 @@ it; the source census alone does not close browser or device acceptance.
 | --- | --- |
 | F01–F09 | Preserve active document palette, Public Theme and Custom CSS, cached hooks, native selection, author-scoped public link styles and coarse-pointer focus/geometry. Review residual CSS, inline formatting and sort help, map follow and any local switch-track rules. Keep the nav rail and storage-denied paths. |
 | F10–F15 | Maintain independent public tags and tag entry, localized native dates, keyboard behavior and separate physical Safari proof. Retain Configuration Audit toolbar/table geometry; review secondary Dashboard tools and Language disclosure/table presentation. Preserve authored and direct Theme previews and the specialist full-workspace editor. |
-| F16–F21 | Review generic controls/search/rows/disclosures in mounted Gallery, organizer, migration and renamer. Retain gallery-host Theme, scope/authorization and native form/focus. Review Picture Manager Copy separately from Admin Move. Keep tree rails, selection and cached drag geometry. Keep PDF canvas/playback specialist. |
+| F16–F21 | Review generic controls/search/rows/disclosures in mounted Gallery, organizer, migration and renamer. Retain the public host, Admin appearance scope, authorization and native form/focus. Review Picture Manager Copy separately from Admin Move. Keep tree rails, selection and cached drag geometry. Keep PDF canvas/playback specialist. |
 | F22–F27 | Viewer collections and share tools remain distinct public consumers. Preserve update/job evidence and Logs archive editors, diagnostics, picker and pager. Review residual generic controls while retaining chart, report, print/export, cache/update and public tag scopes. Pre-asset Setup owns its embedded bootstrap. |
 | F28–F31 | Review widget dismiss targets and app map zoom/Reset/follow/touch after loading. Retain authored widget specimens, map projection and attribution, media lifecycles and authored presentation. Review public tools and media overlays. Duplicate review retains protected ledger, images and confidence evidence. |
 

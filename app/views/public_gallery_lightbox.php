@@ -660,7 +660,7 @@ function view_render_lightbox(array $viewModel): void
     if (!empty($viewModel['description_edit_enabled'])) {
         echo "\n\n                <!-- Photo description editor -->\n"
             . '                <dialog class="ui-dialog ui-dialog--anchored lightbox-help-panel lightbox-description-dialog"'
-            . ' data-lightbox-description-dialog'
+            . ' data-lightbox-description-dialog data-ui-admin-scope'
             . ' data-description-edit-csrf="'
             . e((string) ($viewModel['description_edit_csrf'] ?? ''))
             . '" aria-labelledby="lightbox-description-label">'

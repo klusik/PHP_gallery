@@ -372,12 +372,12 @@ async () => {
     }
 
     /**
-     * Exercise Admin recovery and the public cascade in the real migrated browser fixture.
+     * Exercise standalone and mounted Admin appearance, recovery and the public cascade in the real migrated browser fixture.
      * @param {HTMLIFrameElement} frame Owned application document used for all navigation.
      * @param {{username:string,password:string}} credentials Disposable administrator credentials.
      * @returns {Promise<void>} Verifies rendered isolation, restores the fixture appearance, and retains sign-in.
      */
-    async function verifyStandaloneAdminAppearance(frame, credentials) {
+    async function verifyAdminAppearance(frame, credentials) {
         const themeUrl = '/index.php?page=admin_theme&css_editor=1#admin-theme-tab-custom-css';
         const settingsUrl = '/index.php?page=admin_settings&section=general';
         const createUrl = '/index.php?page=admin_new_gallery';
@@ -387,6 +387,10 @@ async () => {
             '.gallery-create-form', '.gallery-create-form input[name="title"]', '.gallery-create-form button[type="submit"]'];
         const settingsSelectors = ['body', 'main h1', '.admin-settings-toolbar',
             '[data-settings-edit-group]', '[name="settings[site_name]"]'];
+        const drawerSelectors = ['.admin-side-panel-dialog', '.admin-side-panel-header',
+            '.admin-side-panel-dialog .ui-tabs__item', '#admin-gallery-title', '.admin-gallery-identity-card'];
+        const fieldRoles = ['backgroundColor', 'color', 'borderColor', 'borderRadius', 'fontFamily'];
+
 
         /**
          * Load a fresh application document, including when revisiting the current editor URL.
@@ -414,7 +418,6 @@ async () => {
          * @returns {string} Comparable computed component styles.
          */
         function snapshot(doc, selectors) {
-            expect(doc.body.classList.contains('admin-page'), 'standalone Admin document');
             return JSON.stringify(selectors.map(/**
              * Read the actual resolved styles on a representative element.
              * @param {string} selector Sample selector.
@@ -424,7 +427,9 @@ async () => {
                 expect(node, 'Admin sample exists ' + selector);
                 const css = doc.defaultView.getComputedStyle(node);
                 return [css.backgroundColor, css.color, css.fontFamily, css.fontSize, css.lineHeight,
-                    css.borderColor, css.borderRadius, css.outlineColor, css.display, css.visibility, css.opacity];
+                    css.borderColor, css.borderRadius, css.outlineColor, css.display, css.visibility, css.opacity,
+                    css.paddingInlineStart, css.boxShadow, css.getPropertyValue('--ui-control-height'),
+                    css.getPropertyValue('--ui-surface-translucent')];
             }));
         }
 
@@ -457,9 +462,53 @@ async () => {
             return fetch(form.action, {method: 'POST', body: fields, headers: {Accept: 'application/json'}});
         }
 
+        /**
+         * Open the real drawer and wait for its workflow-specific fragment.
+         * @param {Document} doc Authenticated public document.
+         * @param {'gallery-edit'|'image-edit'|'tag-edit'} workflow Editor requested by the existing entry point.
+         * @param {string} fragmentSelector Readiness marker inside the loaded fragment.
+         * @returns {Promise<HTMLElement>} The hydrated editor fragment.
+         */
+        async function openDrawer(doc, workflow, fragmentSelector) {
+            const trigger = await until(() => doc.body.dataset.adminGallerySidePanelBound === '1'
+                && doc.querySelector('[data-admin-side-panel-workflow="' + workflow + '"]'));
+            trigger.click();
+            return await until(() => {
+                const dialog = doc.querySelector('.admin-side-panel.is-open .admin-side-panel-dialog');
+                const status = dialog?.querySelector('[data-admin-side-panel-status]');
+                // A fragment can arrive before hydration and while the drawer is still fading in.
+                if (!status || status.textContent !== '' || doc.defaultView.getComputedStyle(dialog).opacity !== '1') {
+                    return null;
+                }
+                return dialog.querySelector(fragmentSelector);
+            }, 'mounted ' + workflow + ' editor settles with ' + fragmentSelector);
+        }
+
+        /**
+         * Read canonical field appearance independent of its layout and task-specific dimensions.
+         * @param {Element} node Rendered Admin field or action.
+         * @returns {string} Comparable computed component roles.
+         */
+        function fieldAppearance(node) {
+            expect(node, 'Admin sample field exists');
+            const css = node.ownerDocument.defaultView.getComputedStyle(node);
+            return JSON.stringify(fieldRoles.map(property => css[property]));
+        }
+
         stage = 'Admin appearance baseline in Settings and Create Gallery';
         const settingsBaseline = snapshot(await open(settingsUrl), settingsSelectors);
         const formBaseline = snapshot(await open(createUrl), formSelectors);
+        const standaloneField = fieldAppearance(frame.contentDocument.querySelector('.gallery-create-form input[name="title"]'));
+        const defaultHome = await open(homeUrl);
+        const defaultGalleryLink = defaultHome.querySelector(
+            '.gallery-card[data-gallery-id="' + credentials.root_id + '"] a.gallery-card-media[href]',
+        );
+        expect(defaultGalleryLink, 'public Home provides a native gallery link');
+        const galleryUrl = defaultGalleryLink.href;
+        await openDrawer(defaultHome, 'gallery-edit', '#admin-gallery-title');
+        const drawerBaseline = snapshot(defaultHome, drawerSelectors);
+        expect(fieldAppearance(defaultHome.querySelector('#admin-gallery-title')) === standaloneField,
+            'mounted and standalone canonical fields use the same appearance');
         const theme = await open(themeUrl);
         const themeForm = theme.querySelector('[data-theme-form]');
         expect(themeForm, 'Theme form is available');
@@ -467,7 +516,10 @@ async () => {
         const original = new Map();
         for (const [name, value] of Object.entries({theme_paper: '#202124', theme_panel: '#252629',
             theme_accent: '#e945a3', theme_accent_dark: '#350f29', theme_font: 'sans', theme_radius: '29',
-            theme_header_text: '#202124', theme_hero_text: '#202124'})) {
+            theme_header_text: '#202124', theme_hero_text: '#202124',
+            theme_component_density: 'roomy', theme_component_geometry: 'roomy',
+            theme_component_radius: 'square', theme_component_translucency: 'opaque',
+            theme_component_elevation: 'none'})) {
             original.set(name, changes.get(name));
             changes.set(name, value);
         }
@@ -478,8 +530,46 @@ async () => {
         const body = publicTheme.defaultView.getComputedStyle(publicTheme.body);
         expect(body.backgroundColor === 'rgb(32, 33, 36)' && body.fontFamily.includes('sans-serif'),
             'public document receives the saved palette and font');
+        expect(body.getPropertyValue('--ui-control-height').trim() === '32px'
+            && body.getPropertyValue('--theme-component-panel-coverage').trim() === '100%',
+        'advanced component presets are applied to the public document');
+        await openDrawer(publicTheme, 'gallery-edit', '#admin-gallery-title');
+        expect(snapshot(publicTheme, drawerSelectors) === drawerBaseline, 'mounted Admin ignores dark Theme and advanced presets');
         expect(snapshot(await open(createUrl), formSelectors) === formBaseline, 'Admin form palette and geometry roles are stable');
         expect(snapshot(await open(settingsUrl), settingsSelectors) === settingsBaseline, 'Admin Settings palette and type are stable');
+
+        stage = 'green public Theme and mounted editor roles';
+        const green = new FormData((await open(themeUrl)).querySelector('[data-theme-form]'));
+        for (const [name, value] of Object.entries({theme_panel: '#09d34a', theme_paper: '#126934',
+            theme_accent: '#006622', theme_radius: '29', theme_font: 'serif'})) green.set(name, value);
+        green.set('theme_controls_changed', '1');
+        expect((await saveTheme(green)).ok, 'saturated public Theme save returns successfully');
+        const greenHome = await open(homeUrl);
+        expect(greenHome.defaultView.getComputedStyle(greenHome.body).backgroundColor === 'rgb(18, 105, 52)',
+            'public Home keeps the saturated appearance');
+        await openDrawer(greenHome, 'gallery-edit', '#admin-gallery-title');
+        expect(snapshot(greenHome, drawerSelectors) === drawerBaseline, 'mounted gallery roles ignore saturated Theme');
+        const publicGallery = await open(galleryUrl);
+        const photo = await openDrawer(publicGallery, 'image-edit', '[data-admin-image-editor-form] .ui-field__control');
+        expect(fieldAppearance(photo) === standaloneField, 'mounted photo editor uses standalone field roles');
+        const tagPage = await open('/index.php?page=tag&slug=browser-appearance');
+        const tag = await openDrawer(tagPage, 'tag-edit', '[data-admin-tag-edit-panel] .ui-field__control');
+        expect(fieldAppearance(tag) === standaloneField, 'mounted tag editor uses standalone field roles');
+        const tagInput = tag.form.elements.namedItem('name');
+        tagInput.value = 'browser-appearance-verified';
+        tag.form.requestSubmit();
+        const refreshedTag = await until(() => !tag.isConnected
+            && tagPage.querySelector('.admin-side-panel.is-open .admin-tags-form input[name="name"]'));
+        expect(refreshedTag.value === 'browser-appearance-verified' && fieldAppearance(refreshedTag) === standaloneField,
+            'saved tag fragment stays mounted and uses Admin roles');
+
+        const smart = await open('/index.php?page=smart_gallery&slug=browser-smart-read');
+        const quickTag = await until(() => smart.querySelector('[data-quick-photo-tag-card]'));
+        quickTag.click();
+        const quickField = await until(() => smart.querySelector('[data-quick-photo-tag-popover]:not([hidden]) .ui-field__control'));
+        expect(fieldAppearance(quickField) === standaloneField, 'out-of-drawer tag popover uses Admin field roles');
+
+        expect((await saveTheme(changes)).ok, 'restore dark Theme for Custom CSS checks');
 
         stage = 'installing global public CSS while keeping Admin controls available';
         const themeForCss = await open(themeUrl);
@@ -488,10 +578,18 @@ async () => {
             ':root{--ink:#6b3289!important} html{font-size:23px!important} body{opacity:.85!important} form{display:none!important} :is(input,textarea){visibility:hidden!important}',
         ], 'appearance-fixture.css', {type: 'text/css'}));
         expect((await saveTheme(upload)).ok, 'installed stylesheet upload completes');
+        const installedPublic = await open(homeUrl);
+        const installedField = await openDrawer(installedPublic, 'gallery-edit', '#admin-gallery-title');
+        const installedStyle = installedPublic.defaultView.getComputedStyle(installedField);
+        expect(installedStyle.color === 'rgb(24, 34, 48)' && installedStyle.visibility === 'hidden'
+            && installedPublic.defaultView.getComputedStyle(installedField.form).display === 'none'
+            && installedPublic.defaultView.getComputedStyle(installedPublic.body).opacity === '0.85',
+        'installed root color is rebound while direct rules and ancestor opacity still affect the shared document');
         const cssEditor = await open(themeUrl);
         expect((await saveCssOverride(
             cssEditor.querySelector('[data-css-override-form]'), 'save',
-            'body { background:#151644!important; } h1 { font-family:monospace!important; }',
+            'body { background:#151644!important; } h1 { font-family:monospace!important; }'
+                + ' :root{--accent:#a30000!important} input{background:#ff00ff!important;border:3px solid #d40000!important;border-radius:21px!important;font-size:26px!important}',
         )).ok, 'saved public overrides complete');
         const styledPublic = await open(homeUrl);
         const styledWindow = styledPublic.defaultView;
@@ -499,6 +597,13 @@ async () => {
             && styledWindow.getComputedStyle(styledPublic.documentElement).fontSize === '23px'
             && styledWindow.getComputedStyle(styledPublic.querySelector('main h1')).fontFamily === 'monospace',
         'public rendering uses both installed CSS and final overrides');
+        const overriddenField = await openDrawer(styledPublic, 'gallery-edit', '#admin-gallery-title');
+        const overriddenStyle = styledWindow.getComputedStyle(overriddenField);
+        expect(overriddenStyle.getPropertyValue('--accent').trim() === '#2563a8'
+            && overriddenStyle.backgroundColor === 'rgb(255, 0, 255)'
+            && overriddenStyle.borderTopWidth === '3px' && overriddenStyle.borderRadius === '21px'
+            && overriddenStyle.fontSize === '26px',
+        'saved CSS can directly style drawer controls while inherited Admin tokens stay local');
         const styledAdmin = await open(createUrl);
         expect(snapshot(styledAdmin, formSelectors) === formBaseline, 'global CSS leaves Admin forms and navigation intact');
         expect([...styledAdmin.querySelectorAll('link[rel="stylesheet"]')].every(/**
@@ -648,7 +753,7 @@ async () => {
         const adminLogsStarted = performance.now();
         await verifyAdminLogs(frame);
         const adminLogsElapsedMs = Math.round(performance.now() - adminLogsStarted);
-        await verifyStandaloneAdminAppearance(frame, credentials);
+        await verifyAdminAppearance(frame, credentials);
         stage = 'desktop Smart Gallery Admin photo overlay';
         const smartReadUrl = '/index.php?page=smart_gallery&slug=browser-smart-read';
         frame.src = smartReadUrl;
