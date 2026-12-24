@@ -452,7 +452,7 @@ function key(target, value, options = {}) {
 }
 /**
  * Send an actual browser key through the disposable process's DevTools session.
- * @param {string} value Tab or Escape.
+ * @param {string} value Tab, Enter or Escape.
  * @param {boolean} shift Whether to hold Shift.
  * @return {Promise<void>} Native key delivery and queued focus effects.
  */
@@ -501,6 +501,123 @@ function save() { field('form').requestSubmit(field('button[name="action"]')); }
 function submitTool(selector) {
     const form = field(selector);
     form.requestSubmit(form.querySelector('button:not([type="button"])'));
+}
+
+/**
+ * Exercise the delegated edit and auxiliary POST boundaries in the actual browser.
+ * @return {Promise<void>} Resolves after request, failure and native submission assertions.
+ */
+async function checkFormTransport() {
+    const browserFetch = window.fetch;
+    const container = document.createElement('section');
+    document.body.append(container);
+    container.innerHTML = `
+        <iframe name="native-post-result"></iframe>
+        <form data-admin-panel-scan-images-form method="post" target="native-post-result" action="/fixture-native-post">
+            <input type="hidden" name="csrf" value="native-token"><button name="action" value="scan">Scan</button>
+        </form>
+        <form data-admin-image-editor-form action="https://canonical.invalid//fixture-edit?id=1#editor">
+            <input name="title" value="Unsaved photo">
+            <input type="hidden" name="csrf" value="edit-token">
+            <button name="action" value="save">Save</button>
+            <button name="alternate" value="apply">Apply</button>
+            <output data-admin-image-editor-save-status></output>
+        </form>`;
+    const nativeForm = container.querySelector('[data-admin-panel-scan-images-form]');
+    const nativeFrame = container.querySelector('iframe');
+    nativeForm.requestSubmit(nativeForm.querySelector('button'));
+    await waitUntil(() => nativeFrame.contentDocument?.body?.textContent === 'csrf=native-token&action=scan',
+        'Standalone scan submits a native POST with CSRF and its activated control');
+
+    const form = container.querySelector('[data-admin-image-editor-form]');
+    const [saveButton, applyButton] = form.querySelectorAll('button');
+    const status = form.querySelector('output');
+    const requests = [];
+    let pendingResponse = Promise.withResolvers();
+    window.fetch = async (url, options) => {
+        if (options?.method !== 'POST') return browserFetch(url, options);
+        requests.push({url: new URL(url, location.href), options});
+        return pendingResponse.promise;
+    };
+    try {
+        form.querySelector('[name="title"]').focus();
+        const enter = await fixtureFetch('/__key?key=Enter');
+        check(enter.ok, 'Owned Chromium delivered native Enter');
+        await waitUntil(() => requests.length === 1, 'Enter did not post the implicit default submitter');
+        const {url, options} = requests[0];
+        check(url.origin === location.origin && url.pathname === '//fixture-edit' && url.search === '?id=1'
+            && url.hash === '#editor', 'Trusted action keeps its path and query on the active host');
+        check(options.mode === 'same-origin' && options.credentials === 'same-origin'
+            && options.headers.Accept === 'application/json' && options.headers['X-Requested-With'] === 'XMLHttpRequest'
+            && options.body.get('csrf') === 'edit-token' && options.body.get('ajax') === '1' && !options.body.has('panel')
+            && options.body.get('action') === 'save' && !options.body.has('alternate'),
+        'Standalone keyboard submission sends only the activated control, CSRF, AJAX and same-origin options');
+        saveButton.click();
+        form.requestSubmit(applyButton);
+        check(requests.length === 1 && saveButton.disabled && applyButton.disabled,
+            'Pending full editor admits a single request even if submitted again programmatically');
+        pendingResponse.resolve(Response.json({ok: false, error: 'Fixture field refused'}, {status: 422}));
+        await waitUntil(() => !saveButton.disabled, 'Validation response did not restore original controls');
+        check(status.textContent === 'Fixture field refused' && form.querySelector('[name="title"]').value === 'Unsaved photo',
+            'HTTP 422 is a confirmed rejection and preserves the draft');
+
+        form.dataset.adminPanelAction = '/fixture-override?edit=1';
+        for (const [outcome, expectedMessage] of [
+            [() => Response.json({ok: false, error: 'Fixture explicit rejection'}), 'Fixture explicit rejection'],
+            [() => Response.json({ok: false}, {status: 503}), 'did not confirm'],
+            [() => new Response('<html>Unexpected response</html>', {headers: {'Content-Type': 'text/html'}}), 'did not confirm'],
+            [() => { throw new TypeError('Fixture response lost'); }, 'did not confirm'],
+        ]) {
+            pendingResponse = Promise.withResolvers();
+            const count = requests.length;
+            form.requestSubmit(applyButton);
+            check(requests.length === count + 1 && requests.at(-1).url.href === location.origin + '/fixture-override?edit=1'
+                && !requests.at(-1).options.body.has('action') && requests.at(-1).options.body.get('alternate') === 'apply',
+            'Edit override takes priority and serializes only the selected alternative submitter');
+            try { pendingResponse.resolve(outcome()); }
+            catch (error) { pendingResponse.reject(error); }
+            await waitUntil(() => !applyButton.disabled, 'Edit outcome did not restore original controls');
+            check(status.textContent.includes(expectedMessage) && requests.length === count + 1,
+                'Edit outcome reports the right classification without retrying');
+        }
+
+        form.dataset.adminPanelAction = '//unintended.invalid/fixture-edit';
+        const count = requests.length;
+        form.requestSubmit(applyButton);
+        await waitUntil(() => !applyButton.disabled, 'Cross-origin refusal did not restore original controls');
+        check(requests.length === count && status.textContent.includes('did not confirm'),
+            'Cross-origin edit override is rejected before sending any form data');
+
+        document.getElementById('open-a').click();
+        await waitUntil(() => field('[data-admin-panel-edit-form]'), 'Auxiliary fixture drawer did not open');
+        const mounted = document.createElement('form');
+        mounted.setAttribute('data-admin-panel-scan-images-form', '');
+        mounted.setAttribute('action', 'https://canonical.invalid/fixture-auxiliary?id=1');
+        mounted.dataset.adminPanelAction = '/unused-auxiliary-override';
+        mounted.innerHTML = '<input name="csrf" value="aux-token"><button name="action" value="scan">Scan</button>';
+        field('[data-admin-side-panel-body]').append(mounted);
+        const button = mounted.querySelector('button');
+        pendingResponse = Promise.withResolvers();
+        mounted.requestSubmit(button);
+        const auxiliary = requests.at(-1);
+        check(requests.length === count + 1 && auxiliary.url.href === location.origin + '/fixture-auxiliary?id=1'
+            && auxiliary.options.body.get('panel') === '1' && auxiliary.options.body.get('ajax') === '1'
+            && auxiliary.options.body.get('csrf') === 'aux-token' && auxiliary.options.body.get('action') === 'scan',
+        'Auxiliary POST uses the rendered alias action, CSRF, activated control and both mode flags');
+        pendingResponse.resolve(Response.json({ok: false, error: 'Fixture scan rejected'}, {status: 422}));
+        await waitUntil(() => !button.disabled, 'Auxiliary refusal did not restore controls');
+        check(field('[data-admin-side-panel-status]').textContent.includes('Fixture scan rejected'),
+            'Auxiliary rejection stays with the mounted panel owner');
+        pendingResponse = Promise.withResolvers();
+        mounted.requestSubmit(button);
+        pendingResponse.resolve(Response.json(success('1')));
+        await waitUntil(() => !mounted.isConnected, 'Confirmed auxiliary mutation did not refresh its panel through the coordinator');
+        check(location.href === originalUrl && !panel().hidden && field('[data-admin-panel-edit-form]'),
+            'Canonical auxiliary completion keeps the current drawer open and refreshes its editor');
+    } finally {
+        window.fetch = browserFetch;
+        container.remove();
+    }
 }
 
 try {
@@ -974,6 +1091,7 @@ try {
     check(localStorage.length === 1 && localStorage.getItem('php-gallery.admin-image-names.default.v1') === 'hidden'
         && sessionStorage.length === 0, 'Drafts do not use persistent browser storage beyond the separate filename preference');
     await (await import('/tests/fixtures/admin_images_preload_scenarios.js')).runImagesPreloadScenarios(check, fixtureFetch);
+    await checkFormTransport();
     document.getElementById('results').textContent = `BROWSER PASS: ${assertions} lifecycle, draft, race and modal focus assertions including native Tab/Shift-Tab/Escape; ${posts} explicit fixture POSTs, ${refreshes} coordinator refreshes.`;
 } catch (error) {
     document.getElementById('results').textContent = 'BROWSER FAIL #' + (assertions + 1) + ': ' + error.message;

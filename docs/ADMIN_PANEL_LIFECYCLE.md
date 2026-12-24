@@ -47,6 +47,17 @@ the response through a WeakMap, preserving the canonical envelope unchanged.
 Detached forms still send successful results to public synchronization; they do
 not dispatch a bubbling success event into a newly mounted form.
 
+Edit and auxiliary mutations share the multipart POST transport in
+`admin-side-panel.js`. It retains form fields including CSRF, sends the
+activated submitter and AJAX flag, and adds the panel flag for mounted forms.
+Edit forms prefer their prepared action override. Auxiliary forms use their
+rendered action. Trusted rendered actions keep their path, query and fragment
+on the active installation origin, including host aliases. Cross-origin
+overrides and redirects are refused. The transport returns the HTTP response
+and JSON decoding outcome. The handlers classify refusals and unconfirmed
+saves, update their own UI and pass confirmed mutations to the coordinator.
+Standalone auxiliary submissions retain native POST behavior.
+
 Independent modules that emit document-level mutation events must carry the
 originating guard in `detail.panelOwner`, captured before their asynchronous
 work:

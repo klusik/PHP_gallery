@@ -1960,6 +1960,52 @@ async function submitAdminSmartGalleryPanelForm(form, submitter) {
 }
 
 /**
+ * POST one edit or auxiliary form and retain the HTTP response and decoding outcome.
+ *
+ * Only edit forms supply a prepared action override. Rendered actions retain
+ * their application path on the active installation origin, including host aliases.
+ *
+ * @param {HTMLFormElement} form Admin mutation form providing successful controls and CSRF.
+ * @param {HTMLElement|null} submitter Activated submit control or null for a submit without one.
+ * @param {boolean} inPanel Whether to request the mounted-panel response.
+ * @param {string} actionOverride Prepared edit endpoint, or an empty string to use the rendered action.
+ * @param {string} fallbackMessage Localized diagnostic for an unusable response.
+ * @return {Promise<{response: Response, result: AdminPanelResponse|null, decodeError: Error|null}>} HTTP response with parsed JSON or the decoding error; request failures reject.
+ */
+async function postAdminPanelForm(form, submitter, inPanel, actionOverride, fallbackMessage) {
+    const origin = window.location.origin;
+    const url = actionOverride
+        ? new URL(actionOverride, document.baseURI)
+        : new URL(origin + renderedFormActionRequestUrl(form));
+    if (url.origin !== origin || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+        throw new Error(fallbackMessage);
+    }
+
+    const body = new FormData(form);
+    if ((submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) && submitter.name !== '') {
+        body.set(submitter.name, submitter.value);
+    }
+    body.set('ajax', '1');
+    if (inPanel) body.set('panel', '1');
+
+    const response = await fetch(url.href, {
+        method: 'POST',
+        body,
+        mode: 'same-origin',
+        credentials: 'same-origin',
+        headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+    });
+    try {
+        return {response, result: await readJsonResponseSafely(response, fallbackMessage), decodeError: null};
+    } catch (error) {
+        return {response, result: null, decodeError: error};
+    }
+}
+
+/**
  * Submit a full Admin edit form through the canonical JSON path.
  *
  * The side panel stays open while the existing admin save route returns JSON.
@@ -1993,23 +2039,13 @@ async function submitAdminPanelEditForm(form, submitter = null) {
     }
     let responseWasParsed = false;
     try {
-        const body = new FormData(form);
-        if ((submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) && submitter.name !== '') {
-            body.set(submitter.name, submitter.value);
-        }
-        body.set('ajax', '1');
-        if (panel instanceof HTMLElement) body.set('panel', '1');
-        const requestUrl = form.dataset.adminPanelAction || renderedFormActionRequestUrl(form);
-        const response = await fetch(requestUrl, {
-            method: 'POST',
-            body,
-            credentials: 'same-origin',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-        });
-        const result = await readJsonResponseSafely(response, workflowName === 'image-edit' ? i18n('admin.side_panel.photo_save_failed', 'Photo save failed.') : (workflowName === 'tag-edit' ? i18n('admin.side_panel.tag_save_failed', 'Tag save failed.') : i18n('admin.side_panel.gallery_save_failed', 'Gallery save failed.')));
+        const fallbackMessage = workflowName === 'image-edit'
+            ? i18n('admin.side_panel.photo_save_failed', 'Photo save failed.')
+            : (workflowName === 'tag-edit' ? i18n('admin.side_panel.tag_save_failed', 'Tag save failed.') : i18n('admin.side_panel.gallery_save_failed', 'Gallery save failed.'));
+        const {response, result, decodeError} = await postAdminPanelForm(
+            form, submitter, panel instanceof HTMLElement, form.dataset.adminPanelAction || '', fallbackMessage,
+        );
+        if (decodeError) throw decodeError;
         responseWasParsed = true;
         if (!response.ok || !result.ok) {
             const error = new Error(result.error || result.message || i18n('admin.side_panel.save_failed', 'Save failed.'));
@@ -2074,25 +2110,11 @@ async function submitAdminPanelAuxiliaryMutation(form, submitter = null) {
     buttons.forEach(/** Update a control captured from this submitted form, never from a replacement workflow. @param {HTMLButtonElement|HTMLInputElement} button Original form control. @return {void} Sets or restores its pending state and optional progress label. */ (button) => { button.disabled = true; });
     writeAdminGallerySidePanelStatus(panel, i18n('admin.side_panel.processing', 'Processing...'), false);
     try {
-        const body = new FormData(form);
-        if (submitter instanceof HTMLElement) {
-            const name = String(submitter.getAttribute('name') || '');
-            const value = String(submitter.getAttribute('value') || '');
-            if (name !== '') {
-                body.set(name, value);
-            }
-        }
-        body.set('ajax', '1');
-        body.set('panel', '1');
-        const response = await fetch(renderedFormActionRequestUrl(form), {
-            method: 'POST',
-            body,
-            credentials: 'same-origin',
-            headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
-        });
-        const result = await readJsonResponseSafely(response, i18n('admin.side_panel.mutation_failed', 'The operation failed.'));
+        const fallbackMessage = i18n('admin.side_panel.mutation_failed', 'The operation failed.');
+        const {response, result, decodeError} = await postAdminPanelForm(form, submitter, true, '', fallbackMessage);
+        if (decodeError) throw decodeError;
         if (!response.ok || !result.ok) {
-            throw new Error(result.error || result.message || i18n('admin.side_panel.mutation_failed', 'The operation failed.'));
+            throw new Error(result.error || result.message || fallbackMessage);
         }
         rememberAdminPanelMutation(result, owner);
         await completeCoreGalleryMutationInCurrentView(result);
