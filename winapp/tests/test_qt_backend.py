@@ -2034,6 +2034,68 @@ class QtBackendTests(_NativeQtAppFixture):
         widget._prepared('')
         self.assertFalse(widget.blocks_capture())
 
+    def test_startup_import_retries_only_the_exact_unstarted_worker(self) -> None:
+        """Resume the prepared Import after a proven native start refusal.
+
+        Returns:
+            None: Uses one physical worker after the fake monotonic deadline,
+                fences a temporarily disallowed start and honors cancellation.
+        """
+        actions = ImportActions(
+            mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock(), False,
+        )
+        permitted = mock.Mock(return_value=True)
+        widget = QtImport(
+            actions, mock.Mock(), lambda: None, lambda value: value, mock.Mock(),
+            startup_recovery_allowed=permitted,
+        )
+        self.addCleanup(widget.close_view)
+        entered = Event()
+        worker = ManualUploadThread(
+            MAIN.WatcherConfig(), [], False, 1, 1, Queue(),
+        )
+        start = worker.start
+        with (
+            mock.patch.object(worker, 'run', side_effect=entered.set),
+            mock.patch.object(worker, 'start', side_effect=[RuntimeError('Refused'), None]) as launch,
+            mock.patch('uploader.qt_import.monotonic', return_value=0.0) as clock,
+        ):
+            widget._preparing = 'recovery'
+            widget._start_worker(PreparedImport(worker))
+            widget._prepared('')
+            self.assertTrue(widget.busy())
+            self.assertFalse(widget.blocks_capture())
+            self.assertIs(widget._worker, worker)
+            self.assertIsNone(worker.ident)
+            widget._observe()
+            launch.assert_called_once_with()
+
+            permitted.return_value = False
+            clock.return_value = widget._startup_start_retry_at
+            widget._observe()
+            launch.assert_called_once_with()
+            permitted.return_value = True
+            clock.return_value = widget._startup_start_retry_at
+            launch.side_effect = start
+            widget._observe()
+            worker.join(FIXTURE_CALLBACK_WAIT_SECONDS)
+            self.assertEqual(2, launch.call_count)
+            self.assertTrue(entered.is_set())
+            self.assertIsNotNone(worker.ident)
+            widget._observe()
+            self.assertFalse(widget.busy())
+
+            widget._preparing = 'recovery'
+            refused = ManualUploadThread(MAIN.WatcherConfig(), [], False, 1, 1, Queue())
+            with mock.patch.object(refused, 'start', side_effect=RuntimeError('Refused')) as refuse:
+                widget._start_worker(PreparedImport(refused))
+                widget._prepared('')
+                widget.cancel_startup_recovery()
+                widget._observe()
+                refuse.assert_called_once_with()
+            self.assertFalse(widget.busy())
+            self.assertIsNone(refused.ident)
+
     def test_import_retry_status_tracks_live_fifo_on_native_timer(self) -> None:
         """Display and clear the current Import's retry on Qt's existing timer.
 

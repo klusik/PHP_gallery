@@ -4128,7 +4128,11 @@ class WatcherThread(threading.Thread):
                     return
             self._set_diagnostic_phase('candidate')
             if not path.is_file():
-                journal.defer(item, 'Oldest photograph is missing; restore its source.', 'source')
+                self._defer_source_boundary(
+                    item,
+                    'Oldest photograph is missing; restore its source.',
+                    'Check access to the watched folder. WinApp will retry automatically.',
+                )
                 return
             stable = self.stability.stable(path)
             if not stable:

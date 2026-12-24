@@ -1448,7 +1448,8 @@ class ImportQueueRestartRecoveryTests(unittest.TestCase):
 
         Returns:
             None: One recovered worker advances the confirmed first item without
-                replay, sends the unsent second item, and keeps both originals.
+                replay, retains the briefly unavailable second source and sends
+                it once when accessible. Both originals remain intact.
         """
         config_store = watcher_state.ConfigStore(self.profile / 'config.json')
         config_store.save(self.config)
@@ -1534,13 +1535,18 @@ class ImportQueueRestartRecoveryTests(unittest.TestCase):
                     raise BlockingIOError(errno.EBUSY, 'Fixture journal is briefly held.')
                 native_restore(journal, read_only=read_only)
 
-            with mock.patch.object(
-                watcher_worker.WatchQueueStore, 'restore', new=restore_running_queue,
+            with (
+                mock.patch.object(watcher_worker.WatchQueueStore, 'restore', new=restore_running_queue),
+                mock.patch(
+                    'uploader.imports.manual_upload.observe_watch_source',
+                    side_effect=FileNotFoundError('The retained source is briefly unavailable.'),
+                ) as source_read,
             ):
                 recovery, uncertain = prepare_running_import_recovery(
                     config_store, config, mode, fresh_store, job.id, None, queue.Queue(),
                 )
             self.assertEqual(0, uncertain)
+            source_read.assert_called_once()
             self.assertEqual([journal_path, journal_path], passive_reads)
             assert recovery is not None
             self.assertEqual(original.paths, recovery.paths)

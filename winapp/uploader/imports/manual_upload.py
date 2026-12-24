@@ -2014,9 +2014,17 @@ def verified_running_import_sources(
         if not re.fullmatch(r'[0-9a-f]{64}', item.sha256):
             raise ValueError('The accepted Import item has no exact source hash.')
         path = Path(item.path)
-        before = observe_watch_source(path, entry.source.first_seen)
-        digest = http_transport.sha256_file(path)
-        after = observe_watch_source(path, entry.source.first_seen)
+        try:
+            before = observe_watch_source(path, entry.source.first_seen)
+            digest = http_transport.sha256_file(path)
+            after = observe_watch_source(path, entry.source.first_seen)
+        except OSError as error:
+            if not isinstance(error, FileNotFoundError) and not is_transient_local_read_error(error):
+                raise
+            # This exact pre-dispatch slot can wait for its original. The live
+            # consumer still checks its recorded generation and digest before sending.
+            result.append(path)
+            continue
         if (before.signature != entry.source.signature
                 or after.signature != before.signature
                 or before.size != item.size or digest != item.sha256):

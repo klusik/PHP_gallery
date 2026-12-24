@@ -24,6 +24,8 @@ behavior and regression assertions to Qt or shared owners before removing active
 Tk remnants in the same change, even outside the feature. Verify callers, hosted
 coverage and shipped payload where applicable. Preserve failures and shared
 behavior. Report exact safety or verification blockers and keep work incomplete.
+Retry a refused startup Import with its exact prepared thread and bounded
+monotonic timing. Retain any physically entered owner and honor explicit exit.
 Never delete user data, shared services, comments or docstrings based on Tk
 names. Correct obsolete prose in place. Follow
 [retirement and evidence](../docs/WINAPP_GUI_BACKENDS.md#remove-discovered-tk-remnants-in-the-same-change).

@@ -151,15 +151,22 @@ class UploadTransportRecoveryTests(unittest.TestCase):
         """Retain phase and Retry-After without treating every 503 as safe rejection.
 
         Returns:
-            None: Exact 429 and attested 503 are safe; generic 503 remains unknown.
+            None: Exact 429 and attested 503 are safe. Generic 502, 503 and
+                504 retain ambiguity, the validated delay and physical completion.
         """
         limited = self.response_error(429)
         self.assertEqual(60, limited.retry_after_seconds)
         self.assertTrue(limited.definitely_rejected)
         self.assertTrue(limited.request_started)
         self.assertTrue(limited.operation_finished.is_set())
-        generic = self.response_error(503)
-        self.assertFalse(generic.definitely_rejected)
+        for status in (502, 503, 504):
+            with self.subTest(status=status):
+                generic = self.response_error(status)
+                self.assertEqual(status, generic.status)
+                self.assertEqual(60, generic.retry_after_seconds)
+                self.assertFalse(generic.definitely_rejected)
+                self.assertTrue(generic.request_started)
+                self.assertTrue(generic.operation_finished.is_set())
         attested = self.response_error(503, True)
         self.assertTrue(attested.definitely_rejected)
 

@@ -13,7 +13,9 @@
 from dataclasses import dataclass, replace
 from pathlib import Path
 from queue import Empty, Queue
-from threading import Event
+from random import random
+from threading import Event, Thread
+from time import monotonic
 from typing import Callable, cast
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -39,6 +41,7 @@ from .models import ImportPlan, RECOVERABLE_ITEM_STATES
 from .qt_operator_views import OperatorTable, TableRow
 from .qt_read_lane import QtReadLane
 from .qt_theme import ActionButton, ToggleSwitch
+from .retry_timing import bounded_retry_delay
 from .support_report import format_import_support_health
 from .translation_catalog.watcher_translation_catalog import format_fifo_retry_caption
 from .ui_layout import WORKSPACE_ACTION_HEIGHT, WORKSPACE_CARD_INSETS
@@ -53,6 +56,13 @@ IMPORT_EVENT_LIMIT = 64
 # Consumers: QtImport._observe.
 # Rationale: 100 matches the stable import presentation interval.
 IMPORT_OBSERVE_MS = 100
+# Purpose: Limit retry activity while the OS cannot create the Import thread.
+# Type: float. Units: seconds. Scope: one exact unstarted startup Import worker.
+# Consumers: QtImport._schedule_startup_start_retry.
+# Rationale: Recover promptly from a brief refusal and bound resource use
+# during extended contention by backing off to one minute.
+IMPORT_STARTUP_START_RETRY_INITIAL_SECONDS = 1.0
+IMPORT_STARTUP_START_RETRY_MAX_SECONDS = 60.0
 # Purpose: Bound rows initially populated from preflight review.
 # Type: int. Units: rows. Scope: current job presentation.
 # Consumers: QtImport._show_plan.
@@ -159,6 +169,8 @@ class QtImport(QFrame):
         self._approval: ImportApproval | None = None
         self._preparing = ''
         self._startup_recovery_job_id: str | None = None
+        self._startup_start_retry_at: float | None = None
+        self._startup_start_retry_delay = 0.0
         self._paused = False
         self._persistent_pause_pending = False
         self._persistent_pause_completed = False
@@ -639,8 +651,14 @@ class QtImport(QFrame):
         Returns:
             None: Prevents a prepared but unstarted recovery from dispatching.
         """
-        if self._preparing != 'recovery':
+        if self._preparing != 'recovery' and self._startup_start_retry_at is None:
             return
+        if self._startup_start_retry_at is not None:
+            self._startup_start_retry_at = None
+            self._startup_start_retry_delay = 0.0
+            self._worker = None
+            self._upload = None
+            self._timer.stop()
         self._lane.cancel()
         self._preparing = ''
         self.status.setText(gettext('Import needs review'))
@@ -709,9 +727,9 @@ class QtImport(QFrame):
         try:
             worker.start()
         except RuntimeError:
-            if worker.is_alive():
+            if worker.is_alive() or (isinstance(worker, Thread) and worker.ident is not None):
                 # Some thread wrappers can raise after the OS thread starts.
-                # Keep the exact writer owner and observe its real completion.
+                # Observe that owner's completion, even if it already exited.
                 if resuming_paused and self._upload is not None:
                     self._paused_history_ids.discard(self._upload.import_job_id)
                     self._paused_job_id = None
@@ -719,6 +737,9 @@ class QtImport(QFrame):
                     self._resume_job_id = None
                 self.status.setText(gettext('Import running'))
                 self._timer.start()
+                return
+            if self._preparing == 'recovery' and isinstance(worker, Thread) and worker.ident is None:
+                self._schedule_startup_start_retry()
                 return
             self._worker = None
             self._upload = None
@@ -739,6 +760,51 @@ class QtImport(QFrame):
             self.pause_resumed.emit(self._upload.import_job_id)
             self._resume_job_id = None
         self._timer.start()
+
+    def _schedule_startup_start_retry(self) -> None:
+        """Keep the same unstarted worker eligible after a refused native start.
+
+        Returns:
+            None: Uses the existing observation timer and bounded retry policy.
+        """
+        previous = self._startup_start_retry_delay
+        delay = min(
+            IMPORT_STARTUP_START_RETRY_MAX_SECONDS,
+            max(IMPORT_STARTUP_START_RETRY_INITIAL_SECONDS, previous * 2),
+        )
+        self._startup_start_retry_delay = delay
+        self._startup_start_retry_at = monotonic() + bounded_retry_delay(
+            delay, IMPORT_STARTUP_START_RETRY_MAX_SECONDS, 0.0,
+            repeated=previous > 0, jitter_sample=random(),
+        )
+        self.status.setText(gettext('Recover unfinished import'))
+        self._timer.start()
+
+    def _retry_startup_start(self, worker: PreflightWorkerPort) -> None:
+        """Recheck admission and start only the originally prepared thread.
+
+        Args:
+            worker (PreflightWorkerPort): Exact retained, previously refused worker.
+        Returns:
+            None: Leaves the same owner to the ordinary observer after native entry.
+        """
+        deadline = self._startup_start_retry_at
+        if deadline is None or monotonic() < deadline:
+            return
+        if (self._admission_locked or (self._startup_recovery_allowed is not None
+                and not self._startup_recovery_allowed())):
+            self._schedule_startup_start_retry()
+            return
+        try:
+            worker.start()
+        except RuntimeError:
+            if isinstance(worker, Thread) and worker.ident is None and not worker.is_alive():
+                self._schedule_startup_start_retry()
+                return
+        self._startup_start_retry_at = None
+        self._startup_start_retry_delay = 0.0
+        self.status.setText(gettext('Import running'))
+        self._refresh_actions()
 
     def _prepared(self, failure: str) -> None:
         """Report a failed preflight or admission without exposing secrets.
@@ -904,6 +970,9 @@ class QtImport(QFrame):
         Returns:
             None: Leaves durable evidence and already dispatched requests owned.
         """
+        if self._startup_start_retry_at is not None:
+            self.cancel_startup_recovery()
+            return
         worker = self._worker
         if worker is None or not worker.is_alive():
             return
@@ -920,6 +989,9 @@ class QtImport(QFrame):
         """
         worker = self._worker
         if worker is None:
+            return
+        if self._startup_start_retry_at is not None:
+            self._retry_startup_start(worker)
             return
         upload = self._upload
         for _index in range(IMPORT_EVENT_LIMIT):
@@ -1167,7 +1239,10 @@ class QtImport(QFrame):
             can_admit and self._approval is not None and self._plan is not None
             and any(item.state in RECOVERABLE_ITEM_STATES for item in self._plan.job.items),
         )
-        self.pause_button.setEnabled(self._upload is not None and not self._paused and not self._stopping)
+        self.pause_button.setEnabled(
+            self._upload is not None and self._startup_start_retry_at is None
+            and not self._paused and not self._stopping,
+        )
         self.resume_button.setEnabled(
             (self._upload is not None and self._paused and not self._stopping
              and not self._persistent_pause_pending)

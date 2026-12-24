@@ -31,7 +31,7 @@ from uploader.linked_upload import UploadPipelineLease
 from uploader.watcher import state as watcher_state
 from uploader import discovery as watch_discovery
 from uploader.watcher.queue import (
-    WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchSource, observe_watch_source,
+    WATCH_QUEUE_RETRY_SECONDS, WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchSource, observe_watch_source,
 )
 from uploader.watcher.health import WatchHealthCondition
 from uploader.watcher.workers import watcher as watcher_worker
@@ -61,6 +61,12 @@ FIFO_EVENT_POLL_SECONDS = 0.05
 # Rationale: Five minutes matches the queue retry ceiling and exceeds both
 # controlled wall-clock shifts without relying on real network time.
 INVENTORY_RETRY_AFTER_FIXTURE_SECONDS = 300
+
+# Purpose: Virtually sustain one outage well past maximum backoff.
+# Type: int. Units: attempts. Scope: one isolated FIFO transport fixture.
+# Consumers: test_long_outage_keeps_one_head_after_reaching_retry_cap.
+# Rationale: Twelve attempts reach the cap and exercise multiple capped waits.
+LONG_OUTAGE_FIXTURE_ATTEMPTS = 12
 
 # Purpose: Let a fixture hash remain physically held beyond the dispatch assertion.
 # Type: float. Units: seconds. Scope: one historical-read worker regression.
@@ -646,6 +652,91 @@ class UploaderFifoTests(unittest.TestCase):
         monotonic_now[0] = monotonic_deadline
         self.scan()
         self.assertEqual(['inventory', 'upload'], [stage for stage, _ in self.trace])
+
+    def test_long_outage_keeps_one_head_after_reaching_retry_cap(self) -> None:
+        """Keep exact FIFO intent through repeated capped server retries.
+
+        Returns:
+            None: The recovery sends both items once in order and consumes
+                only one inventory request per elapsed failed attempt.
+        """
+        source = self.create('outage-first.png')
+        later = self.create('outage-second.png')
+        self.worker._queue.reconcile([
+            observe_watch_source(source, self.births[source.name]),
+            observe_watch_source(later, self.births[later.name]),
+        ])
+        self.worker._queue._retry_jitter_sample = lambda: 0.0
+        ticks = [watcher_worker.time.monotonic()]
+        watcher_worker.time.monotonic = lambda: ticks[0]
+        endpoint = self.worker.config.gallery_url
+        head_id = self.worker._queue.head().item_id
+        refresh = self.worker.remote_inventory.refresh
+        refresh.side_effect = None
+        refresh.return_value = False
+        for attempt in range(LONG_OUTAGE_FIXTURE_ATTEMPTS):
+            self.worker.remote_inventory.last_error = LinkingResponseError(
+                'linking', 'app_linking_inventory', 504, 'json', 'http_status',
+            )
+            self.worker._consume_head(self.folder, endpoint)
+            head = self.worker._queue.head()
+            assert head is not None
+            self.assertEqual((head_id, 'retry_wait', attempt + 1), (head.item_id, head.state, head.attempts))
+            self.worker._consume_head(self.folder, endpoint)
+            self.assertEqual(attempt + 1, refresh.call_count)
+            delay = head.next_retry_at - self.now
+            self.assertLessEqual(delay, WATCH_QUEUE_RETRY_SECONDS[1])
+            self.now = head.next_retry_at
+            ticks[0] = self.worker._retry_monotonic_deadlines[head_id]
+        self.assertEqual(WATCH_QUEUE_RETRY_SECONDS[1], delay)
+        self.assertEqual([], self.trace)
+        refresh.side_effect = self.inventory
+        self.worker.remote_inventory.last_error = None
+        self.worker._consume_head(self.folder, endpoint)
+        self.worker._consume_head(self.folder, endpoint)
+        self.assertEqual(
+            [('inventory', source.name), ('upload', source.name),
+             ('inventory', later.name), ('upload', later.name)],
+            self.trace,
+        )
+        self.assertIsNone(self.worker._queue.head())
+
+    def test_temporarily_unavailable_original_waits_for_monotonic_retry(self) -> None:
+        """Resume the same original after source access returns and time jumps.
+
+        Returns:
+            None: No later request starts while the original is unavailable
+                or its exact monotonic deadline remains pending.
+        """
+        source = self.create('unavailable.png')
+        later = self.create('later.png')
+        self.worker._queue.reconcile([
+            observe_watch_source(source, self.births[source.name]),
+            observe_watch_source(later, self.births[later.name]),
+        ])
+        ticks = [watcher_worker.time.monotonic()]
+        watcher_worker.time.monotonic = lambda: ticks[0]
+        endpoint = self.worker.config.gallery_url
+        is_file = Path.is_file
+        with mock.patch.object(
+            Path, 'is_file', autospec=True, side_effect=lambda path: path != source and is_file(path),
+        ):
+            self.worker._consume_head(self.folder, endpoint)
+        head = self.worker._queue.head()
+        assert head is not None
+        self.assertEqual(('retry_wait', 'source'), (head.state, head.phase))
+        self.now = head.next_retry_at + INVENTORY_RETRY_AFTER_FIXTURE_SECONDS
+        self.worker._consume_head(self.folder, endpoint)
+        self.assertEqual([], self.trace)
+        ticks[0] = self.worker._retry_monotonic_deadlines[head.item_id]
+        self.worker._consume_head(self.folder, endpoint)
+        self.worker._consume_head(self.folder, endpoint)
+        self.assertEqual(
+            [('inventory', source.name), ('upload', source.name),
+             ('inventory', later.name), ('upload', later.name)],
+            self.trace,
+        )
+        self.assertEqual(b'unavailable.png', source.read_bytes())
 
     def test_unstable_head_prevents_every_later_request(self) -> None:
         """Retain a partial older file even when the newer file is stable.

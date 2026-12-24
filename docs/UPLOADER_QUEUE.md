@@ -205,6 +205,11 @@ failure and restart. Missing receipt evidence leaves an unknown outcome.
 If Import persisted the exact receipt before its FIFO acknowledgement, the
 same item is settled from the verified saved receipt without another request.
 
+An accepted Import with an intact running journal preserves pre-dispatch slots
+whose sources are temporarily unreadable. The exact ordered consumer waits
+for availability and verifies the recorded generation and digest before any
+send. Changed sources and ambiguous legacy sends still require review.
+
 The capable wire format uses a separate multipart field, `operation_image`.
 Older upload handlers cannot accept it as an ordinary original if server
 capability changes after reservation. The client must retain its exact
@@ -400,6 +405,11 @@ local time. A restarted owner uses the persisted wall deadline as its retry
 evidence.
 Speculative Photos preload/adjacent prefetch yields while the pipeline is
 waiting or blocked; explicit browsing remains available.
+
+At startup, Qt retries a refused Import worker start only while the same
+prepared thread has no native identity and remains admissible. It uses
+monotonic backoff and cancels pending start on explicit exit or restart. Once a
+thread has entered, its own completion and durable job evidence govern recovery.
 
 ## Finish, refresh and recovery
 
