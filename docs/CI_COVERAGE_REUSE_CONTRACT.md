@@ -305,22 +305,24 @@ evidence and cannot grant authority by declaring its own PASS.
 When resuming sealed FULL, compare the immutable original and current workflow
 and audit inputs under `.github/` and `scripts/`. Changed or unverifiable
 authority requires fresh qualification. Historical seals remain readable under
-their originating owner contract. Scoped hosted receipts require the same
-source branch, exact prepared A as W in both runs, and the same A/P/tree.
-Immutable W and A bind the runner, runtime, fixture and audit contracts.
+their originating owner contract. Scoped hosted receipts require the same source branch and exact A/P/tree.
+The dispatcher SHA may equal the original dispatcher or differ solely in
+regular generated preparation outputs, as proved from complete immutable
+provider trees. The hosted jobs check out A and bind every scoped input to it.
 The producer records its fetched main SHA and unique authoring merge base
 before running the suites and rechecks main and develop in the immutable
 checkout afterward. Verify the scope artifact and the complete hosted
 report archive against their provider digests. Require live main to match
-the captured main SHA for reuse. The historical P-to-A protected-path
-comparison still applies to older receipts without a scope. Absent receipts
-or incompatible inputs run the hosted gate. A malformed, missing or expired
-claimed receipt blocks. A failed original run can supply hosted
-evidence only if the protected publisher alone failed after successful
-qualification and sealing.
+the captured main SHA for reuse. Historical receipts without scope retain the
+original exact-dispatcher and protected-path proof. Absent or incompatible
+evidence runs the hosted gate. A malformed, missing or expired claimed receipt
+blocks. An original failed run can supply hosted evidence only if the protected
+publisher alone failed after successful qualification and sealing.
 
-The resume restores authenticated independent BASIC bytes on eligible reuse and
-rechecks latest feature BASIC, owner dispatch and current
+The resume restores authenticated independent BASIC bytes only when their
+recorded workflow SHA matches the current authority. When only the hosted
+proof transfers across workflow SHAs, run the inexpensive independent BASIC
+and shared preflight under the current authority. Recheck latest feature BASIC, owner dispatch and current
 permissions, frozen runtime-plan comparison and any required exact-report
 approval, original native FULL verification, live main/version admission,
 required status checks and source/develop leases. The sealer and publisher

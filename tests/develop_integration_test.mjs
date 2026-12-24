@@ -1089,7 +1089,7 @@ for (const [label,change] of [
     const admissionJob=workflow.match(/^  inherited-basic:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
     const hostedJob=workflow.match(/^  hosted-qualification:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:)/m)?.[1] ?? '';
     const checkoutStep=admissionJob.match(/- name: Verify candidate and shared qualification contracts\n([\s\S]*?)(?=^      - )/m)?.[1] ?? '';
-    assert.match(checkoutStep,/if: \$\{\{ needs\.select\.outputs\.reuse_hosted != 'true' \}\}/);
+    assert.match(checkoutStep,/if: \$\{\{ needs\.select\.outputs\.reuse_basic_artifact_id == '' \}\}/);
     assert.match(checkoutStep,/set -euo pipefail[\s\S]*git rev-parse HEAD\^\{tree\}[\s\S]*PHP_GALLERY_SOURCE_BASE="\$DEVELOP_SHA" php scripts\/audit\.php --suite=shared-thumbnail-contracts/);
     assert.match(hostedJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m);
     assert.match(hostedJob,/^    if: \$\{\{ !cancelled\(\) && needs\.inherited-basic\.result == 'success' \}\}$/m);

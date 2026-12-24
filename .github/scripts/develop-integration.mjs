@@ -21,7 +21,8 @@ import {bindTrustedBasicReport} from './trusted-basic.mjs';
 import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS,equivalentQualificationTool} from './runtime-plan-admission.mjs';
 import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,readFeatureExecutionArchive,loadIndependentQualification,matchesHostedInputs,
     loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
-    verifyFeatureJobInventory,hostedQualificationReceipt,HOSTED_QUALIFICATION_JOB,HOSTED_QUALIFICATION_STEPS} from './feature-qualification.mjs';
+    verifyFeatureJobInventory,hostedQualificationReceipt,HOSTED_QUALIFICATION_JOB,HOSTED_QUALIFICATION_STEPS,
+    completeTree,GENERATED,sameHostedWorkflowAuthority} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {readFileSync} from 'node:fs';
@@ -155,17 +156,6 @@ const AUTHORITY_UPDATE_GENERATED=new Map([
  */
 const AUTHORITY_UPDATE_SOURCE=Object.freeze({source:'ebde37ae7bd5c80ad1cb8733b7fb8fd2acb6cac1',
     tree:'4f01e2e5bf24bd5b34137a515075b4105889f87c',run:'38790736942',attempt:2,branch:'feature/ci_parallelization'});
-/** Map the three generated artifact entry names to the only permitted candidate-owned paths.
- * Type: Map<string,string>. Units: artifact entry names and repository-relative file paths.
- * Scope: read-only preparation transport and generated-only candidate publication.
- * Consumers: publishPreparedCandidate and exact generated-delta verification.
- * Rationale: the publisher accepts generated data only and cannot install arbitrary source or workflow files.
- */
-const GENERATED=new Map([
-    ['modules.php','app/runtime/modules.php'],
-    ['production-files.json','app/production-files.json'],
-    ['core-manifest.json','app/core-manifest.json'],
-]);
 /** Record the maintainer-requested minimal source gate without functional regression owners.
  * Type: string[]. Units: central audit suite identifiers. Scope: original squash S.
  * Consumers: integration records and downstream release coverage verification.
@@ -266,32 +256,6 @@ function readHeads(call,repository,branch,expectedCandidate,expectedDevelop) {
     return {source,develop};
 }
 
-/** Read the complete recursive Git tree needed to compare every path without the 300-file commit API limit.
- * @param {GithubApi} call Authenticated GitHub API adapter.
- * @param {string} repository Owner/repository.
- * @param {string} treeSha Exact tree object SHA.
- * @returns {Map<string,string>} Complete leaf-path-to-mode/type/object identity mapping; directory rows are validated but excluded from delta comparison.
- */
-function completeTree(call,repository,treeSha) {
-    const response=call('repos/'+repository+'/git/trees/'+treeSha+'?recursive=1');
-    if (response?.sha!==treeSha || response?.truncated!==false || !Array.isArray(response.tree)) {
-        throw new Error('BLOCKED complete recursive Git tree is unavailable or truncated.');
-    }
-    const entries=new Map(),files=new Map();
-    for (const entry of response.tree) {
-        const validModeType=(entry?.mode==='040000' && entry?.type==='tree')
-            || (['100644','100755','120000'].includes(entry?.mode) && entry?.type==='blob')
-            || (entry?.mode==='160000' && entry?.type==='commit');
-        if (typeof entry?.path!=='string' || entry.path.length===0 || !/^[a-f0-9]{40}$/.test(entry?.sha ?? '')
-            || !validModeType || entries.has(entry.path)) throw new Error('BLOCKED malformed or duplicate Git tree path.');
-        entries.set(entry.path,entry);
-        // Tree-object SHAs change when a leaf below the directory changes; only leaf identity
-        // describes the source delta relevant to allowlisted generated files and BASIC tools.
-        if (entry.type!=='tree') files.set(entry.path,entry.mode+':'+entry.type+':'+entry.sha);
-    }
-    return files;
-}
-
 /** Compare complete protected qualification inputs from two immutable trees.
  * @param {GithubApi} call Independent provider reader.
  * @param {string} repository Exact owner/repository.
@@ -333,19 +297,18 @@ export function requireMatchingQualificationAuthority(record,authority,call) {
  */
 export function canReuseHostedQualification(record,authority,call,branch=record.source_branch) {
     const hosted=record.feature_qualification?.hosted;
-    if (!hosted || hosted.workflow_sha!==authority
-        || authority!==record.candidate_sha || branch!==record.source_branch) return false;
+    if (!hosted || branch!==record.source_branch) return false;
     const repository=record.repository;
     if (hosted.inputs) {
         const inputs=hosted.inputs;
         if (!matchesHostedInputs(inputs,{candidate:record.candidate_sha,base:record.expected_develop_sha,
             tree:record.candidate_tree})) return false;
-        // Exact W and A freeze runner, runtime, fixture, audit and checkout contracts.
-        // The independently resolved main ref is the remaining authoring input.
         const main=call(`repos/${repository}/git/ref/heads/main`)?.object?.sha;
-        return main===inputs.main_sha;
+        return main===inputs.main_sha
+            && sameHostedWorkflowAuthority(repository,hosted.workflow_sha,authority,call);
     }
     // Historical receipts have no captured comparison scope. Keep their narrower rule.
+    if (hosted.workflow_sha!==authority || authority!==record.candidate_sha) return false;
     const base=call(`repos/${repository}/commits/${record.expected_develop_sha}`);
     if (base?.sha!==record.expected_develop_sha) throw new Error('BLOCKED hosted qualification base is unavailable.');
     return sameQualificationAuthority(call,repository,base.commit.tree.sha,record.candidate_tree);
@@ -1067,6 +1030,7 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
         {candidate:sourceSha,tree:source.commit.tree.sha,base:expectedDevelopSha},{api:path=>call(path)}) : null;
     if (prior) requireMatchingQualificationAuthority(prior.record,context.headSha,call);
     const reuseHosted=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,branch);
+    const reuseBasic=reuseHosted && prior.record.feature_qualification.basic.authority_sha===context.headSha;
     let reuseBranch='';
     if (context.branchRun) {
         if (recovery || context.qualifiedRun || !context.featureQualification) {
@@ -1098,7 +1062,7 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
     return {branch,sourceSha,expectedDevelopSha,sourceBase:expectedDevelopSha,
         basicRunId:String(latest.id),basicRunAttempt:String(latest.run_attempt),reuseHosted,
         ...(reuseBranch?{reuseBranch}:{}),
-        ...(reuseHosted?{reuseBasic:{artifactId:prior.record.feature_qualification.basic.artifact_id,
+        ...(reuseBasic?{reuseBasic:{artifactId:prior.record.feature_qualification.basic.artifact_id,
             digest:prior.record.feature_qualification.basic.artifact_sha256}}:{})};
 }
 
@@ -1293,7 +1257,8 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     if (context.hostedEvidence) {
         const sealedReuse=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,request.branch);
         if (sealedReuse || partial?.branch==='hosted') {
-            if (sealedReuse && basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
+            const restoredBasic=sealedReuse && prior.record.feature_qualification.basic.authority_sha===context.headSha;
+            if (restoredBasic && basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
                 throw new Error('BLOCKED resumed BASIC report differs from the original authenticated bytes.');
             }
             const basicJob=jobs.find(row=>row.name==='Inherited BASIC authority');
@@ -1303,7 +1268,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
                 ...((partial?.hosted ?? prior?.record.feature_qualification.hosted)?.inputs
                     ? [[hostedJob,'Retain hosted qualification inputs','skipped']] : []),
                 [hostedJob,'Reuse authenticated hosted qualification','success'],
-                ...(sealedReuse ? [
+                ...(restoredBasic ? [
                     [basicJob,'Verify candidate and shared qualification contracts','skipped'],
                     [basicJob,'Evaluate source against trusted BASIC authority','skipped'],
                     [basicJob,'Restore authenticated independent BASIC','success'],

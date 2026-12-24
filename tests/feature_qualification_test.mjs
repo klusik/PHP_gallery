@@ -337,6 +337,41 @@ for (const branch of ['full','hosted']) {
         return {object:{sha:main}};
     };
     assert.equal(canReuseHostedQualification(scoped,f.expected.candidate,currentScope),true);
+    const prepared=structuredClone(scoped);
+    const initialWorkflow='f'.repeat(40);
+    prepared.feature_qualification.hosted.workflow_sha=initialWorkflow;
+    const originalTree='6'.repeat(40);
+    const manifest={path:'app/core-manifest.json',mode:'100644',type:'blob',sha:'3'.repeat(40)};
+    const scopeFile={path:'.github/ci-python-version',mode:'100644',type:'blob',sha:'4'.repeat(40)};
+    const originalEntries=[policyFile,manifest,scopeFile];
+    const preparedEntries=[policyFile,{...manifest,sha:'5'.repeat(40)},scopeFile];
+    const scopedProvider=(entries,truncated=false)=>path=>{
+        if (path.endsWith('/git/ref/heads/main')) return {object:{sha:main}};
+        if (path.endsWith('/commits/'+initialWorkflow)) return {sha:initialWorkflow,commit:{tree:{sha:originalTree}}};
+        if (path.endsWith('/commits/'+f.expected.candidate)) {
+            return {sha:f.expected.candidate,commit:{tree:{sha:f.expected.tree}}};
+        }
+        if (path.includes('/git/trees/'+originalTree)) return {sha:originalTree,truncated:false,tree:originalEntries};
+        assert.ok(path.includes('/git/trees/'+f.expected.tree));
+        return {sha:f.expected.tree,truncated,tree:entries};
+    };
+    assert.equal(canReuseHostedQualification(prepared,f.expected.candidate,scopedProvider(preparedEntries)),true,
+        'manifest-only preparation preserves the exact scoped hosted results');
+    assert.equal(canReuseHostedQualification(prepared,initialWorkflow,currentScope),true,
+        'the same dispatcher may qualify a distinct prepared checkout');
+    for (const entries of [
+        [{...policyFile,sha:'8'.repeat(40)},...preparedEntries.slice(1)],
+        [...preparedEntries.slice(0,2),{...scopeFile,sha:'9'.repeat(40)}],
+        [...preparedEntries.slice(0,1),{...preparedEntries[1],mode:'100755'},scopeFile],
+        [policyFile,scopeFile],
+    ]) {
+        assert.equal(canReuseHostedQualification(prepared,f.expected.candidate,scopedProvider(entries)),false);
+    }
+    assert.throws(()=>canReuseHostedQualification(prepared,f.expected.candidate,
+        scopedProvider(preparedEntries,true)),/unavailable or truncated/);
+    const historical=structuredClone(prepared);
+    delete historical.feature_qualification.hosted.inputs;
+    assert.equal(canReuseHostedQualification(historical,f.expected.candidate,scopedProvider(preparedEntries)),false);
     assert.equal(canReuseHostedQualification(scoped,f.expected.candidate,()=>({object:{sha:baseTree}})),false);
     assert.equal(canReuseHostedQualification(scoped,f.expected.candidate,currentScope,'feature/other'),false);
     for (const key of ['candidate_sha','base_sha','tree_sha','schema_version']) {
