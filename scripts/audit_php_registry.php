@@ -151,8 +151,8 @@ return [
     // Exclusive means drain active jobs, run alone, then resume parallel dispatch.
     'serial_tests' => [
         'admin_log_archive_crash_recovery_test.php' => 'Starts and hard-kills owned PHP workers at deterministic publication and database receipt boundaries.',
-        'admin_log_archive_scheduler_database_test.php' => 'Runs up to 1600 fresh scheduler processes, a concurrent insert owner and exact timing assertions against its private archive root and database.',
-        'admin_log_export_job_load_test.php' => 'Temporarily seeds 200,000 rows in the shared disposable database and checks individual export duration and artifact bounds.',
+        'admin_log_archive_scheduler_database_test.php' => 'Runs fresh scheduler processes beside concurrent logger and export workers, with private archive state and exact timing assertions.',
+        'admin_log_export_job_load_test.php' => 'Mutates the shared disposable database while verifying the routine export lifecycle, retention and artifact bounds.',
         'activation_maintenance_response_test.php' => 'Starts an owned loopback server and interrupts a separate PHP activation worker under a file barrier.',
         'updater_recovery_test.php' => 'Starts an independent updater contention worker against an owned temporary root and private database; isolate nested-process admission.',
         'cli_http_boundary_test.php' => 'Starts bounded isolated PHP and Apache HTTP children; exclusive execution prevents nested server/process contention.',
@@ -171,10 +171,9 @@ return [
         'audit_runner_test.php' => 'Runs its own bounded scheduler fixtures and timeout children; isolation prevents nested-pool oversubscription.',
         'patch_notes_ai_evidence_test.php' => 'Runs nested Git evidence children and forced timeout cleanup against an owned repository; isolation prevents nested-process contention.',
         'session_contention_test.php' => 'Measures lock acquisition and request timing; concurrent regression CPU load changes its control measurements.',
-        'session_route_contention_test.php' => 'Measures actual-route session contention and mutates the shared disposable workflow fixture.',
+        'session_route_contention_test.php' => 'Runs multiple HTTP workers against a private fixture and measures actual-route session contention; isolate it from other active workers.',
         'smart_gallery_map_scaling_test.php' => 'Measures growing SQL scopes and rolls back the disposable database rows before any sibling runs.',
         'route_navdata_background_test.php' => 'Acquires the repository cache/navdata-update.lock shared with the navdata importer.',
-        'admin_updates_ui_test.php' => 'Optional preview output uses the fixed repository cache/admin-updates-ui-preview.html path.',
         'updater_resumable_state_machine_test.php' => 'Exercises real repository cache/updates/jobs paths and cleanup alongside updater fixture state.',
         'admin_operation_keys_http_test.php' => 'Mutates the externally supplied shared disposable HTTP/database workflow fixture.',
         'configuration_audit_database_test.php' => 'Temporarily changes app settings and audit state on the shared disposable HTTP and database fixture.',

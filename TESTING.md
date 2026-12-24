@@ -1,6 +1,6 @@
 # Testing Guide
 
-This guide applies to PHP Gallery Version 1.16.1.
+This guide applies to PHP Gallery Version 1.16.2.
 
 ## Start here
 
@@ -674,7 +674,8 @@ route probes cannot be approved away. [Runtime-plan architecture](ARCHITECTURE.m
 Before dispatching or retrying integration, confirm that the selected SHA is the
 final prepared A above the observed P. Check the retained
 `develop-integration-inherited-basic` artifact for a verified comparator report
-for that exact pair. When it requires explicit review, supply the authorized
+for that exact pair. Use the installed [protected-policy equivalence proof](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence) in
+the authorized integration. If protected equivalence remains unresolved, supply the authorized
 `runtime_plan_review` JSON at dispatch with `candidate_sha`, `report_sha256`,
 `decision: approve` and the review reason. For a new pair, derive the report
 with P's `.github/scripts/runtime-plan-admission.mjs`, comparator and baseline.

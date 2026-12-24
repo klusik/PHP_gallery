@@ -25,9 +25,9 @@ use const Gallery\Services\ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES;
 /**
  * Type: int. Units: records. Scope: one short browser clipboard regression.
  * Consumers: Admin Logs browser fixture seeding and exact payload validation.
- * Rationale: exercise the filtered copy path across its historical 1000-record export boundary.
+ * Rationale: verify multiple ordered Unicode records in the browser; the export selection test covers the 1000-record boundary.
  */
-const BROWSER_LOG_COPY_ROWS = 1001;
+const BROWSER_LOG_COPY_ROWS = 3;
 
 /**
  * Prepare expected transport records from the independently seeded database rows.

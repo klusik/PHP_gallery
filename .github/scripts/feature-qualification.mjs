@@ -16,6 +16,71 @@ import {maintenanceRows} from './maintenance-authority.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
 import {verifyRuntimePlanAdmissionRecord} from './runtime-plan-admission.mjs';
 
+/** Map the three generated artifact entry names to the only permitted candidate-owned paths.
+ * Type: Map<string,string>. Units: artifact entry names and repository-relative file paths.
+ * Scope: read-only preparation, generated-only publication and hosted reuse.
+ * Consumers: exact generated-delta verification, publishPreparedCandidate and sameHostedWorkflowAuthority.
+ * Rationale: the publisher accepts generated data only and cannot install arbitrary source or workflow files.
+ */
+export const GENERATED=new Map([
+    ['modules.php','app/runtime/modules.php'],
+    ['production-files.json','app/production-files.json'],
+    ['core-manifest.json','app/core-manifest.json'],
+]);
+/** Read the complete recursive Git tree needed to compare every path without the 300-file commit API limit.
+ * @param {function(string):Record<string,unknown>} call Authenticated GitHub API adapter.
+ * @param {string} repository Owner/repository.
+ * @param {string} treeSha Exact tree object SHA.
+ * @returns {Map<string,string>} Complete leaf-path-to-mode/type/object identity mapping; directory rows are validated but excluded from delta comparison.
+ */
+export function completeTree(call,repository,treeSha) {
+    const response=call('repos/'+repository+'/git/trees/'+treeSha+'?recursive=1');
+    if (response?.sha!==treeSha || response?.truncated!==false || !Array.isArray(response.tree)) {
+        throw new Error('BLOCKED complete recursive Git tree is unavailable or truncated.');
+    }
+    const entries=new Map(),files=new Map();
+    for (const entry of response.tree) {
+        const validModeType=(entry?.mode==='040000' && entry?.type==='tree')
+            || (['100644','100755','120000'].includes(entry?.mode) && entry?.type==='blob')
+            || (entry?.mode==='160000' && entry?.type==='commit');
+        if (typeof entry?.path!=='string' || entry.path.length===0 || !/^[a-f0-9]{40}$/.test(entry?.sha ?? '')
+            || !validModeType || entries.has(entry.path)) throw new Error('BLOCKED malformed or duplicate Git tree path.');
+        entries.set(entry.path,entry);
+        // Tree-object SHAs change when a leaf below the directory changes; only leaf identity
+        // describes the source delta relevant to allowlisted generated files and BASIC tools.
+        if (entry.type!=='tree') files.set(entry.path,entry.mode+':'+entry.type+':'+entry.sha);
+    }
+    return files;
+}
+
+/** Establish that a new hosted dispatcher can use the prior workflow's scoped results.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} originalSha Immutable workflow commit reported by the authenticated hosted producer.
+ * @param {string} currentSha Immutable workflow commit for this run or seal.
+ * @param {function(string):Record<string,unknown>} call Authenticated GitHub provider reader.
+ * @returns {boolean} Whether the dispatchers are identical or differ only in regular generated preparation outputs.
+ */
+export function sameHostedWorkflowAuthority(repository,originalSha,currentSha,call) {
+    if (![originalSha,currentSha].every(sha=>/^[a-f0-9]{40}$/.test(sha ?? ''))) return false;
+    if (originalSha===currentSha) return true;
+    const sourceTree=sha=>{
+        const commit=call(`repos/${repository}/commits/${sha}`);
+        if (commit?.sha!==sha || !/^[a-f0-9]{40}$/.test(commit.commit?.tree?.sha ?? '')) {
+            throw new Error('BLOCKED hosted workflow commit tree is unavailable.');
+        }
+        return commit.commit.tree.sha;
+    };
+    const originalTree=sourceTree(originalSha),currentTree=sourceTree(currentSha);
+    if (originalTree===currentTree) return true;
+    const original=completeTree(call,repository,originalTree),current=completeTree(call,repository,currentTree);
+    const generated=new Set(GENERATED.values());
+    return [...new Set([...original.keys(),...current.keys()])].every(path=>{
+        const before=original.get(path),after=current.get(path);
+        return before===after || generated.has(path)
+            && before?.startsWith('100644:blob:') && after?.startsWith('100644:blob:');
+    });
+}
+
 /** Bound immutable workflow source bytes used to classify retained BASIC schemas.
  * Type: number. Units: bytes. Scope: one producing workflow SHA.
  * Consumers: workflowRequiresRuntimePlan. Rationale: this YAML remains below the bound and incomplete proof blocks.
@@ -512,14 +577,17 @@ export function loadFeatureExecution(repository,runId,expected,adapters) {
     if (Object.hasOwn(feature,'hosted') && feature.branch_recovery?.branch!=='hosted') {
         const hosted=feature.hosted;
         const producer=mixed?{run_id:hosted.run_id,run_attempt:hosted.run_attempt,workflow_sha:hosted.workflow_sha}:feature.execution;
-        if (mixed && (!matchesHostedInputs(hosted.inputs,expected) || hosted.workflow_sha!==record.workflow_sha)) {
+        if (mixed && (!matchesHostedInputs(hosted.inputs,expected)
+            || !sameHostedWorkflowAuthority(repository,hosted.workflow_sha,record.workflow_sha,call))) {
             throw new Error('BLOCKED sealed fresh hosted scope differs from the qualification authority.');
         }
         const origin=call(`repos/${repository}/actions/runs/${producer.run_id}`);
         const hostedJobs=producer.run_id===feature.execution.run_id ? jobs
             : maintenanceRows(call,`repos/${repository}/actions/runs/${producer.run_id}/attempts/${producer.run_attempt}/jobs`,'jobs');
         const failures=hostedJobs.filter(job=>!['success','skipped'].includes(job.conclusion));
-        if (origin.status!=='completed' || origin.run_attempt!==Number(producer.run_attempt)
+        if (origin.id!==Number(producer.run_id) || origin.path!=='.github/workflows/develop-integration.yml'
+            || origin.event!=='workflow_dispatch' || origin.status!=='completed'
+            || origin.run_attempt!==Number(producer.run_attempt)
             || origin.head_sha!==producer.workflow_sha || !['success','failure'].includes(origin.conclusion)
             || (origin.conclusion==='failure' && (failures.length!==1
                 || failures[0].name!=='Publish develop integration' || failures[0].conclusion!=='failure'))

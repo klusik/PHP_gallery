@@ -53,6 +53,7 @@ function compile_runtime_modules(string $root): array
             continue;
         }
         $parsed = read_source_file($root . '/' . $path, $root);
+        $runtimeClassFile = str_starts_with($path, 'app/runtime/');
         foreach ($declarations as $symbol) {
             if (!in_array(
                 $symbol['kind'],
@@ -68,6 +69,12 @@ function compile_runtime_modules(string $root): array
             )) {
                 continue;
             }
+            $recordsDynamicSites = in_array($symbol['kind'], ['function', 'method'], true);
+            // Runtime classes are autoloaded. Only their functions and methods
+            // contribute to the dynamic-site review below.
+            if ($runtimeClassFile && !$recordsDynamicSites) {
+                continue;
+            }
             $analysis = collect_symbol_dependencies($parsed, $symbol, $symbols);
             $deferred = array_map(
                 'strtolower',
@@ -81,7 +88,7 @@ function compile_runtime_modules(string $root): array
                     true,
                 ),
             ));
-            if (in_array($symbol['kind'], ['function', 'method'], true)) {
+            if ($recordsDynamicSites) {
                 $dynamicDependencies[$symbol['id']] = [
                     'edges' => $edges,
                     'unresolved' => $analysis['unresolved'],
@@ -89,7 +96,7 @@ function compile_runtime_modules(string $root): array
             }
             // Dynamic-site review retains runtime method edges even though the
             // production autoloader owns runtime classes outside module plans.
-            if (str_starts_with($symbol['file'], 'app/runtime/')) {
+            if ($runtimeClassFile) {
                 continue;
             }
             $symbolKey = in_array(

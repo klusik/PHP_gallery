@@ -696,7 +696,7 @@ $testStartedAt = microtime(true);
 $stage = 'fixture startup';
 try {
     $fixture = new Fixture(dirname(__DIR__), $environment);
-    $fixture->start();
+    $fixture->startDatabase();
     $root = validateFixture($fixture->directory, $fixture->token);
     $environment = $fixture->environment();
     if (!is_dir($root . '/tmp')) {

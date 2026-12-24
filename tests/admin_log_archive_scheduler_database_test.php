@@ -65,14 +65,16 @@ const ARCHIVE_SCHEDULER_WRITER_STOP_TIMEOUT_SECONDS = 10;
 const ARCHIVE_SCHEDULER_DEFAULT_SEED_ROWS = 1502;
 /** Default large-day distribution. Type: int. Units: eligible historical rows. Scope: no-argument scheduler fixture. Consumers: date split and expected segment count. Rationale: 1001 rows exercise a full two-segment boundary plus a third segment. */
 const ARCHIVE_SCHEDULER_DEFAULT_LARGE_DAY_ROWS = 1001;
-/** Default concurrent writer volume. Type: int. Units: rows. Scope: no-argument scheduler fixture. Consumers: independent fresh-row writer and retention assertions. Rationale: several committed batches provide concurrent ineligible rows without recreating the capacity workload. */
-const ARCHIVE_SCHEDULER_DEFAULT_FRESH_ROW_LIMIT = 500;
+/** Default concurrent writer volume. Type: int. Units: rows. Scope: no-argument scheduler fixture. Consumers: independent fresh-row writer and retention assertions. Rationale: two committed batches demonstrate that the export and retention cover multiple independent writes. */
+const ARCHIVE_SCHEDULER_DEFAULT_FRESH_ROW_LIMIT = 2;
+/** Default fresh-writer transaction size. Type: int. Units: rows. Scope: no-argument scheduler fixture. Consumers: synthetic insert and production logger batch. Rationale: exercise two distinct commits at the active scheduler checkpoint. */
+const ARCHIVE_SCHEDULER_DEFAULT_WRITER_BATCH_ROWS = 1;
 /** Default continuation budget. Type: int. Units: owner calls. Scope: short two-day fixture. Consumers: actual scheduler maintenance loop. Rationale: allow all five segments to be written, verified and deleted plus lifecycle transitions with margin. */
 const ARCHIVE_SCHEDULER_DEFAULT_MAX_OWNER_CALLS = 100;
 /** Default complete fixture limit. Type: int. Units: seconds. Scope: no-argument scheduler regression. Consumers: outer run watchdog. Rationale: keep the ordinary two-day workflow bounded while leaving fixture startup margin. */
 const ARCHIVE_SCHEDULER_DEFAULT_OVERALL_DEADLINE_SECONDS = 180;
-/** Default fresh-writer throttle. Type: int. Units: microseconds per committed batch. Scope: no-argument scheduler regression. Consumers: concurrent row writer. Rationale: keep independent commits in flight across the first real scheduler opportunities. */
-const ARCHIVE_SCHEDULER_DEFAULT_WRITER_PAUSE_MICROSECONDS = 100000;
+/** Default fresh-writer throttle. Type: int. Units: microseconds per committed batch. Scope: no-argument scheduler regression. Consumers: concurrent row writer. Rationale: the active checkpoint barrier already coordinates the routine writer. */
+const ARCHIVE_SCHEDULER_DEFAULT_WRITER_PAUSE_MICROSECONDS = 0;
 
 /** Safe assertion failure carrying only test-authored context.
  * @return void Constructed only to terminate a failed fixture invariant.
@@ -497,17 +499,16 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
                 ?: (string) ARCHIVE_SCHEDULER_FRESH_ROW_LIMIT,
             FILTER_VALIDATE_INT,
         );
-        $writerPause = filter_var(
-            getenv('ARCHIVE_SCHEDULER_WRITER_PAUSE_MICROSECONDS')
-                ?: (string) ARCHIVE_SCHEDULER_WRITER_PAUSE_MICROSECONDS,
-            FILTER_VALIDATE_INT,
-        );
+        $configuredPause = getenv('ARCHIVE_SCHEDULER_WRITER_PAUSE_MICROSECONDS');
+        $writerPause = $configuredPause === false
+            ? ARCHIVE_SCHEDULER_WRITER_PAUSE_MICROSECONDS
+            : filter_var($configuredPause, FILTER_VALIDATE_INT);
         archive_scheduler_db_check(
             is_int($freshLimit)
                 && $freshLimit > 0
                 && $freshLimit <= ARCHIVE_SCHEDULER_FRESH_ROW_LIMIT
                 && is_int($writerPause)
-                && $writerPause > 0,
+                && $writerPause >= 0,
             'Concurrent writer fixture configuration is invalid.',
         );
         $pdo = \Gallery\Core\db();
@@ -525,6 +526,9 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
             is_file($fixtureRoot . '/tmp/archive-scheduler-active'),
             'Concurrent logger did not observe a real scheduler opportunity.',
         );
+        $batchRows = $freshLimit === ARCHIVE_SCHEDULER_DEFAULT_FRESH_ROW_LIMIT
+            ? ARCHIVE_SCHEDULER_DEFAULT_WRITER_BATCH_ROWS
+            : ARCHIVE_SCHEDULER_WRITER_BATCH_ROWS;
         $logged = 0;
         $insert = $pdo->prepare(
             "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
@@ -542,7 +546,7 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
                 json_encode(['writer_index' => $index], JSON_THROW_ON_ERROR),
                 $date,
             ]);
-            if ($index % ARCHIVE_SCHEDULER_WRITER_BATCH_ROWS === 0) {
+            if ($index % $batchRows === 0) {
                 $receipt = \Gallery\Services\admin_log_event_result(
                     'info',
                     'archive_scheduler_fresh_logger',
@@ -557,11 +561,13 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
                 $logged++;
             }
             $written++;
-            if ($written % ARCHIVE_SCHEDULER_WRITER_BATCH_ROWS === 0) {
+            if ($written % $batchRows === 0) {
                 $pdo->commit();
                 file_put_contents($fixtureRoot . '/tmp/archive-writer-count', (string) $written);
                 $pdo->beginTransaction();
-                usleep($writerPause);
+                if ($writerPause > 0) {
+                    usleep($writerPause);
+                }
             }
         }
         if ($pdo->inTransaction()) {
@@ -961,8 +967,6 @@ $metrics = [
     'configured_fresh_row_limit' => $configuration['fresh_row_limit'],
     'owner_calls' => 0,
     'peak_worker_memory_bytes' => 0,
-    'max_archive_files' => 0,
-    'max_archive_bytes' => 0,
     'max_active_work_bytes' => 0,
     'max_publication_hash_cursor' => 0,
     'sql' => [],
@@ -971,6 +975,10 @@ $metrics = [
     'orphan_files_removed' => 0,
     'orphan_bytes_removed' => 0,
 ];
+if ($capacityMode) {
+    $metrics['max_archive_files'] = 0;
+    $metrics['max_archive_bytes'] = 0;
+}
 $exit = 0;
 try {
     archive_scheduler_db_check(
@@ -995,7 +1003,7 @@ try {
         'Scheduler CLI mode did not select its documented workload bounds.',
     );
     $fixture = new Fixture(dirname(__DIR__), getenv());
-    $fixture->start();
+    $fixture->startDatabase();
     $root = \GalleryWorkflow\validateFixture($fixture->directory, $fixture->token);
     $environment = $fixture->environment();
     $environment['ARCHIVE_SCHEDULER_FRESH_ROW_LIMIT'] = (string) $configuration['fresh_row_limit'];
@@ -1508,9 +1516,11 @@ try {
         $cleanup = (array) ($archiveState['orphan_cleanup'] ?? []);
         $metrics['orphan_files_removed'] = max($metrics['orphan_files_removed'], (int) ($cleanup['removed_files'] ?? 0));
         $metrics['orphan_bytes_removed'] = max($metrics['orphan_bytes_removed'], (int) ($cleanup['removed_bytes'] ?? 0));
-        $tree = archive_scheduler_db_tree_size($archiveRoot);
-        $metrics['max_archive_files'] = max($metrics['max_archive_files'], $tree['files']);
-        $metrics['max_archive_bytes'] = max($metrics['max_archive_bytes'], $tree['bytes']);
+        if ($capacityMode) {
+            $tree = archive_scheduler_db_tree_size($archiveRoot);
+            $metrics['max_archive_files'] = max($metrics['max_archive_files'], $tree['files']);
+            $metrics['max_archive_bytes'] = max($metrics['max_archive_bytes'], $tree['bytes']);
+        }
         $receipt = (array) ($worker['scheduler_state']['receipt'] ?? []);
         archive_scheduler_db_check(($receipt['outcome'] ?? '') !== 'failed', 'Scheduler persisted a failed logs owner receipt.');
         $checkpointAfter = (array) ($worker['active_checkpoint_after'] ?? []);

@@ -445,7 +445,7 @@ jobs:
       # Extract audit helpers from the immutable selected workflow revision into
       # a separate directory, then evaluate final A without write credentials.
       - name: Evaluate source against trusted BASIC authority
-        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        if: ${{ needs.select.outputs.reuse_basic_artifact_id == '' }}
         env:
           AUTHORITY_SHA: ${{ github.sha }}
           SOURCE_SHA: ${{ needs.publish-candidate.outputs.final_source_sha }}
@@ -466,7 +466,7 @@ jobs:
             --output="${RUNNER_TEMP}/trusted-basic.json"
 
       - name: Restore authenticated independent BASIC
-        if: ${{ needs.select.outputs.reuse_hosted == 'true' && needs.publish-candidate.outputs.final_source_sha == github.sha }}
+        if: ${{ needs.select.outputs.reuse_basic_artifact_id != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ORIGINAL_RUN: ${{ inputs.qualified_run }}
@@ -500,7 +500,7 @@ jobs:
           retention-days: 90
 
       - name: Verify candidate and shared qualification contracts
-        if: ${{ needs.select.outputs.reuse_hosted != 'true' }}
+        if: ${{ needs.select.outputs.reuse_basic_artifact_id == '' }}
         env:
           CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}

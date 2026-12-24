@@ -26,6 +26,9 @@ try {
     require $directory . '/app/bootstrap_full.php';
     $migrations = \Gallery\Core\run_migrations();
     check(count($migrations) > 0, 'Fresh fixture must apply real migrations.');
+    if (($argv[3] ?? null) === '--migrate-only') {
+        return;
+    }
     $pdo = \Gallery\Core\db();
     $password = bin2hex(random_bytes(24));
     $pdo->prepare(

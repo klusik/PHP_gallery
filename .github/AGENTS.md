@@ -85,11 +85,10 @@ checkpoint. Retain the final one-commit prepared source.
 - Use the runtime-plan comparator, route budgets and snapshot from immutable
   develop P. Keep paired P/A request evidence in native FULL. Review structural
   and policy changes against dependency diff and measured resources.
-- Before protected PHP review, check the installed develop verifier's narrow
-  attribution-prose proof from immutable provider trees. It requires identical
-  runtime plan, executable bytes, line positions, annotations and qualification
-  inputs. Otherwise bind the owner's rationale to A and comparison digest.
-  Keep publication gate and required GitHub status.
+- Use the installed [equivalence proof](../docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence)
+  to complete authorized develop integration after mandatory qualification.
+  Request exact candidate/report review for unresolved protected changes or
+  decisions outside scope. Keep publisher authority and required GitHub status.
 - For [authorized CI-only main installation](../docs/CI_COVERAGE_REUSE_CONTRACT.md#ci-only-installation-on-main),
   retain the stable predecessor and actual main base. Archive erroneous
   unpublished attempt/source under explicit refs before authorized leased replacement.

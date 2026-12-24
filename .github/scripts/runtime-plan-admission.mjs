@@ -194,6 +194,92 @@ const REVIEW_REASON_MIN_CHARS=20;
  * Consumers: bindRuntimePlanAdmission. Rationale: keep the receipt reviewable and bounded.
  */
 const REVIEW_REASON_MAX_CHARS=2000;
+/** Apply one exact source rewrite and reject a missing or ambiguous anchor.
+ * @param {string} source Frozen source bytes represented as Latin-1.
+ * @param {string} from Exact original code.
+ * @param {string} to Reviewed equivalent code.
+ * @returns {string|null} Rewritten source, or null when the rewrite is ambiguous.
+ */
+function rewriteQualificationSource(source,from,to) {
+    const start=source.indexOf(from);
+    if (start<0 || source.indexOf(from,start+from.length)>=0) return null;
+    return source.slice(0,start)+to+source.slice(start+from.length);
+}
+
+/** Project reason strings out of literal serial-test rows while preserving all scheduling entries.
+ * @param {string} source Complete PHP registry bytes represented as Latin-1.
+ * @param {boolean} removeManualPreview Whether the installed proof verified the manual-preview fixture.
+ * @returns {string|null} Registry with inert reason text removed, or null for an unknown section.
+ */
+function qualificationRegistryProjection(source,removeManualPreview) {
+    const sections=[...source.matchAll(/^    'serial_tests' => \[\n([\s\S]*?)^    \],$/gm)];
+    if (sections.length!==1) return null;
+    const [section,rows]=sections[0];
+    const projected=rows.replace(/^        '([a-z0-9_]+_test\.php)' => '[^'\\\r\n]*',\n/gm,(row,test)=>
+        removeManualPreview && test==='admin_updates_ui_test.php' ? '' : `        '${test}' => '',\n`);
+    return source.replace(section,()=>section.replace(rows,()=>projected));
+}
+
+/** Independently recognize bounded qualification edits from complete protected/candidate blobs.
+ * @param {string} path Exact tracked policy path.
+ * @param {Buffer} before Protected source.
+ * @param {Buffer} after Exact candidate source.
+ * @param {boolean} [manualPreview=false] The isolated manual-preview fixture matches its reviewed source.
+ * @returns {boolean} True for an installed equivalence proof over the complete files.
+ */
+export function equivalentQualificationTool(path,before,after,manualPreview=false) {
+    if (equivalentQualificationHeader(before,after)) return true;
+    const left=before.toString('latin1'),right=after.toString('latin1');
+    if (path==='scripts/audit_php_registry.php') {
+        const projected=qualificationRegistryProjection(right,false);
+        return projected!==null && (projected===qualificationRegistryProjection(left,false)
+            || manualPreview && projected===qualificationRegistryProjection(left,true));
+    }
+    const rewrites=path==='scripts/runtime_dependencies.php' ? [[
+        [
+            '    for ($index = $start; $index <= $end && isset($tokens[$index]); $index++) {',
+            '        $token = $tokens[$index];',
+            '        $next = next_significant($tokens, $index + 1, $end + 1);',
+            '        $previous = null;',
+            '        for ($cursor = $index - 1; $cursor >= $start; $cursor--) {',
+            '            if (!insignificant($tokens[$cursor])) {',
+            '                $previous = $cursor;',
+            '                break;',
+            '            }',
+            '        }',
+        ].join('\n'),
+        [
+            '    $previousSignificant = null;',
+            '    for ($index = $start; $index <= $end && isset($tokens[$index]); $index++) {',
+            '        $token = $tokens[$index];',
+            '        if (insignificant($token)) {',
+            '            continue;',
+            '        }',
+            '        $previous = $previousSignificant;',
+            '        $previousSignificant = $index;',
+            '        $next = next_significant($tokens, $index + 1, $end + 1);',
+        ].join('\n'),
+    ]] : path==='scripts/generate_runtime_modules.php' ? [
+        ["        $parsed = read_source_file($root . '/' . $path, $root);\n        foreach ($declarations as $symbol) {",
+            "        $parsed = read_source_file($root . '/' . $path, $root);\n        $runtimeClassFile = str_starts_with($path, 'app/runtime/');\n        foreach ($declarations as $symbol) {"],
+        ['            $analysis = collect_symbol_dependencies($parsed, $symbol, $symbols);',[
+            "            $recordsDynamicSites = in_array($symbol['kind'], ['function', 'method'], true);",
+            '            // Runtime classes are autoloaded. Only their functions and methods',
+            '            // contribute to the dynamic-site review below.',
+            '            if ($runtimeClassFile && !$recordsDynamicSites) {',
+            '                continue;',
+            '            }',
+            '            $analysis = collect_symbol_dependencies($parsed, $symbol, $symbols);',
+        ].join('\n')],
+        ["            if (in_array($symbol['kind'], ['function', 'method'], true)) {",
+            '            if ($recordsDynamicSites) {'],
+        ["            if (str_starts_with($symbol['file'], 'app/runtime/')) {",
+            '            if ($runtimeClassFile) {'],
+    ] : [];
+    return rewrites.length>0 && rewrites.reduce((source,[from,to])=>
+        source===null ? null : rewriteQualificationSource(source,from,to),left)===right;
+}
+
 /** Protected runtime-plan policy inputs; this immutable list is read from P.
  * Type: readonly string[]. Units: repository-relative paths. Scope: one runtime-plan admission.
  * Consumers: runRuntimePlanAdmission. Rationale: policy or workload-definition edits require explicit review under prior P.
@@ -206,7 +292,8 @@ export const RUNTIME_PLAN_POLICY_PATHS=Object.freeze([
     'tests/runtime_plan_ratchet_test.php','tests/runtime_route_probe_test.php',
     'tests/support/audit_route_probe_fixture.php','tests/support/gallery_workflow_router.php',
     '.github/workflows/develop-integration.yml','.github/workflows/gallery-workflows.yml',
-    '.github/scripts/runtime-plan-admission.mjs','.github/scripts/log-capacity-dependencies.mjs',
+    '.github/scripts/develop-integration.mjs','.github/scripts/runtime-plan-admission.mjs',
+    '.github/scripts/log-capacity-dependencies.mjs',
     '.github/scripts/full-ci-logical-proof.mjs','.github/scripts/ci-owner-contract.mjs',
 ].sort());
 

@@ -209,17 +209,22 @@ REST ref response cannot turn it into a failure. Later publishers retain leases.
 The post-assembly observer recognizes an early approval only if it still
 covers exact Q. Pending assembly is not a review failure or publication grant.
 
-The filler inventories all releases/drafts and original uploaded assets before
-writing. It authenticates original archive bytes and each attachment's digest,
-adds missing files, preserves identical assets and refuses conflicting ones.
-Lost create/upload responses are reconciled through complete inventory readback.
-A published release is read-only.
+The filler verifies the original archive entries in memory, inventories the draft
+before and after filling, and checks draft and tag identity before each upload.
+GitHub's authenticated upload and inventory rows bind attachment ID, size and
+SHA-256 to the complete verified local bytes. A missing or malformed digest
+requires complete byte readback. Missing upload responses and create-only
+collisions trigger inventory reconciliation before any retry. The filler
+preserves identical assets and refuses conflicts. A published release is
+read-only.
 
 Required attachments include production ZIP, inventory, manifest, metadata, all
 four PDFs, checksums, notes and permanent assembly/completion evidence. A
 required
 installer comes from this assembly; unchanged companion inputs use the preserved
 verified installer/update pair. Never replace an old published installer.
+If the pinned predecessor is still a draft, publish its verified draft through
+the normal maintainer process before resuming completion for the successor.
 
 Only complete verified assets permit **DRAFT_READY**. **DRAFT_CREATED** and
 **TAGGED / DRAFT_PENDING** are intermediate states. The maintainer manually

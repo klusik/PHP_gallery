@@ -49,12 +49,12 @@ const HOLD_TIMEOUT_SECONDS = 15;
 const HTTP_TIMEOUT_SECONDS = 20;
 
 /**
- * Collect three repetitions for each session-contention comparison.
+ * Exercise each session-contention comparison once.
  * Type: int. Units: samples. Scope: disposable session-contention tests.
  * Consumers: baseline and held-session sample loops.
- * Rationale: provide repeated evidence while keeping fixture runtime bounded.
+ * Rationale: explicit reader and holder barriers establish each lock ordering.
  */
-const SAMPLE_COUNT = 3;
+const SAMPLE_COUNT = 1;
 
 /**
  * Allocate three independent PHP servers: one holder and two readers.

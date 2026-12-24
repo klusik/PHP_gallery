@@ -1,5 +1,28 @@
 # Patch notes
 
+## Version 1.16.2
+
+This maintenance release improved development, qualification, and release efficiency without changing the Gallery’s user-facing functionality.
+
+### Highlights
+
+- Reduced redundant release asset inventory requests and downloads while preserving integrity checks ([#649](https://github.com/klusik/PHP_gallery/issues/649)).
+- Streamlined qualification and recovery as part of CI Architecture v2 ([#606](https://github.com/klusik/PHP_gallery/issues/606)).
+
+### Technical Details
+
+#### Qualification and Compatibility
+
+- Optimized database test fixtures, runtime module analysis, browser regressions, and session contention tests. The observed MySQL central audit fell from 292 to 209 seconds, approximately 28%, while retaining all 461 PHP regression scripts ([#651](https://github.com/klusik/PHP_gallery/issues/651)).
+- Removed repeat manual approval for independently verified equivalent qualification changes ([#653](https://github.com/klusik/PHP_gallery/issues/653)).
+- Enabled safe reuse of valid hosted qualification results across prepared candidate revisions ([#654](https://github.com/klusik/PHP_gallery/issues/654)).
+- Preserved qualification coverage for MySQL 8.4, MariaDB 10.11, and MariaDB 11.4.
+
+### User Impact
+
+- Gallery behavior for visitors and administrators stayed the same.
+- Maintainers gained a more efficient qualification and release process with protected integration, independent verification, and release integrity checks in place.
+
 ## Version 1.16.1
 
 This patch release improves WinApp upload recovery and separates the gallery's
