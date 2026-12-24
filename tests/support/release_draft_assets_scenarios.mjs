@@ -53,13 +53,15 @@ for (const failure of [
 }
 assert.throws(()=>downloadBytes('https://untrusted.example/archive',binaryAdapters),/unsupported/);
 let inputFile='';
+const assetMetadata={id:1,name:'original.bin',state:'uploaded',size:completeBytes.length,digest:'sha256:'+assetHash(completeBytes)};
 const uploadSpawn=(program,args,options)=>{
     assert.equal(program,'gh');assert.equal(args[1],'https://uploads.github.com/repos/fixture/gallery/releases/7/assets?name=original.bin');
     assert.ok(!args.includes('--hostname'));assert.ok(args.includes('Content-Length: '+completeBytes.length));
     assert.ok(args.includes('Content-Type: application/octet-stream'));assert.equal(options.shell,false);assert.equal(options.encoding,null);
-    inputFile=args[args.indexOf('--input')+1];assert.ok(readFileSync(inputFile).equals(completeBytes));return binarySuccess;
+    inputFile=args[args.indexOf('--input')+1];assert.ok(readFileSync(inputFile).equals(completeBytes));
+    return {...binarySuccess,stdout:Buffer.from(JSON.stringify(assetMetadata))};
 };
-uploadBytes('fixture/gallery',7,'original.bin',completeBytes,{spawn:uploadSpawn});
+assert.deepEqual(uploadBytes('fixture/gallery',7,'original.bin',completeBytes,{spawn:uploadSpawn}),assetMetadata);
 assert.equal(existsSync(inputFile),false,'The original byte input is removed after a successful request.');
 for (const status of [403,422,502]) {
     assert.throws(()=>uploadBytes('fixture/gallery',7,'original.bin',completeBytes,{spawn:(...args)=>{
@@ -120,11 +122,15 @@ const run={id:99,run_attempt:2,status:'completed',conclusion:'success',repositor
     path:'.github/workflows/release-qualification.yml',event:'push'};
 const jobs=['Prepare manual release assets','Prepare Windows companion installer'].map(name=>({name,status:'completed',conclusion:'success',run_id:99,run_attempt:2,
     started_at:'2026-10-12T10:00:00Z',completed_at:'2026-10-12T10:02:00Z'}));
-let published=false,uploadCount=0,mode='',corruptDownload=false;
+let published=false,uploadCount=0,mode='',corruptDownload=false,inventoryReads=0,binaryAssetReads=0;
 let changedPaths=[];
 const uploaded=new Map(),previous=new Map();
 let sequence=100;
-const add=(name,bytes,target=uploaded)=>{const id=sequence++;target.set(id,{row:{id,name,state:'uploaded',size:bytes.length,digest:'sha256:'+assetHash(bytes)},bytes});};
+const add=(name,bytes,target=uploaded)=>{
+    const id=sequence++,row={id,name,state:'uploaded',size:bytes.length,digest:'sha256:'+assetHash(bytes)};
+    target.set(id,{row,bytes});
+    return row;
+};
 for (const [name,bytes] of pair) add(name,bytes,previous);
 const call=path=>{
     if (path.includes('/actions/runs/99') && path.includes('/jobs?')) return {total_count:jobs.length,jobs};
@@ -135,12 +141,13 @@ const call=path=>{
     if (path.endsWith('/git/ref/tags/v_1.2.2')) return {object:{type:'commit',sha:base}};
     if (path.includes('/commits/')) return {sha:path.split('/').at(-1),commit:{tree:{sha:q}}};
     if (path.endsWith('/releases/tags/v_1.2.2')) return {tag_name:'v_1.2.2',draft:false,prerelease:false,assets:[...previous.values()].map(v=>v.row)};
-    if (path.includes('/releases/7/assets?')) return [...uploaded.values()].map(v=>v.row);
+    if (path.includes('/releases/7/assets?')) {inventoryReads++;return [...uploaded.values()].map(v=>({...v.row}));}
     if (path.endsWith('/releases/7')) return {id:7,tag_name:completion.tag,draft:!published,prerelease:false};
     throw new Error('Unexpected fixture endpoint '+path);
 };
 const download=path=>{
     if (path.endsWith('/zip')) {const bytes=archives.get(Number(path.split('/').at(-2)));return corruptDownload?Buffer.from('wrong'):bytes;}
+    binaryAssetReads++;
     const id=Number(path.split('/').at(-1));return (uploaded.get(id) ?? previous.get(id)).bytes;
 };
 const git=(program,args)=>{
@@ -161,8 +168,9 @@ const git=(program,args)=>{
 const upload=(repo,id,name,bytes)=>{
     assert.equal(repo,repository);assert.equal(id,7);uploadCount++;
     if (mode==='interrupt') {mode='';throw new Error('Interrupted before upload');}
-    add(name,bytes);
+    const row=add(name,bytes);
     if (mode==='lost' || mode==='concurrent') {mode='';throw new Error('Lost response or concurrent HTTP 422');}
+    return row;
 };
 const adapters={api:call,download,git,upload};
 const loaded=loadDraftAssets(record,adapters);
@@ -204,6 +212,17 @@ const receipt=Buffer.from(JSON.stringify({...record,final_main_sha:main,tag:comp
 loaded.set('release-evidence.json',receipt);
 loaded.set('release-evidence.sha256',Buffer.from(assetHash(receipt)+'  release-evidence.json\n'));
 assert.throws(()=>fillDraftAssets(record,completion,7,new Map([...loaded].filter(([name])=>name!=='SHA256SUMS')),adapters),/incomplete/);
+inventoryReads=0;binaryAssetReads=0;
+const fresh=fillDraftAssets(record,completion,7,loaded,adapters);
+assert.equal(fresh.status,'DRAFT_READY');
+assert.deepEqual(fresh.assets,[...uploaded.values()].map(({row:{name,size,digest}})=>({name,size,digest})));
+assert.equal(inventoryReads,2,'A fresh draft uses only the initial and final inventories.');
+assert.equal(binaryAssetReads,0,'Authenticated matching complete-file digests avoid binary readback.');
+const count=uploadCount;
+inventoryReads=0;
+assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).count,16);
+assert.equal(uploadCount,count);assert.equal(binaryAssetReads,0);assert.equal(inventoryReads,2);
+uploaded.clear();
 mode='interrupt';assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/missing release asset/);
 assert.equal(uploaded.size,0);
 for (const [name,bytes] of [...loaded].slice(0,4)) add(name,bytes);
@@ -211,7 +230,6 @@ mode='interrupt';assert.throws(()=>fillDraftAssets(record,completion,7,loaded,ad
 assert.equal(uploaded.size,4,'Interruption preserves already uploaded original files.');
 mode='lost';assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).status,'DRAFT_READY');
 assert.equal(uploaded.size,16);
-const count=uploadCount;assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).count,16);assert.equal(uploadCount,count);
 uploaded.clear();mode='concurrent';assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).status,'DRAFT_READY');
 published=true;const before=uploadCount;assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/published/);assert.equal(uploadCount,before);published=false;
 uploaded.clear();add('production.zip',Buffer.from('conflicting original'));assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/conflicting/);assert.equal(uploadCount,before);
@@ -222,11 +240,44 @@ const beforeRetiredFlavor=uploadCount;
 assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/retired public Qt installer flavor/);
 assert.equal(uploadCount,beforeRetiredFlavor,'A draft with a public Qt flavor is refused before any upload.');
 
+for (const digest of [null,'malformed digest']) {
+    uploaded.clear();binaryAssetReads=0;
+    const row=add('production.zip',loaded.get('production.zip'));
+    row.digest=digest;
+    assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).status,'DRAFT_READY');
+    assert.equal(binaryAssetReads,2,'Missing or invalid digests require full byte checks at both inventories.');
+    const conflicting=Buffer.alloc(row.size);
+    uploaded.set(row.id,{row,bytes:conflicting});
+    assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/conflicting/);
+}
+uploaded.clear();binaryAssetReads=0;
+const wrongDigest=add('production.zip',loaded.get('production.zip'));
+wrongDigest.digest='sha256:'+'0'.repeat(64);
+assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/conflicting/);
+assert.equal(binaryAssetReads,0,'A valid conflicting provider digest blocks without a download.');
+
+uploaded.clear();inventoryReads=0;
+assert.equal(fillDraftAssets(record,completion,7,loaded,{...adapters,upload:(...args)=>{
+    const row=upload(...args);
+    return row.name==='production.zip' ? null : row;
+}}).status,'DRAFT_READY');
+assert.equal(inventoryReads,3,'An unreadable upload response adds one reconciliation inventory.');
+
+uploaded.clear();
+assert.throws(()=>fillDraftAssets(record,completion,7,loaded,{...adapters,api:path=>{
+    if (path.includes('/releases/7/assets?') && uploaded.size===loaded.size) {
+        const [id,{row,bytes}]=uploaded.entries().next().value;
+        uploaded.delete(id);
+        add(row.name,bytes);
+    }
+    return call(path);
+}}),/changed release asset identity/);
+
 uploaded.clear();let transientCalls=0;delays.length=0;
 const retryAdapters={...adapters,pause:milliseconds=>delays.push(milliseconds),upload:(repo,id,name,bytes)=>{
     transientCalls++;
     if (transientCalls<3) throw Object.assign(new Error('HTTP 502'),{retryable:true});
-    upload(repo,id,name,bytes);
+    return upload(repo,id,name,bytes);
 }};
 assert.equal(fillDraftAssets(record,completion,7,loaded,retryAdapters).status,'DRAFT_READY');
 assert.equal(transientCalls,18);assert.deepEqual(delays,[1000,1000]);assert.equal(uploaded.size,16);

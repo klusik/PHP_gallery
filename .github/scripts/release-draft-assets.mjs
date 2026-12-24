@@ -22,7 +22,13 @@ import {verifyPreparedAssets} from './release-asset-integrity.mjs';
 import {peelReleaseTag} from './release-origin.mjs';
 
 /** Isolated provider, byte transport and source readers for draft filling.
- * @typedef {{api?:typeof api,git?:typeof command,download?:function(string):Buffer,upload?:function(string,number,string,Buffer):void,pause?:function(number):void}} AssetAdapters
+ * @typedef {{api?:typeof api,git?:typeof command,download?:function(string):Buffer,upload?:typeof uploadBytes,pause?:function(number):void}} AssetAdapters
+ */
+/** Authenticated GitHub metadata for an attachment.
+ * @typedef {{id:number,name:string,state:string,size:number,digest?:string|null}} ReleaseAsset
+ */
+/** Identity and complete local byte proof retained for branch retirement.
+ * @typedef {{name:string,size:number,digest:string}} VerifiedAsset
  */
 /** Complete native subprocess outcome consumed without exposing arbitrary stderr.
  * @typedef {{status:number|null,stdout:Buffer|null,stderr:Buffer|null,error?:Error & {code?:string}}} BinaryResponse
@@ -42,6 +48,12 @@ const ASSET_TRANSFER_ATTEMPTS=3;
  * Rationale: one second separates retries while keeping failure recovery below the job budget.
  */
 const ASSET_TRANSFER_DELAY_MS=1000;
+/** Bound complete asset and archive reads.
+ * Type: number. Units: bytes. Scope: one binary response or local release attachment.
+ * Consumers: downloadBytes, qualificationAssets, releaseAssetBytes and fillDraftAssets.
+ * Rationale: qualification archives and release attachments share the existing binary transport bound.
+ */
+const MAX_ASSET_BYTES=512*1024*1024;
 
 /** Hash the complete bytes of one original file or archive.
  * @param {Buffer} bytes Complete content.
@@ -85,7 +97,7 @@ export function downloadBytes(path,adapters={}) {
     // downloads require octet-stream to select file bytes rather than metadata.
     const args=['api',path,...(asset?['-H','Accept: application/octet-stream']:[])];
     for (let attempt=0;attempt<ASSET_TRANSFER_ATTEMPTS;attempt++) {
-        const response=(adapters.spawn ?? spawnSync)('gh',args,{encoding:null,timeout:60000,maxBuffer:512*1024*1024,shell:false});
+        const response=(adapters.spawn ?? spawnSync)('gh',args,{encoding:null,timeout:60000,maxBuffer:MAX_ASSET_BYTES,shell:false});
         if (!response.error && response.status===0 && Buffer.isBuffer(response.stdout)) return response.stdout;
         const error=transferError('binary download '+path,response);
         if (!error.retryable || attempt===ASSET_TRANSFER_ATTEMPTS-1) throw error;
@@ -100,7 +112,7 @@ export function downloadBytes(path,adapters={}) {
  * @param {string} name Original safe basename.
  * @param {Buffer} bytes Original content.
  * @param {BinaryAdapters} adapters Isolated native subprocess; defaults to the classified gh transport without internal upload retries.
- * @returns {void} Throws on transport failure; the caller independently inventories possible success.
+ * @returns {ReleaseAsset|null} Provider response, or null when it needs inventory readback. Throws on transport failure.
  */
 export function uploadBytes(repository,releaseId,name,bytes,adapters={}) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !Number.isSafeInteger(releaseId) || releaseId<1
@@ -114,6 +126,7 @@ export function uploadBytes(repository,releaseId,name,bytes,adapters={}) {
             '--method','POST','-H','Content-Type: application/octet-stream','-H','Content-Length: '+bytes.length,'--input',file];
         const response=(adapters.spawn ?? spawnSync)('gh',args,{encoding:null,timeout:60000,maxBuffer:16*1024*1024,shell:false});
         if (response.error || response.status!==0) throw transferError('asset upload',response);
+        try {return JSON.parse(response.stdout?.toString('utf8') ?? '');} catch {return null;}
     } finally {rmSync(directory,{recursive:true,force:true});}
 }
 
@@ -168,12 +181,12 @@ export function qualificationAssets(record,name,owner,files,adapters={}) {
     const created=Date.parse(metadata.created_at),job=owners[0];
     if (metadata.id!==matches[0].id || metadata.name!==name || metadata.expired!==false
         || metadata.workflow_run?.id!==Number(record.run_id) || metadata.workflow_run?.head_branch!==record.branch
-        || !Number.isSafeInteger(metadata.size_in_bytes) || metadata.size_in_bytes<22 || metadata.size_in_bytes>512*1024*1024
+        || !Number.isSafeInteger(metadata.size_in_bytes) || metadata.size_in_bytes<22 || metadata.size_in_bytes>MAX_ASSET_BYTES
         || !Number.isFinite(created) || created<Date.parse(job.started_at) || created>Date.parse(job.completed_at)
         || !Number.isFinite(Date.parse(job.started_at)) || !Number.isFinite(Date.parse(job.completed_at))) throw new Error('BLOCKED artifact provenance or attempt window differs: '+name);
     const bytes=download(`repos/${record.repository}/actions/artifacts/${metadata.id}/zip`);
     if (bytes.length!==metadata.size_in_bytes) throw new Error('BLOCKED artifact size differs: '+name);
-    const entries=parseVerifiedZip(bytes,metadata.digest,{allowedNames:files,maxBytes:512*1024*1024});
+    const entries=parseVerifiedZip(bytes,metadata.digest,{allowedNames:files,maxBytes:MAX_ASSET_BYTES});
     if (JSON.stringify(call(`repos/${record.repository}/actions/artifacts/${metadata.id}`))!==JSON.stringify(metadata)) throw new Error('BLOCKED artifact changed during download.');
     return entries;
 }
@@ -199,7 +212,7 @@ export function verifyInstallerPair(entries,version) {
  */
 function releaseAssetBytes(repository,asset,adapters) {
     if (!Number.isSafeInteger(asset.id) || asset.id<1 || asset.state!=='uploaded'
-        || !Number.isSafeInteger(asset.size) || asset.size<1 || asset.size>512*1024*1024
+        || !Number.isSafeInteger(asset.size) || asset.size<1 || asset.size>MAX_ASSET_BYTES
         || !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')) throw new Error('BLOCKED incomplete asset or missing provider digest: '+asset.name);
     const bytes=(adapters.download ?? downloadBytes)(`repos/${repository}/releases/assets/${asset.id}`);
     if (bytes.length!==asset.size || 'sha256:'+assetHash(bytes)!==asset.digest) throw new Error('BLOCKED uploaded digest differs: '+asset.name);
@@ -213,52 +226,48 @@ function releaseAssetBytes(repository,asset,adapters) {
  */
 export function loadDraftAssets(record,adapters={}) {
     const call=adapters.api ?? api,git=adapters.git ?? command;
-    const directory=mkdtempSync(join(tmpdir(),'gallery-release-assets-'));
-    try {
-        const names=['production.zip','core-manifest.json','production-files.json','release-metadata.json','release-notes.md',
-            'qualification-evidence.zip','SHA256SUMS','final-integrity.json','PHP_Gallery_Manual.pdf','PHP_Gallery_Manual_CZ.pdf','PHP_Gallery_Manual_DE.pdf','PHP_Gallery_Manual_SV.pdf'];
-        const entries=qualificationAssets(record,'manual-release-assets','Prepare manual release assets',names,adapters);
-        for (const [name,bytes] of entries) writeFileSync(join(directory,name),bytes);
-        verifyPreparedAssets(directory,record.candidate_sha,record.source_base);
-        const binding=JSON.parse(entries.get('final-integrity.json').toString('utf8'));
-        if (binding.repository!==record.repository || binding.version!==record.version
-            || binding.run_id!==record.run_id || binding.run_attempt!==record.run_attempt) throw new Error('BLOCKED asset run/attempt/version binding differs.');
-        for (const [name,path] of [['release-metadata.json','release-metadata.json'],['core-manifest.json','app/core-manifest.json'],['production-files.json','app/production-files.json']]) {
-            if (git('git',['hash-object','--stdin'],entries.get(name).toString('utf8'))!==git('git',['rev-parse',record.candidate_sha+':'+path])) throw new Error('BLOCKED asset does not match qualified Q: '+name);
+    const names=['production.zip','core-manifest.json','production-files.json','release-metadata.json','release-notes.md',
+        'qualification-evidence.zip','SHA256SUMS','final-integrity.json','PHP_Gallery_Manual.pdf','PHP_Gallery_Manual_CZ.pdf','PHP_Gallery_Manual_DE.pdf','PHP_Gallery_Manual_SV.pdf'];
+    const entries=qualificationAssets(record,'manual-release-assets','Prepare manual release assets',names,adapters);
+    verifyPreparedAssets(entries,record.candidate_sha,record.source_base);
+    const binding=JSON.parse(entries.get('final-integrity.json').toString('utf8'));
+    if (binding.repository!==record.repository || binding.version!==record.version
+        || binding.run_id!==record.run_id || binding.run_attempt!==record.run_attempt) throw new Error('BLOCKED asset run/attempt/version binding differs.');
+    for (const [name,path] of [['release-metadata.json','release-metadata.json'],['core-manifest.json','app/core-manifest.json'],['production-files.json','app/production-files.json']]) {
+        if (git('git',['hash-object','--stdin'],entries.get(name).toString('utf8'))!==git('git',['rev-parse',record.candidate_sha+':'+path])) throw new Error('BLOCKED asset does not match qualified Q: '+name);
+    }
+    const notes=entries.get('release-notes.md').toString('utf8');
+    const source=git('git',['show',record.candidate_sha+':PATCH_NOTES.md']);
+    const heading='## Version '+record.version,start=source.indexOf(heading),end=source.indexOf('\n## Version ',start+1);
+    if (start<0 || !notes.startsWith(heading+'\n') && !notes.startsWith(heading+'\r\n')
+        || source.slice(start,end<0?source.length:end).trim()!==notes.trim()) throw new Error('BLOCKED asset notes/version differ from Q.');
+    const version=git('git',['show',record.candidate_sha+':winapp/VERSION']);
+    const installerName=`PHPGalleryUploader-${version}-Setup.exe`;
+    let pair;
+    if (record.installer_required===true || record.installer_required===undefined && record.winapp_changed===true) {
+        pair=qualificationAssets(record,'manual-winapp-installer','Prepare Windows companion installer',[installerName,'winapp-update.json'],adapters);
+    } else if (record.installer_required===false || record.winapp_changed===false) {
+        const previous=call(`repos/${record.repository}/releases/tags/${record.previous_stable_tag}`);
+        if (previous.draft!==false || previous.prerelease!==false || previous.tag_name!==record.previous_stable_tag
+            || peelReleaseTag(call,record.repository,record.previous_stable_tag).commit_sha!==record.previous_stable_sha
+            || git('git',['show',record.previous_release_candidate_sha+':winapp/VERSION'])!==version
+            || git('git',[
+                'diff','--name-only',record.previous_release_candidate_sha,
+                record.candidate_sha,'--','winapp',':!winapp/tests',
+                ':!winapp/README.md',':!winapp/AGENTS.md'
+            ]).trim()) {
+            throw new Error('BLOCKED predecessor companion source/version changed.');
         }
-        const notes=entries.get('release-notes.md').toString('utf8');
-        const source=git('git',['show',record.candidate_sha+':PATCH_NOTES.md']);
-        const heading='## Version '+record.version,start=source.indexOf(heading),end=source.indexOf('\n## Version ',start+1);
-        if (start<0 || !notes.startsWith(heading+'\n') && !notes.startsWith(heading+'\r\n')
-            || source.slice(start,end<0?source.length:end).trim()!==notes.trim()) throw new Error('BLOCKED asset notes/version differ from Q.');
-        const version=git('git',['show',record.candidate_sha+':winapp/VERSION']);
-        const installerName=`PHPGalleryUploader-${version}-Setup.exe`;
-        let pair;
-        if (record.installer_required===true || record.installer_required===undefined && record.winapp_changed===true) {
-            pair=qualificationAssets(record,'manual-winapp-installer','Prepare Windows companion installer',[installerName,'winapp-update.json'],adapters);
-        } else if (record.installer_required===false || record.winapp_changed===false) {
-            const previous=call(`repos/${record.repository}/releases/tags/${record.previous_stable_tag}`);
-            if (previous.draft!==false || previous.prerelease!==false || previous.tag_name!==record.previous_stable_tag
-                || peelReleaseTag(call,record.repository,record.previous_stable_tag).commit_sha!==record.previous_stable_sha
-                || git('git',['show',record.previous_release_candidate_sha+':winapp/VERSION'])!==version
-                || git('git',[
-                    'diff','--name-only',record.previous_release_candidate_sha,
-                    record.candidate_sha,'--','winapp',':!winapp/tests',
-                    ':!winapp/README.md',':!winapp/AGENTS.md'
-                ]).trim()) {
-                throw new Error('BLOCKED predecessor companion source/version changed.');
-            }
-            pair=new Map();
-            for (const name of [installerName,'winapp-update.json']) {
-                const matches=previous.assets?.filter(asset=>asset.name===name);
-                if (matches?.length!==1) throw new Error('BLOCKED predecessor companion asset missing or ambiguous: '+name);
-                pair.set(name,releaseAssetBytes(record.repository,matches[0],adapters));
-            }
-        } else throw new Error('BLOCKED unknown installer policy.');
-        verifyInstallerPair(pair,version);
-        for (const [name,bytes] of pair) entries.set(name,bytes);
-        return entries;
-    } finally {rmSync(directory,{recursive:true,force:true});}
+        pair=new Map();
+        for (const name of [installerName,'winapp-update.json']) {
+            const matches=previous.assets?.filter(asset=>asset.name===name);
+            if (matches?.length!==1) throw new Error('BLOCKED predecessor companion asset missing or ambiguous: '+name);
+            pair.set(name,releaseAssetBytes(record.repository,matches[0],adapters));
+        }
+    } else throw new Error('BLOCKED unknown installer policy.');
+    verifyInstallerPair(pair,version);
+    for (const [name,bytes] of pair) entries.set(name,bytes);
+    return entries;
 }
 
 /** Fill only the verified draft, reconciling interrupted and concurrent create-only uploads.
@@ -267,7 +276,7 @@ export function loadDraftAssets(record,adapters={}) {
  * @param {number} releaseId Exact staged draft ID.
  * @param {Map<string,Buffer>} files Original verified asset bytes including both completion receipts.
  * @param {AssetAdapters} adapters Isolated server and binary transports.
- * @returns {{status:string,count:number}} Verified complete draft status; conflicts never mutate existing files.
+ * @returns {{status:string,count:number,assets:VerifiedAsset[]}} Verified complete draft and its attachment proofs; conflicts never mutate existing files.
  */
 export function fillDraftAssets(record,completion,releaseId,files,adapters={}) {
     const call=adapters.api ?? api,repository=record.repository;
@@ -280,51 +289,74 @@ export function fillDraftAssets(record,completion,releaseId,files,adapters={}) {
         || receipt.version!==record.version || receipt.run_id!==record.run_id || receipt.run_attempt!==record.run_attempt
         || receipt.candidate_sha!==record.candidate_sha || receipt.final_main_sha!==completion.main_sha || receipt.tag!==completion.tag
         || files.get('release-evidence.sha256').toString('utf8')!==assetHash(files.get('release-evidence.json'))+'  release-evidence.json\n') throw new Error('BLOCKED incomplete or foreign draft files/completion receipt.');
-    const inspect=()=>{
+    const checkDraft=()=>{
         const release=call(endpoint);
         if (release.id!==releaseId || release.tag_name!==completion.tag || release.prerelease!==false
             || completion.tag!=='v_'+record.version || completion.candidate_sha!==record.candidate_sha
             || peelReleaseTag(call,repository,completion.tag).commit_sha!==completion.main_sha) throw new Error('BLOCKED draft/tag identity changed.');
         if (release.draft!==true) throw new Error('BLOCKED published release is immutable.');
-        const rows=[];
+    };
+    const inspect=()=>{
+        checkDraft();
+        const byName=new Map(),ids=new Set();
         for (let page=1;page<=10;page++) {
             const part=call(endpoint+`/assets?per_page=100&page=${page}`);
             if (!Array.isArray(part)) throw new Error('BLOCKED incomplete release asset inventory.');
-            rows.push(...part);
-            if (part.length<100) {
-                if (rows.some(asset=>/^PHPGalleryUploader-\d+\.\d+\.\d+-Qt-Setup\.exe$/.test(asset.name ?? ''))) {
+            for (const asset of part) {
+                if (/^PHPGalleryUploader-\d+\.\d+\.\d+-Qt-Setup\.exe$/.test(asset.name ?? '')) {
                     throw new Error('BLOCKED retired public Qt installer flavor remains attached.');
                 }
-                return rows;
+                if (byName.has(asset.name) || ids.has(asset.id)) throw new Error('BLOCKED duplicate release asset: '+asset.name);
+                byName.set(asset.name,asset);
+                ids.add(asset.id);
             }
+            if (part.length<100) return byName;
         }
         throw new Error('BLOCKED release asset inventory exceeded bound.');
     };
-    const verify=(rows,name,bytes)=>{
-        const matches=rows.filter(asset=>asset.name===name);
-        if (matches.length>1) throw new Error('BLOCKED duplicate release asset: '+name);
-        if (!matches.length) return false;
-        if (!releaseAssetBytes(repository,matches[0],adapters).equals(bytes)) throw new Error('BLOCKED conflicting release asset: '+name);
+    const verify=(asset,proof,id)=>{
+        if (!asset) return false;
+        if (!Number.isSafeInteger(asset.id) || asset.id<1 || asset.state!=='uploaded'
+            || (id!==undefined && asset.id!==id)) throw new Error('BLOCKED incomplete or changed release asset identity: '+proof.name);
+        // GitHub hashes the full upload. Compare against the authenticated local bytes;
+        // only absent or malformed metadata needs complete binary readback.
+        const digestMatches=()=>/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')
+            ? asset.digest===proof.digest
+            : (adapters.download ?? downloadBytes)(`repos/${repository}/releases/assets/${asset.id}`).equals(files.get(proof.name));
+        if (asset.size!==proof.size || !digestMatches()) throw new Error('BLOCKED conflicting release asset: '+proof.name);
         return true;
     };
     // Check all existing required files before the first mutation, so a conflict cannot be hidden by partial filling.
     const initial=inspect();
+    const assets=[],verifiedIds=new Map();
     for (const [name,bytes] of files) {
-        if (!/^[A-Za-z0-9_.-]+$/.test(name) || !Buffer.isBuffer(bytes) || !bytes.length) throw new Error('BLOCKED unsafe upload file.');
-        verify(initial,name,bytes);
+        if (!/^[A-Za-z0-9_.-]+$/.test(name) || !Buffer.isBuffer(bytes) || !bytes.length
+            || bytes.length>MAX_ASSET_BYTES) throw new Error('BLOCKED unsafe upload file.');
+        const proof={name,size:bytes.length,digest:'sha256:'+assetHash(bytes)};
+        assets.push(proof);
+        const row=initial.get(name);
+        if (verify(row,proof)) verifiedIds.set(name,row.id);
     }
-    for (const [name,bytes] of files) {
+    for (const proof of assets) {
+        const {name}=proof;
+        if (verifiedIds.has(name)) continue;
         for (let attempt=0;attempt<ASSET_TRANSFER_ATTEMPTS;attempt++) {
-            if (verify(inspect(),name,bytes)) break;
-            let failure;
-            try {(adapters.upload ?? uploadBytes)(repository,releaseId,name,bytes);} catch (error) {failure=error;}
-            // Lost responses and concurrent 422s are accepted only after a complete byte comparison.
-            if (verify(inspect(),name,bytes)) break;
+            const existing=attempt===0 ? undefined : inspect().get(name);
+            if (verify(existing,proof)) {verifiedIds.set(name,existing.id);break;}
+            if (attempt===0) checkDraft();
+            let response,failure;
+            try {response=(adapters.upload ?? uploadBytes)(repository,releaseId,name,files.get(name));} catch (error) {failure=error;}
+            // Reconcile unknown responses and concurrent create-only collisions through GitHub.
+            const row=response?.name===name && Number.isSafeInteger(response.id) && response.state==='uploaded'
+                ? response : inspect().get(name);
+            if (verify(row,proof)) {verifiedIds.set(name,row.id);break;}
             if (failure?.retryable!==true || attempt===ASSET_TRANSFER_ATTEMPTS-1) throw new Error('BLOCKED missing release asset after upload: '+name+(failure?'; '+failure.message:''));
             (adapters.pause ?? pauseTransfer)(ASSET_TRANSFER_DELAY_MS);
         }
     }
     const final=inspect();
-    for (const [name,bytes] of files) if (!verify(final,name,bytes)) throw new Error('BLOCKED incomplete draft: '+name);
-    return {status:'DRAFT_READY',count:files.size};
+    for (const proof of assets) {
+        if (!verify(final.get(proof.name),proof,verifiedIds.get(proof.name))) throw new Error('BLOCKED incomplete draft: '+proof.name);
+    }
+    return {status:'DRAFT_READY',count:assets.length,assets};
 }

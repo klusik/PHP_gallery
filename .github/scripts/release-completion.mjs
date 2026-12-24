@@ -463,13 +463,11 @@ export async function main() {
             const proof=Buffer.from(JSON.stringify(result.evidence,null,2)+'\n');
             files.set('release-evidence.json',proof);
             files.set('release-evidence.sha256',Buffer.from(createHash('sha256').update(proof).digest('hex')+'  release-evidence.json\n'));
-            result.draft_status=fillDraftAssets(record,result,draft.release_id,files).status;
+            const filled=fillDraftAssets(record,result,draft.release_id,files);
+            result.draft_status=filled.status;
             // Retain the complete byte-verified inventory before the separate
             // cleanup job can retire Q's branch. Recovery uses immutable SHAs.
-            result.draft_assets=[...files].map(([name,bytes])=>({
-                name,size:bytes.length,
-                digest:'sha256:'+createHash('sha256').update(bytes).digest('hex')
-            }));
+            result.draft_assets=filled.assets;
         }
     } catch (error) {
         draftError=error;
