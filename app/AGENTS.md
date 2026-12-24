@@ -49,6 +49,11 @@ access and NSFW before output on protected gallery, media, thumbnail, metadata
 and download routes. Verify consent server-side for the specific irreversible
 operation.
 
+Scope photo operation admission and receipts to current authorization, target
+and exact original. Verify the staged file and its durable publication before
+committing the image and receipt together. A missing receipt never authorizes
+an independent replay. Preserve operation identity across image removal.
+
 Never log passwords, tokens, cookies, CSRF values, OAuth secrets, DSNs, API keys
 or credentials. Omit raw SQL, PDO exceptions and sensitive paths from public
 errors and security diagnostics. Use [bounded fields](../docs/AGENT_SCHEMA_POLICY.md#gallery-access-and-administrator-authentication).

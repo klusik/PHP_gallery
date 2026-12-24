@@ -64,7 +64,7 @@ from .core import (
     ROLLING_SCOPE_SUFFIX,
     ROLLING_UPLOAD_SCOPE,
     SLIDING_ACCESS_CAPABILITY,
-    THUMBNAIL_BATCH_CAPABILITY,
+    THUMBNAIL_BATCH_CAPABILITY, PHOTO_OPERATION_CAPABILITY,
     TOKEN_PREFIX,
     UPLOAD_CREATE_OFFLINE_SCOPE,
     UPLOAD_CREATE_SCOPE,
@@ -132,6 +132,7 @@ class LinkingAttempt:
         self._admin_preload_supported = False
         self._gallery_tree_supported = False
         self._thumbnail_batch_supported = False
+        self._photo_operations_supported = False
         self._sliding_access_supported = False
         self._state = secrets.token_urlsafe(ATTEMPT_RANDOM_BYTES)
         self._verifier = secrets.token_urlsafe(ATTEMPT_RANDOM_BYTES)
@@ -246,6 +247,10 @@ class LinkingAttempt:
             self._thumbnail_batch_supported = (
                 isinstance(capabilities, list)
                 and THUMBNAIL_BATCH_CAPABILITY in capabilities
+            )
+            self._photo_operations_supported = (
+                isinstance(capabilities, list)
+                and PHOTO_OPERATION_CAPABILITY in capabilities
             )
             with self._lock:
                 if self._cancelled.is_set() or time.monotonic() >= self._deadline:
@@ -557,6 +562,7 @@ class LinkingAttempt:
                 admin_preload_supported=self._admin_preload_supported,
                 gallery_tree_supported=self._gallery_tree_supported,
                 thumbnail_batch_supported=self._thumbnail_batch_supported,
+                photo_operations_supported=self._photo_operations_supported,
                 sliding_access_supported=self._sliding_access_supported,
             )
             return session, refresh, refresh_lifetime

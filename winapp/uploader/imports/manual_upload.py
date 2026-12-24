@@ -38,13 +38,13 @@ from ..import_commands import (
 )
 from ..models import (
     ImportItem, ImportJob, ITEM_ACTIVE_STATES, LEGACY_UPLOAD_UNCERTAIN_REASON,
-    LINKED_UPLOAD_UNCERTAIN_REASON, RECOVERABLE_ITEM_STATES, JsonValue,
+    LINKED_UPLOAD_UNCERTAIN_REASON, RECOVERABLE_ITEM_STATES, JsonValue, PhotoUploadIdentity,
 )
 from ..state_store import (
     JobStateStore, TransientImportReadError, is_transient_local_read_error,
 )
 from ..watcher.health import WatchHealthFacts
-from ..watcher.queue import WatchQueueStore, WatchSource, observe_watch_source
+from ..watcher.queue import WatchQueueItem, WatchQueueStore, WatchSource, observe_watch_source
 from ..watcher import runtime, state as watcher_state
 from ..watcher.state import ConfigStore, WatcherConfig, capture_worker_config
 from ..watcher.workers import thumbnails
@@ -915,8 +915,10 @@ class ManualUploadThread(threading.Thread):
             self.emit('error', gettext_noop('Linked import requires a durable item recovery record.'))
             return
         if self.linked_state is not None and self.linked_state.has_unresolved_upload():
-            self.emit('error', LINKED_UPLOAD_UNCERTAIN_REASON)
-            return
+            owned_photo = self._linked_photo_operation_witness()
+            if owned_photo is None or self.linked_state.has_unresolved_upload(owned_photo=owned_photo):
+                self.emit('error', LINKED_UPLOAD_UNCERTAIN_REASON)
+                return
         if not self.paths:
             self.emit("warning", gettext_noop("No manual upload files were selected."))
             if self.job is not None:
@@ -1118,6 +1120,8 @@ class ManualUploadThread(threading.Thread):
                             'The saved Import outcome lacks a matching upload receipt; '
                             'review is required.',
                         )
+                    if head.photo_operation_gallery_id:
+                        _verify_import_photo_receipt(head, result)
                     # The accepted job acknowledgement was saved before its
                     # queue acknowledgement. Recover it locally, never by
                     # starting another transfer or treating inventory as proof.
@@ -1147,8 +1151,9 @@ class ManualUploadThread(threading.Thread):
                     self.completed_uploads += 1
                     completed.add(original.id)
                 current = journal.head()
-                if current is not None and current.state in (
-                        'uncertain', 'auth_required', 'blocked'):
+                if current is not None and (
+                        current.state in ('auth_required', 'blocked')
+                        or (current.state == 'uncertain' and not current.photo_operation_gallery_id)):
                     self.failed += 1
                     self.update_item(Path(current.source.path), 'failed_permanent',
                                      (LINKED_UPLOAD_UNCERTAIN_REASON if self.linked_target is not None
@@ -1171,6 +1176,31 @@ class ManualUploadThread(threading.Thread):
                             'Import is waiting for its original upload transport to finish; writer ownership is retained.'
                         ))
             self._fifo_consumer = None
+
+    def _linked_photo_operation_witness(self) -> tuple[str, str, str] | None:
+        """Identify at most one unresolved operation owned by this accepted Import.
+
+        Returns:
+            tuple[str, str, str] | None: Exact current path, digest and operation
+                ID, or None when this worker cannot observe the pending marker.
+        """
+        job = self.job
+        target = self.linked_target
+        if job is None or target is None:
+            return None
+        journal = _import_queue_for_binding(job, target.binding(), target)
+        try:
+            journal.restore(read_only=True)
+        except FileNotFoundError:
+            return None
+        head = journal.head()
+        if (head is None or not head.photo_operation_reserved
+                or head.photo_operation_gallery_id != target.gallery_id):
+            return None
+        item = self.item_for_path(Path(head.source.path))
+        if item is None or item.sha256 != head.sha256 or item.size != head.source.size:
+            return None
+        return head.source.path, head.sha256, head.item_id
 
     def preload_remote_inventory(self, upload_url: str) -> None:
         """
@@ -1844,6 +1874,33 @@ def _verify_initial_import_fifo(
             raise ValueError('An accepted Import source generation changed before Start.')
 
 
+def _verify_import_photo_receipt(entry: WatchQueueItem, result: dict[str, JsonValue]) -> None:
+    """Verify a persisted capable receipt against its original FIFO identity.
+
+    Args:
+        entry (WatchQueueItem): Exact reserved FIFO item with original digest and size.
+        result (dict[str, JsonValue]): Saved state, receipt and normalized image counts/IDs.
+    Returns:
+        None: The exact receipt can settle the local FIFO without network work.
+    Raises:
+        ValueError: Reservation, receipt, original or normalized counts conflict.
+    """
+    if not entry.photo_operation_reserved:
+        raise ValueError('The confirmed Import item lacks its photo reservation.')
+    identity = PhotoUploadIdentity(
+        entry.item_id, entry.photo_operation_gallery_id, entry.sha256, entry.source.size,
+    )
+    fields = {
+        key: value for key, value in result.items() if key not in ('uploaded', 'scanned', 'image_ids')
+    }
+    state, image_id = identity.observe(fields)
+    ids = result.get('image_ids')
+    if (state != 'confirmed' or type(image_id) is not int
+            or not isinstance(ids, list) or len(ids) != 1
+            or type(ids[0]) is not int or ids[0] != image_id):
+        raise ValueError('The saved Import receipt does not match its FIFO image.')
+
+
 def verified_running_import_sources(
     job: ImportJob, binding: str, scope: str, *,
     cancelled: threading.Event | None = None,
@@ -1857,8 +1914,9 @@ def verified_running_import_sources(
         cancelled (threading.Event | None): Optional passive preparation fence
             checked before each source hash; it grants no state mutation.
     Returns:
-        tuple[list[Path], int]: Original ordered item paths if every unresolved
-            head is provably pre-send, plus the number of ambiguous FIFO items.
+        tuple[list[Path], int]: Original ordered paths when unresolved work has
+            pre-send proof or a supported exact identity for server observation,
+            plus the count of legacy ambiguous items.
             A nonzero count means no worker may be admitted.
     Raises:
         OSError: The retained queue or an unresolved original source is unavailable.
@@ -1909,8 +1967,14 @@ def verified_running_import_sources(
                 raise ValueError('A confirmed Import item lacks its exact receipt.')
             acknowledged = (entry.state == 'acknowledged'
                             and entry.disposition == 'uploaded')
-            receipt_lag = (entry.state == 'uncertain' and current_head is not None
-                           and entry.item_id == current_head.item_id)
+            if entry.photo_operation_gallery_id:
+                _verify_import_photo_receipt(entry, receipt)
+            receipt_lag = (
+                current_head is not None and entry.item_id == current_head.item_id
+                and (entry.state == 'uncertain' or (
+                    entry.photo_operation_reserved and entry.state in ('preparing', 'retry_wait')
+                ))
+            )
             if not (acknowledged or receipt_lag):
                 raise ValueError('A confirmed Import receipt does not match its FIFO row.')
             result.append(Path(item.path))
@@ -1922,6 +1986,15 @@ def verified_running_import_sources(
                     or entry.state != 'acknowledged'
                     or entry.disposition != 'duplicate'):
                 raise ValueError('A duplicate Import result lacks exact FIFO evidence.')
+            result.append(Path(item.path))
+            continue
+        if (current_head is not None and entry.item_id == current_head.item_id
+                and entry.photo_operation_gallery_id > 0 and entry.photo_operation_reserved
+                and entry.state in ('preparing', 'dispatching', 'uncertain', 'retry_wait')
+                and item.state in ('queued', 'uploading') and not item.server_result
+                and item.sha256 == entry.sha256 and item.size == entry.source.size):
+            # The consumer observes this exact reservation before reading or
+            # sending an original. Unknown server evidence cannot create a new reservation.
             result.append(Path(item.path))
             continue
         if (entry.item_id in uncertain_item_ids

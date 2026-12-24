@@ -238,55 +238,11 @@ function browser_upload_install_staged_image(
     callable $checkpoint,
     ?array $installedIdentity,
 ): void {
-    clearstatcache(true, $target);
-    if (is_link($target) || is_link($temporary)) {
-        throw new BrowserUploadLargeFileException('upload_storage');
-    }
-    if (file_exists($target)) {
-        $stat = @lstat($target);
-        if ($installedIdentity === null || !is_array($stat)
-            || $stat['dev'] !== $installedIdentity['dev']
-            || $stat['ino'] !== $installedIdentity['ino']
-            || !is_file($target) || $stat['size'] !== $metadata['size']
-            || !hash_equals($metadata['sha256'], (string) @hash_file('sha256', $target))
-        ) {
-            throw new BrowserUploadLargeFileException('upload_storage');
-        }
-        return;
-    }
-    if (file_exists($temporary) && (!is_file($temporary) || !@unlink($temporary))) {
-        throw new BrowserUploadLargeFileException('upload_storage');
-    }
-    $input = @fopen($source, 'rb');
-    $output = @fopen($temporary, 'xb');
     try {
-        if (!is_resource($input) || !is_resource($output)) {
-            throw new BrowserUploadLargeFileException('upload_storage');
-        }
-        @chmod($temporary, 0600);
-        if (@stream_copy_to_stream($input, $output, $metadata['size'] + 1) !== $metadata['size']
-            || !@fflush($output) || !@fsync($output)
-            || !hash_equals($metadata['sha256'], (string) @hash_file('sha256', $temporary))
-        ) {
-            throw new BrowserUploadLargeFileException('upload_storage');
-        }
-        $stat = fstat($output);
-        if (!is_array($stat) || $stat['ino'] < 1) {
-            throw new BrowserUploadLargeFileException('upload_storage');
-        }
-        $checkpoint('installed_inode', ['dev' => $stat['dev'], 'ino' => $stat['ino']]);
-        if (file_exists($target) || is_link($target) || !@rename($temporary, $target)) {
-            throw new BrowserUploadLargeFileException('upload_storage');
-        }
-    } finally {
-        if (is_resource($input)) {
-            fclose($input);
-        }
-        if (is_resource($output)) {
-            fclose($output);
-            if (is_file($temporary)) {
-                @unlink($temporary);
-            }
-        }
+        gallery_upload_install_staged_original(
+            $source, $target, $temporary, $metadata, $checkpoint, $installedIdentity,
+        );
+    } catch (GalleryUploadStagingException $exception) {
+        throw new BrowserUploadLargeFileException('upload_storage');
     }
 }

@@ -190,6 +190,39 @@ immutable and replacement content receives a later position.
 
 ## Head-only transfer contract
 
+The photo operation protocol carries one original per logical operation.
+The client saves the operation ID, target, original identity and requested
+derivative policy before asking the authorized server to reserve that ID.
+The shared Watcher and Import FIFO selects this protocol for linked and API-key
+targets that advertise it when the request uses the server's original and
+derivative path without camera fields or client thumbnail attachments. Other
+workloads continue through their existing upload and recovery path.
+Reservation and status use the existing inventory entry point for linked
+access and the existing JSON upload API for API keys. Reservation is allowed
+for an intent that has never been dispatched. An upload or status request
+never creates a missing reservation. Retain the same ID across transport
+failure and restart. Missing receipt evidence leaves an unknown outcome.
+If Import persisted the exact receipt before its FIFO acknowledgement, the
+same item is settled from the verified saved receipt without another request.
+
+The capable wire format uses a separate multipart field, `operation_image`.
+Older upload handlers cannot accept it as an ordinary original if server
+capability changes after reservation. The client must retain its exact
+operation and refuse a downgrade to an independent legacy POST after
+dispatch. A legacy unknown result retains the existing review barrier.
+
+The database admits one immutable operation under its authorized principal,
+approved scope, gallery root and request fingerprint. A server-verified file
+size and SHA-256 bind the original without prohibiting distinct operations
+that intentionally upload the same content. The server records the staged
+file's device and inode before publishing it under the existing gallery
+writer. Replay can use the original verified stage or published original.
+Absent or conflicting filesystem evidence cannot authorize a replacement.
+The image row and receipt ID commit together in InnoDB. Postprocessing
+observes the same committed image. A replay returns the original receipt and
+leaves deliberate photo deletion intact. The operation ledger has no
+application expiry or cascade that can turn an old ID into a new mutation.
+
 The existing linked target lease remains in place. A common native
 `UploadPipelineLease` additionally serializes Watcher, import, recovery and
 one-shot work in both modes within the canonical uploader profile. This is
@@ -314,9 +347,9 @@ admission also emits `X-PHP-Gallery-Upload-Phase: rejected-before-store-v1` so
 its bounded 503 storage/readiness refusal can be distinguished from an ambiguous
 post-store failure. Generic upload timeouts, connection resets and proxy
 502/503/504 remain unknown if dispatch may have begun. A hash match or inventory
-absence does not prove the original operation ended. Automatic resolution of
-that case would require a durable server operation/receipt protocol; current
-`client_upload_id` only correlates parts within one request.
+absence does not prove the original operation ended. The durable photo protocol
+resolves these outcomes by exact operation receipt. Legacy `client_upload_id`
+only correlates parts within one request.
 
 ## Rate limits and automatic continuation
 

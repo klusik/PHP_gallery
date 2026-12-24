@@ -102,6 +102,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "File preparation will be retried",
            "watch_health_retry_inventory": "Gallery inventory will be retried",
            "watch_health_retry_upload": "Upload will be retried",
+           "watch_photo_will_resume": "Upload will continue automatically.",
+           "watch_photo_receipt_wait": "Waiting for upload confirmation.",
            "watch_health_reason_uncertain_head": "Upload result is unknown; review this head",
            "watch_health_reason_authorization_required": "Reconnect to the same gallery",
            "watch_health_reason_blocked_head": "Current queue head is blocked",
@@ -337,6 +339,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "Příprava souboru se zopakuje",
            "watch_health_retry_inventory": "Kontrola inventáře galerie se zopakuje",
            "watch_health_retry_upload": "Upload se zopakuje",
+           "watch_photo_will_resume": "Nahrávání bude automaticky pokračovat.",
+           "watch_photo_receipt_wait": "Čeká se na potvrzení nahrání.",
            "watch_health_reason_uncertain_head": "Výsledek uploadu není znám; zkontrolujte tuto položku",
            "watch_health_reason_authorization_required": "Znovu se připojte ke stejné galerii",
            "watch_health_reason_blocked_head": "Aktuální hlava fronty je blokována",
@@ -572,6 +576,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "Dateivorbereitung wird wiederholt",
            "watch_health_retry_inventory": "Galerieabgleich wird wiederholt",
            "watch_health_retry_upload": "Upload wird wiederholt",
+           "watch_photo_will_resume": "Der Upload wird automatisch fortgesetzt.",
+           "watch_photo_receipt_wait": "Warte auf die Bestätigung des Uploads.",
            "watch_health_reason_uncertain_head": "Upload-Ergebnis unbekannt; diesen Eintrag prüfen",
            "watch_health_reason_authorization_required": "Mit derselben Galerie erneut verbinden",
            "watch_health_reason_blocked_head": "Aktueller Warteschlangenkopf ist blockiert",
@@ -807,6 +813,8 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_retry_preparation": "Filförberedelsen kommer att försökas igen",
            "watch_health_retry_inventory": "Gallerikontrollen kommer att försökas igen",
            "watch_health_retry_upload": "Uppladdningen kommer att försökas igen",
+           "watch_photo_will_resume": "Uppladdningen fortsätter automatiskt.",
+           "watch_photo_receipt_wait": "Väntar på bekräftelse av uppladdningen.",
            "watch_health_reason_uncertain_head": "Uppladdningsresultatet är okänt; granska köns första post",
            "watch_health_reason_authorization_required": "Återanslut till samma galleri",
            "watch_health_reason_blocked_head": "Köns aktuella första post är blockerad",
@@ -1018,6 +1026,9 @@ def format_fifo_retry_caption(facts: WatchHealthFacts | None, language: str) -> 
     """
     if not isinstance(facts, WatchHealthFacts) or facts.head_state != 'retry_wait':
         return ''
+    if facts.photo_operation_retry:
+        key = 'watch_photo_receipt_wait' if facts.head_phase == 'photo_receipt' else 'watch_photo_will_resume'
+        return recovery_text(language, key)
     if facts.physical_transport_active is True:
         return recovery_text(language, 'watch_health_reason_transport_active')
     health = project_watch_health(

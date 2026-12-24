@@ -32,7 +32,7 @@ from .linking import validated_retry_after
 from .linked_upload import LINKED_UPLOAD_FILE_MAX_BYTES, LinkedUploadTarget
 from .localization import gettext_noop
 from .mode_coordinator import ModeCoordinatorError
-from .models import JsonValue
+from .models import JsonValue, PhotoUploadIdentity
 
 # Purpose: Set the default timeout for Gallery HTTP metadata and upload calls.
 # Type: int. Units: seconds. Scope: one request without an explicit timeout.
@@ -860,6 +860,7 @@ class RemoteInventorySession:
         self.last_fingerprint = ""
         self.existing_hashes: Set[str] = set()
         self.resolved_endpoint = ""
+        self.photo_operation_gallery_id: int | None = None
         self.lock = threading.Lock()
 
     def due(self) -> bool:
@@ -942,6 +943,7 @@ class RemoteInventorySession:
             queried = {str(item.get('sha256', '')).lower() for item in candidates}
             self.existing_hashes.difference_update(queried)
             self.resolved_endpoint = ""
+            self.photo_operation_gallery_id = None
             try:
                 if self.linked_target is not None:
                     if deep_check:
@@ -955,6 +957,9 @@ class RemoteInventorySession:
                     if self.before_request is not None:
                         self.before_request()
                     payload = self.linked_target.inventory(candidates)
+                    if (isinstance(self.linked_target, LinkedUploadTarget)
+                            and self.linked_target.session.photo_operations_supported is True):
+                        self.photo_operation_gallery_id = self.linked_target.gallery_id
                 else:
                     request_options = (
                         {'before_request': self.before_request}
@@ -970,6 +975,11 @@ class RemoteInventorySession:
                     if (payload.get("action") == "inventory"
                             and endpoint in upload_endpoint_candidates(upload_url)):
                         self.resolved_endpoint = endpoint
+                        capabilities = payload.get('capabilities')
+                        gallery_id = payload.get('gallery_id')
+                        if (isinstance(capabilities, dict) and capabilities.get('photo_operation_v1') is True
+                                and type(gallery_id) is int and gallery_id > 0):
+                            self.photo_operation_gallery_id = gallery_id
                 matched = self.remember_existing(payload)
                 self.last_refresh_at = time.time()
                 checked = int(payload.get("checked", len(candidates)) or 0)
@@ -1123,6 +1133,7 @@ def multipart_upload(
     single_dispatch: bool = False,
     selected_endpoint: str = "",
     before_dispatch: Optional[Callable[[], None]] = None,
+    photo_operation: PhotoUploadIdentity | None = None,
 ) -> Dict[str, Any]:
     """
     Upload one image file using standard-library HTTP multipart/form-data.
@@ -1156,6 +1167,8 @@ def multipart_upload(
             canonical route; used only with single_dispatch.
         before_dispatch (Optional[Callable[[], None]]): Durable head marker callback
             after local body preparation and before the one HTTP attempt.
+        photo_operation (PhotoUploadIdentity | None): Previously admitted,
+            durably saved operation for a server supporting scoped receipts.
 
     Returns:
         Dict[str, Any]: Response with ok and upload result fields, including
@@ -1174,6 +1187,16 @@ def multipart_upload(
     field_entries: List[Tuple[str, str]] = [
         ("create_thumbnails", "1" if create_thumbnails else "0"),
     ]
+    if photo_operation is not None:
+        if (not single_dispatch or thumbnails or metadata_fields
+                or expected_sha256 != photo_operation.sha256
+                or expected_size != photo_operation.size):
+            raise ValueError('Photo operation must send its exact saved original.')
+        field_entries.extend([
+            ('action', 'photo_operation_upload'),
+            ('operation_id', photo_operation.operation_id),
+            ('gallery_id', str(photo_operation.gallery_id)),
+        ])
     if client_upload_id:
         field_entries.append(("image_client_ids[]", client_upload_id))
     for name, value in (metadata_fields or {}).items():
@@ -1190,7 +1213,7 @@ def multipart_upload(
                 and hashlib.sha256(image_bytes).hexdigest() != expected_sha256)):
         raise ValueError('Source changed before upload; no request was sent.')
     body_parts.append(multipart_file_part(
-        boundary, "images[]", path, path.name, image_bytes,
+        boundary, 'operation_image' if photo_operation is not None else 'images[]', path, path.name, image_bytes,
     ))
 
     for thumbnail in thumbnails or []:
@@ -1289,7 +1312,11 @@ def multipart_upload(
             raise RuntimeError("Server returned an invalid JSON response.")
         if not payload.get("ok"):
             raise RuntimeError(str(payload.get("error") or "Upload failed."))
-        if expected_sha256 and (payload.get("ok") is not True
+        if photo_operation is not None:
+            state, _image_id = photo_operation.observe(payload)
+            if state != 'confirmed':
+                raise RuntimeError('Photo upload is awaiting its durable receipt.')
+        elif expected_sha256 and (payload.get("ok") is not True
                                 or type(payload.get("uploaded")) is not int
                                 or payload.get("uploaded") != 1):
             raise RuntimeError("Upload outcome is unconfirmed; review the gallery.")

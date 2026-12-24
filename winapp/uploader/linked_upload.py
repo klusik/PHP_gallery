@@ -39,7 +39,7 @@ from .flight_jobs import (
     LeaseDiagnostic, WorkspaceLease, WorkspaceLeaseError,
     WorkspaceLeaseReason, WorkspaceLeaseStage,
 )
-from .models import JsonValue
+from .models import JsonValue, PhotoUploadIdentity
 from .state_store import linked_upload_state_path
 
 # Purpose: Limit memory while reading an original or thumbnail for upload.
@@ -777,6 +777,7 @@ class LinkedMultipart:
         thumbnails: tuple[LinkedThumbnail, ...] = (),
         client_upload_id: str = '',
         metadata: dict[str, str] | None = None,
+        photo_operation: PhotoUploadIdentity | None = None,
     ) -> None:
         """Bind a gallery and validated local sources to one request body.
 
@@ -789,6 +790,8 @@ class LinkedMultipart:
             client_upload_id (str): Optional client ID mapping originals to variants.
             metadata (dict[str, str] | None): Optional approved camera-location
                 source, latitude, longitude and altitude form fields.
+            photo_operation (PhotoUploadIdentity | None): Exact durable operation
+                already admitted by the scoped server.
 
         Returns:
             None: Computes the fixed content length without reading file bytes.
@@ -840,17 +843,25 @@ class LinkedMultipart:
                 None: Adds header, file descriptor and closing separator.
             """
             part = _file_segment(path, expected_hash)
+            if photo_operation is not None and name == 'operation_image' and part.size != photo_operation.size:
+                raise LinkingError('Photo operation must send its exact saved original.')
             self._segments.extend((
                 _file_header(self.boundary, name, path), part, b'\r\n',
             ))
 
         text_field('gallery_id', str(gallery_id))
         text_field('create_thumbnails', '1' if create_thumbnails else '0')
+        if photo_operation is not None:
+            if (photo_operation.gallery_id != gallery_id or photo_operation.sha256 != expected_sha256
+                    or thumbnails or metadata):
+                raise LinkingError('Photo operation must send its exact saved original.')
+            text_field('action', 'photo_operation_upload')
+            text_field('operation_id', photo_operation.operation_id)
         if client_upload_id:
             text_field('image_client_ids[]', client_upload_id)
         for name, value in values.items():
             text_field(name, value)
-        file_field('images[]', image, expected_sha256)
+        file_field('operation_image' if photo_operation is not None else 'images[]', image, expected_sha256)
         for thumbnail in thumbnails:
             if (not isinstance(thumbnail, LinkedThumbnail)
                     or type(thumbnail.size) is not int
@@ -1080,6 +1091,27 @@ class LinkedUploadTarget:
             return self.session.inventory(self.gallery_id, files)
         return self.session.inventory(self.gallery_id, files, watch_key=self.watch_key)
 
+    def photo_operation_state(
+        self, identity: PhotoUploadIdentity, *, filename: str | None = None,
+        create_thumbnails: bool = True,
+    ) -> dict[str, JsonValue]:
+        """Read or reserve an operation using this exact linked target.
+
+        Args:
+            identity (PhotoUploadIdentity): Accepted operation identity.
+            filename (str | None): Filename to reserve or None for status.
+            create_thumbnails (bool): Saved server derivative policy.
+        Returns:
+            dict[str, JsonValue]: Exact validated scoped state and receipt.
+        Raises:
+            LinkingError: Current authorization or operation evidence failed.
+        """
+        if identity.gallery_id != self.gallery_id:
+            raise LinkingError('Photo operation belongs to a different gallery.')
+        return self.session.photo_operation_state(
+            identity, filename=filename, create_thumbnails=create_thumbnails, watch_key=self.watch_key,
+        )
+
     def upload(
         self, image: Path, create_thumbnails: bool,
         expected_sha256: str,
@@ -1087,6 +1119,7 @@ class LinkedUploadTarget:
         metadata: dict[str, str] | None = None,
         *, before_dispatch: Callable[[], None] | None = None,
         transport_observer: LinkingTransportObserver | None = None,
+        photo_operation: PhotoUploadIdentity | None = None,
     ) -> dict[str, JsonValue]:
         """Stream one image once to this gallery without automatic retry.
 
@@ -1101,6 +1134,8 @@ class LinkedUploadTarget:
                 after preparation/authorization/connect, before HTTP dispatch.
             transport_observer (LinkingTransportObserver | None): Optional
                 redacted live transport phase receiver for a Watcher upload.
+            photo_operation (PhotoUploadIdentity | None): Exact saved operation
+                with verified reservation under this server and gallery.
 
         Returns:
             dict[str, JsonValue]: Server confirmation for this exact gallery.
@@ -1113,8 +1148,15 @@ class LinkedUploadTarget:
         body = LinkedMultipart(
             self.gallery_id, image, create_thumbnails, expected_sha256, thumbnails,
             client_upload_id, metadata,
+            **({'photo_operation': photo_operation} if photo_operation is not None else {}),
         )
         body.before_dispatch = before_dispatch
+        if photo_operation is not None:
+            return self.session.upload_multipart(
+                self.gallery_id, body, body.boundary, body.content_length,
+                watch_key=self.watch_key, transport_observer=transport_observer,
+                photo_operation=photo_operation,
+            )
         if self.watch_key is None and transport_observer is None:
             return self.session.upload_multipart(
                 self.gallery_id, body, body.boundary, body.content_length,

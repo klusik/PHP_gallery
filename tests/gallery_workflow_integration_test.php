@@ -51,6 +51,127 @@ const GALLERY_WORKFLOW_CONSISTENCY_MAX_STEPS = 128;
 const GALLERY_WORKFLOW_UPLOAD_PROBE_RANDOM_BYTES = 16;
 
 /**
+ * Exercise the requested bulk recovery acceptance against real HTTP and storage.
+ * Type: int. Units: original photos. Scope: one isolated receipt fixture.
+ * Consumers: galleryWorkflowPhotoOperations. Rationale: 30 covers one sustained upload cohort.
+ */
+const GALLERY_WORKFLOW_PHOTO_OPERATION_COUNT = 30;
+
+/**
+ * Lose committed HTTP replies and reconcile the same exact operation.
+ *
+ * @param PDO $pdo Validated owned workflow database.
+ * @param Http $http Cookie-isolated client for the loopback API.
+ * @param string $directory Disposable installation fixture root.
+ * @param string $sampleBytes Existing JPEG fixture bytes.
+ * @return void Verifies physical originals, FIFO receipts, conflict and authorization.
+ */
+function galleryWorkflowPhotoOperations(PDO $pdo, Http $http, string $directory, string $sampleBytes): void
+{
+    $folder = 'fixture-photo-receipts-' . bin2hex(random_bytes(GALLERY_WORKFLOW_UPLOAD_PROBE_RANDOM_BYTES));
+    $root = $directory . '/galleries/' . $folder;
+    $input = $directory . '/' . $folder . '.jpg';
+    check(mkdir($root), 'Create the owned photo receipt fixture gallery directory.');
+    $galleryId = 0;
+    try {
+        $pdo->prepare(
+            'INSERT INTO galleries (folder_path, folder_path_hash, slug, title, created_at, updated_at)'
+            . ' VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+        )->execute([$folder, hash('sha256', $folder), $folder, 'Photo receipt fixture']);
+        $gallery = row($pdo, 'SELECT id FROM galleries WHERE folder_path_hash = ?', [hash('sha256', $folder)]);
+        $galleryId = (int) ($gallery['id'] ?? 0);
+        check($galleryId > 0, 'Read back the owned photo receipt fixture gallery.');
+        $insertKey = $pdo->prepare(
+            'INSERT INTO gallery_upload_tokens (gallery_id, token_hash, label, active, created_at)'
+            . ' VALUES (?, ?, ?, 1, UTC_TIMESTAMP())',
+        );
+        $firstKey = 'pgu_' . bin2hex(random_bytes(32));
+        $secondKey = 'pgu_' . bin2hex(random_bytes(32));
+        $insertKey->execute([$galleryId, hash('sha256', $firstKey), 'Photo operation fixture']);
+        $insertKey->execute([$galleryId, hash('sha256', $secondKey), 'Separate scope fixture']);
+        $expected = [];
+        for ($sequence = 1; $sequence <= GALLERY_WORKFLOW_PHOTO_OPERATION_COUNT; $sequence++) {
+            $operation = bin2hex(random_bytes(GALLERY_WORKFLOW_UPLOAD_PROBE_RANDOM_BYTES));
+            $filename = 'operation-photo-' . $sequence . '.jpg';
+            $original = $sampleBytes . $operation;
+            $sha256 = hash('sha256', $original);
+            check(file_put_contents($input, $original) === strlen($original), 'Write one exact local original.');
+            $scope = ['gallery_id' => $galleryId, 'operation_id' => $operation];
+            $intent = $scope + [
+                'action' => 'photo_operation_reserve', 'filename' => $filename, 'size' => strlen($original),
+                'sha256' => $sha256, 'create_thumbnails' => false,
+            ];
+            $admission = $http->request('/api/upload', $intent, apiKey: $firstKey, jsonBody: true);
+            check($admission['status'] === 200 && ($admission['json']['state'] ?? null) === 'pending',
+                'A new upload intent must have a durable pending reservation.');
+            $form = [
+                'api_key' => $firstKey, 'action' => 'photo_operation_upload', 'gallery_id' => (string) $galleryId,
+                'operation_id' => $operation, 'operation_image' => new CURLFile($input, 'image/jpeg', $filename),
+                'create_thumbnails' => '0',
+            ];
+            $upload = $http->request('/api/upload', $form, discardResponseBody: true);
+            check($upload['status'] === 200 && ($upload['response_discarded'] ?? false)
+                && ($upload['transport_error'] ?? null) === CURLE_WRITE_ERROR,
+                'The client must lose the response after the photo operation commits.');
+
+            $query = $scope + ['action' => 'photo_operation_status'];
+            $recovered = $http->request('/api/upload', $query, apiKey: $firstKey, jsonBody: true);
+            $receipt = $recovered['json']['receipt'] ?? null;
+            check($recovered['status'] === 200 && ($recovered['json']['state'] ?? null) === 'confirmed'
+                && ($recovered['json']['operation_id'] ?? null) === $operation
+                && is_array($receipt) && ($receipt['sha256'] ?? null) === $sha256
+                && ($receipt['size'] ?? null) === strlen($original)
+                && is_int($receipt['image_id'] ?? null) && !isset($expected[$receipt['image_id']]),
+                'Scoped reconciliation must recover the first durable receipt.');
+            $expected[$receipt['image_id']] = $sha256;
+            if ($sequence === 1) {
+                $replay = $http->request('/api/upload', $form);
+                check($replay['status'] === 200 && $replay['json'] === $recovered['json'],
+                    'Replay must return the original image ID and receipt.');
+                $unknown = $http->request('/api/upload', $query, apiKey: $secondKey, jsonBody: true);
+                check($unknown['status'] === 200 && ($unknown['json']['state'] ?? null) === 'unknown'
+                    && !isset($unknown['json']['receipt']), 'A separate credential must see no receipt.');
+                $conflict = $http->request('/api/upload', array_replace($intent, ['sha256' => hash('sha256', $folder)]),
+                    apiKey: $firstKey, jsonBody: true);
+                check($conflict['status'] === 409, 'Conflicting same-ID admission must be refused.');
+                $pdo->prepare('DELETE FROM photo_upload_operations WHERE operation_id = ? AND gallery_id = ?')
+                    ->execute([$operation, $galleryId]);
+                $removedKey = $http->request('/api/upload', $form);
+                check($removedKey['status'] === 409 && !isset($removedKey['json']['receipt']),
+                    'Direct replay of a removed historical reservation must refuse before storage.');
+            }
+        }
+        $images = $pdo->prepare('SELECT id, relative_path, checksum_sha256 FROM images WHERE gallery_id = ? ORDER BY sort_order');
+        $images->execute([$galleryId]);
+        $actualIds = [];
+        foreach ($images->fetchAll(PDO::FETCH_ASSOC) as $image) {
+            $id = (int) $image['id'];
+            $actualIds[] = $id;
+            $path = realpath($root . '/' . $image['relative_path']);
+            check(is_string($path) && str_starts_with($path, $root . DIRECTORY_SEPARATOR)
+                && ($expected[$id] ?? null) === $image['checksum_sha256']
+                && hash_file('sha256', $path) === $image['checksum_sha256'],
+                'Each receipt must match one exact gallery file and row.');
+        }
+        check($actualIds === array_keys($expected), 'Photo uploads must retain FIFO without losses or duplicates.');
+    } finally {
+        if ($galleryId > 0) {
+            $pdo->prepare('DELETE FROM photo_upload_operations WHERE gallery_id = ?')->execute([$galleryId]);
+            $pdo->prepare('DELETE FROM galleries WHERE id = ? AND folder_path = ?')->execute([$galleryId, $folder]);
+        }
+        if (is_file($input)) {
+            unlink($input);
+        }
+        foreach (new FilesystemIterator($root) as $child) {
+            if ($child->isFile()) {
+                unlink($child->getPathname());
+            }
+        }
+        rmdir($root);
+    }
+}
+
+/**
  * Keep each authenticated fragment fixture smaller than the PDF original.
  * Type: int. Units: bytes. Scope: one fragment in the disposable HTTP journey.
  * Consumers: galleryWorkflowFragmentedPdf.
@@ -426,6 +547,9 @@ try {
         'Discovery query route must work under an installation mount.');
 
     $legacyKey = 'pgu_' . bin2hex(random_bytes(32));
+    galleryWorkflowPhotoOperations(
+        $pdo, $anonymous, $directory, (string) file_get_contents($directory . '/galleries/seed/sample-1.jpg'),
+    );
     $insert = $pdo->prepare('INSERT INTO gallery_upload_tokens '
         . '(gallery_id, token_hash, label, active, created_at) '
         . 'VALUES (?, ?, ?, 1, NOW())');

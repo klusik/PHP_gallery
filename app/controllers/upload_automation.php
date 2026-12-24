@@ -38,6 +38,7 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use Gallery\Services\MutationSchemaUnavailableException;
+use Gallery\Services\PhotoUploadOperationConflict;
 use Gallery\Services\PresentationSchemaUnavailableException;
 use JsonException;
 use RuntimeException;
@@ -83,6 +84,7 @@ use function Gallery\Services\feature_capability_effective_enabled;
 use function Gallery\Services\gallery_upload_automation_tokens;
 use function Gallery\Services\gallery_upload_entries;
 use function Gallery\Services\mark_upload_automation_token_used;
+use function Gallery\Services\photo_upload_operation_schema_status;
 use function Gallery\Services\revoke_gallery_upload_automation_token;
 use function Gallery\Services\t;
 use function Gallery\Services\upload_automation_bool;
@@ -91,13 +93,18 @@ use function Gallery\Services\upload_automation_gallery_inventory_response;
 use function Gallery\Services\upload_automation_generate_derivatives;
 use function Gallery\Services\upload_automation_image_client_ids;
 use function Gallery\Services\upload_automation_inventory_candidates;
+use function Gallery\Services\upload_automation_photo_operation_intent;
+use function Gallery\Services\upload_automation_photo_operation_status;
+use function Gallery\Services\upload_automation_photo_request_hash;
 use function Gallery\Services\upload_automation_request_token;
+use function Gallery\Services\upload_automation_reserve_photo_operation;
 use function Gallery\Services\upload_automation_schema_ready;
 use function Gallery\Services\upload_automation_schema_status;
 use function Gallery\Services\schema_inspection_is_missing;
 use function Gallery\Services\schema_inspection_is_unknown;
 use function Gallery\Services\upload_automation_sim_camera_metadata;
 use function Gallery\Services\upload_automation_store_images;
+use function Gallery\Services\upload_automation_store_photo_operation;
 use function Gallery\Services\upload_automation_tokens_for_manager;
 use function Gallery\Services\upload_automation_uploaded_files;
 use function Gallery\Services\upload_automation_with_gallery_lock;
@@ -980,6 +987,11 @@ function cms_upload_automation_upload(): void
     // $action stores the requested automation command. Revoke is allowed when the request is authenticated by the current API key.
     $action = upload_automation_request_action($jsonPayload);
 
+    if (in_array($action, ['photo_operation_reserve', 'photo_operation_status'], true)) {
+        upload_automation_handle_photo_operation_state($action, $gallery, $tokenRow, $token, $jsonPayload);
+        return;
+    }
+
     if ($action === 'inventory') {
         // $candidates stores local files the active side wants to compare with this gallery.
         $candidates = upload_automation_inventory_candidates($jsonPayload);
@@ -998,6 +1010,9 @@ function cms_upload_automation_upload(): void
                 : [],
             ['flight_reports_v1' => true],
         );
+        if (PHP_OS_FAMILY !== 'Windows' && photo_upload_operation_schema_status()['state'] === 'available') {
+            $inventoryResponse['capabilities']['photo_operation_v1'] = true;
+        }
         upload_automation_json($inventoryResponse);
         return;
     }
@@ -1088,14 +1103,19 @@ function cms_upload_automation_upload(): void
 
     try {
         // $files stores the multipart files in the same shape used by the browser upload form.
-        $files = upload_automation_uploaded_files(
-            isset($_FILES['images']) && is_array($_FILES['images'])
-                ? $_FILES['images']
-                : null,
-            isset($_FILES['image']) && is_array($_FILES['image'])
-                ? $_FILES['image']
-                : null,
-        );
+        if ($action === 'photo_operation_upload') {
+            $files = upload_automation_uploaded_files(
+                null, isset($_FILES['operation_image']) && is_array($_FILES['operation_image'])
+                    ? $_FILES['operation_image'] : null,
+            );
+        } else {
+            $files = upload_automation_uploaded_files(
+                isset($_FILES['images']) && is_array($_FILES['images'])
+                    ? $_FILES['images'] : null,
+                isset($_FILES['image']) && is_array($_FILES['image'])
+                    ? $_FILES['image'] : null,
+            );
+        }
         // $imageClientIds stores optional request-local IDs aligned with images[].
         $imageClientIds = upload_automation_image_client_ids(
             $_POST['image_client_ids'] ?? [],
@@ -1114,6 +1134,31 @@ function cms_upload_automation_upload(): void
         $simCameraMetadata = upload_automation_sim_camera_metadata($_POST);
         // $entries stores validated upload entries returned by the existing upload validator.
         $entries = gallery_upload_entries($files);
+        if ($action === 'photo_operation_upload') {
+            $operationId = $_POST['operation_id'] ?? null;
+            if (!is_string($operationId) || preg_match('/\A[a-f0-9]{32}\z/D', $operationId) !== 1
+                || count($entries) !== 1 || $clientThumbnailEntries !== [] || $simCameraMetadata !== null) {
+                upload_automation_json(['ok' => false, 'error' => 'invalid_request'], 400);
+                return;
+            }
+            $target = ['id' => $galleryId, 'folder_path' => (string) $gallery['folder_path']];
+            $tokenId = (int) $tokenRow['id'];
+            $create = upload_automation_bool($_POST['create_thumbnails'] ?? '1', true);
+            try {
+                $status = upload_automation_store_photo_operation(
+                    $target, hash('sha256', 'upload-key:' . $tokenId), $operationId,
+                    upload_automation_photo_request_hash($entries[0]['name'], $create, null),
+                    $entries[0], $create,
+                    static fn(): bool => upload_automation_photo_operation_authorized($token, $tokenId, $target),
+                );
+                upload_automation_json(['ok' => true] + $status);
+            } catch (PhotoUploadOperationConflict) {
+                upload_automation_json(['ok' => false, 'error' => 'operation_conflict'], 409);
+            } catch (Throwable) {
+                upload_automation_json(['ok' => false, 'error' => 'temporarily_unavailable'], 503);
+            }
+            return;
+        }
         // The shared service retains gallery locking and all post-store work.
         $uploadResult = upload_automation_store_images(
             $galleryId,
@@ -1253,6 +1298,80 @@ function cms_upload_automation_upload(): void
             'ok' => false,
             'error' => $exception->getMessage(),
         ], 422);
+    }
+}
+
+/**
+ * Verify an API-key photo operation still has the same gallery authority.
+ *
+ * @param string $token Current raw request credential.
+ * @param int $tokenId Originally authorized token identifier.
+ * @param array{id:int,folder_path:string} $target Originally authorized gallery.
+ * @return bool Whether both the credential and physical target binding still match.
+ */
+function upload_automation_photo_operation_authorized(string $token, int $tokenId, array $target): bool
+{
+    $current = find_upload_automation_token($token);
+    if ($current === null || (int) $current['id'] !== $tokenId
+        || (int) $current['gallery_id'] !== $target['id']) {
+        return false;
+    }
+    $gallery = find_gallery($target['id'], true);
+    return is_array($gallery) && ($gallery['folder_path'] ?? null) === $target['folder_path'];
+}
+
+/**
+ * Reserve or read a photo operation through the existing API-key upload entrypoint.
+ *
+ * @param string $action Exact photo operation state action.
+ * @param array{id:int|string,folder_path:string} $gallery Target authorized by the API key.
+ * @param array{id:int|string,gallery_id:int|string} $tokenRow Current API-key database row.
+ * @param string $token Raw request credential used for currentness checks.
+ * @param array<string,mixed> $payload Untrusted JSON request for the scoped operation.
+ * @return void Sends the scoped operation state or a bounded refusal.
+ */
+function upload_automation_handle_photo_operation_state(
+    string $action,
+    array $gallery,
+    array $tokenRow,
+    string $token,
+    array $payload,
+): void {
+    $galleryId = (int) $tokenRow['gallery_id'];
+    $target = ['id' => $galleryId, 'folder_path' => $gallery['folder_path']];
+    $operationId = $payload['operation_id'] ?? null;
+    $reserve = $action === 'photo_operation_reserve';
+    $allowed = ['action', 'gallery_id', 'operation_id'];
+    if ($reserve) {
+        $allowed = [...$allowed, 'filename', 'size', 'sha256', 'create_thumbnails'];
+    }
+    if (($payload['action'] ?? null) !== $action || ($payload['gallery_id'] ?? null) !== $galleryId
+        || !is_string($operationId) || preg_match('/\A[a-f0-9]{32}\z/D', $operationId) !== 1
+        || array_diff(array_keys($payload), $allowed) !== []) {
+        upload_automation_json(['ok' => false, 'error' => 'invalid_request'], 400);
+        return;
+    }
+    $tokenId = (int) $tokenRow['id'];
+    $principal = hash('sha256', 'upload-key:' . $tokenId);
+    try {
+        if ($reserve) {
+            $intent = upload_automation_photo_operation_intent($payload);
+            if ($intent === null) {
+                upload_automation_json(['ok' => false, 'error' => 'invalid_request'], 400);
+                return;
+            }
+            if (!upload_automation_reserve_photo_operation($target, $principal, $intent)) {
+                upload_automation_json(['ok' => false, 'error' => 'operation_conflict'], 409);
+                return;
+            }
+        }
+        if (!upload_automation_photo_operation_authorized($token, $tokenId, $target)) {
+            upload_automation_json(['ok' => false, 'error' => 'target_unavailable'], 404);
+            return;
+        }
+        upload_automation_json(['ok' => true] + upload_automation_photo_operation_status($target, $principal, $operationId));
+    } catch (Throwable) {
+        upload_automation_json(['ok' => false, 'error' => 'temporarily_unavailable'], 503);
     }
 }
 

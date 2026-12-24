@@ -1425,6 +1425,18 @@ One local user can have one linked Google account in the current schema.
 
 ## Upload Automation
 
+### `photo_upload_operations`
+
+InnoDB store for one durable companion original per operation. The primary key
+is the client's stable operation ID. Principal and gallery-root digests bind
+access to the current authorized target. The request fingerprint, source
+SHA-256 and source size are immutable. The staged device, inode and reserved
+name witness the original on the gallery filesystem. Image ID and commit time
+are recorded in the same transaction as image registration. The later
+postprocessing marker records completion of gallery presentation and requested
+derivatives. Keep operation rows after deliberate image or credential removal
+so historical IDs continue to fence new mutations. [Upload recovery](docs/UPLOADER_QUEUE.md#head-only-transfer-contract).
+
 ### `gallery_upload_tokens`
 
 Stores hashed gallery-scoped API upload tokens.

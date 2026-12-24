@@ -29,6 +29,7 @@ if str(WINAPP_DIR) not in sys.path:
 from uploader import linking as linking
 from uploader.linking import transport as linking_transport
 from uploader.linked_upload import LinkedTargetLease, UploadPipelineLease
+from uploader.models import PhotoUploadIdentity
 
 # Purpose: Bound readiness and teardown for the independent lease owner.
 # Type: float. Units: seconds. Scope: one cross-process lease regression.
@@ -58,6 +59,31 @@ finally:
 
 class UploadTransportRecoveryTests(unittest.TestCase):
     """Trust only validated transport metadata when authorizing another head attempt."""
+
+    def test_photo_receipt_requires_saved_gallery_operation_and_original(self) -> None:
+        """Check exact receipt binding and preserve an unknown outcome.
+
+        Returns:
+            None: Changing any scope or original field cannot confirm delivery.
+        """
+        identity = PhotoUploadIdentity('a' * 32, 7, 'b' * 64, 13)
+        status = {'ok': True, 'operation_id': identity.operation_id, 'gallery_id': identity.gallery_id}
+        self.assertEqual(('unknown', None), identity.observe({**status, 'state': 'unknown'}))
+        self.assertEqual(('pending', None), identity.observe({**status, 'state': 'pending'}))
+        receipt = {'image_id': 41, 'sha256': identity.sha256, 'size': identity.size}
+        confirmed = {**status, 'state': 'confirmed', 'receipt': receipt}
+        self.assertEqual(('confirmed', 41), identity.observe(confirmed))
+        self.assertEqual(('registered', 41), identity.observe({**confirmed, 'state': 'registered'}))
+        for invalid in (
+            {**confirmed, 'operation_id': 'c' * 32},
+            {**confirmed, 'gallery_id': 8},
+            {**confirmed, 'receipt': {**receipt, 'sha256': 'c' * 64}},
+            {**confirmed, 'receipt': {**receipt, 'size': True}},
+            {**confirmed, 'receipt': {**receipt, 'image_id': True}},
+            {**confirmed, 'state': 'unknown'},
+        ):
+            with self.assertRaises(ValueError):
+                identity.observe(invalid)
 
     def response_error(self, status: int, attested: bool = False) -> linking.LinkingResponseError:
         """Execute the real transport against one controlled HTTP response.

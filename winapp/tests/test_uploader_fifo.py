@@ -24,7 +24,8 @@ from typing import Callable
 from unittest import mock
 
 from watcher_test_support import load_main_module
-from uploader.models import JsonValue
+from uploader.models import JsonValue, PhotoUploadIdentity
+from uploader import http_transport
 from uploader.linking import LinkingError, LinkingResponseError
 from uploader.linked_upload import UploadPipelineLease
 from uploader.watcher import state as watcher_state
@@ -698,6 +699,114 @@ class UploaderFifoTests(unittest.TestCase):
         self.assertEqual(before, self.trace)
         self.assertEqual('uncertain', self.worker._queue.head().state)
         self.assertTrue((self.folder / 'a.png').exists())
+
+    def test_reserved_photo_recovers_its_exact_receipt_without_resending(self) -> None:
+        """Recover a lost response using the durable capable head after reload.
+
+        Returns:
+            None: One POST and the exact status receipt acknowledge the head,
+                without a legacy replay or a user recovery action.
+        """
+        source = self.create('a.png')
+        self.worker._client_thumbnail_preference = False
+        self.worker.remote_inventory.photo_operation_gallery_id = 7
+        endpoint = 'https://gallery.example.test/index.php?page=upload_automation_upload'
+        submitted: list[PhotoUploadIdentity] = []
+        receipt_visible = False
+
+        def metadata_request(
+            _url: str, _key: str, request: dict[str, JsonValue], *,
+            before_request: Callable[[], None] | None,
+        ) -> tuple[dict[str, JsonValue], str]:
+            """Observe reservation or return a previously committed receipt.
+
+            Args:
+                _url (str): Captured endpoint for this synthetic connection.
+                _key (str): Captured fixture-only API key.
+                request (dict[str, JsonValue]): Request with action, operation_id,
+                    gallery_id and, on reservation, sha256, size and options.
+                before_request (Callable[[], None] | None): Optional active owner checkpoint.
+            Returns:
+                tuple[dict[str, JsonValue], str]: Scoped response with ok, state,
+                    operation_id, gallery_id and optional receipt, then endpoint.
+            """
+            self.trace.append((str(request['action']), str(request['operation_id'])))
+            payload: dict[str, JsonValue] = {
+                'ok': True, 'operation_id': request['operation_id'], 'gallery_id': request['gallery_id'],
+                'state': 'confirmed' if receipt_visible else ('unknown' if submitted else 'pending'),
+            }
+            if receipt_visible:
+                identity = submitted[0]
+                payload['receipt'] = {'image_id': 91, 'sha256': identity.sha256, 'size': identity.size}
+            return payload, endpoint
+
+        def commit_and_lose_reply(
+            _url: str, _key: str, _path: Path, _create_thumbnails: bool, *,
+            before_request: Callable[[], None] | None, expected_sha256: str, expected_size: int,
+            selected_endpoint: str, single_dispatch: bool, before_dispatch: Callable[[], None],
+            photo_operation: PhotoUploadIdentity,
+        ) -> dict[str, JsonValue]:
+            """Store the only mutation before losing the response.
+
+            Args:
+                _url (str): Authorized endpoint chosen by reservation.
+                _key (str): Fixture-only API key.
+                _path (Path): Exact original owned by the active queue.
+                _create_thumbnails (bool): Persisted derivative preference.
+                before_request (Callable[[], None] | None): Optional active owner checkpoint.
+                expected_sha256 (str): Verified original digest.
+                expected_size (int): Verified original size in bytes.
+                selected_endpoint (str): Exact endpoint confirmed by reservation.
+                single_dispatch (bool): Use only the selected endpoint.
+                before_dispatch (Callable[[], None]): Durable dispatch checkpoint.
+                photo_operation (PhotoUploadIdentity): Bound operation for reconciliation.
+            Returns:
+                dict[str, JsonValue]: Upload response with state and receipt.
+                    This fixture always raises before returning the response.
+            Raises:
+                LegacyUploadResponseError: Synthetic failure after server commitment.
+            """
+            identity = photo_operation
+            self.assertEqual((identity.sha256, identity.size), (expected_sha256, expected_size))
+            self.assertEqual(endpoint, selected_endpoint)
+            self.assertTrue(single_dispatch)
+            before_dispatch()
+            self.assertTrue(self.worker._queue.head().photo_operation_reserved)
+            submitted.append(identity)
+            raise http_transport.LegacyUploadResponseError(None)
+
+        with (
+            mock.patch.object(http_transport, 'post_json_resolved', side_effect=metadata_request),
+            mock.patch.object(http_transport, 'multipart_upload', side_effect=commit_and_lose_reply) as transport,
+        ):
+            self.scan()
+            head = self.worker._queue.head()
+            self.assertIsNotNone(head)
+            self.assertEqual('retry_wait', head.state)
+            self.assertTrue(head.photo_operation_reserved)
+            self.assertEqual(head.item_id, submitted[0].operation_id)
+            self.worker._queue.restore()
+            self.worker._retry_monotonic_deadlines.clear()
+            self.worker.remote_inventory.photo_operation_gallery_id = None
+            self.now = head.next_retry_at
+            self.scan()
+            head = self.worker._queue.head()
+            self.assertEqual('retry_wait', head.state)
+            self.assertEqual('photo_receipt', head.phase)
+            self.assertTrue(head.photo_operation_reserved)
+            receipt_visible = True
+            self.worker._retry_monotonic_deadlines.clear()
+            self.now = head.next_retry_at
+            self.scan()
+        transport.assert_called_once()
+        self.worker.upload_watched_file.assert_not_called()
+        self.assertEqual([
+            'inventory', 'photo_operation_reserve', 'photo_operation_status', 'photo_operation_status',
+        ], [
+            kind for kind, _value in self.trace
+        ])
+        self.assertEqual('acknowledged', self.worker._queue.items()[0].state)
+        self.assertEqual(b'a.png', source.read_bytes())
 
     def test_thumbnail_failure_is_retryable_without_any_upload(self) -> None:
         """Classify local preparation errors before the write-ahead dispatch marker.

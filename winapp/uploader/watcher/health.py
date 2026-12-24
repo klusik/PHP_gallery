@@ -100,6 +100,8 @@ class WatchHealthFacts:
     ``consumer_phase_started_monotonic`` measures the active owner's phase,
     separately from useful-progress age. Receipt state distinguishes a known
     empty history, an unknown projection and a queue that has no receipt scope.
+    A photo operation retry identifies a head that already selected the durable
+    receipt protocol and can use passive recovery status in primary views.
     Lease facts are immutable owner-cached diagnostics. A missing diagnostic is
     represented as unknown unless a target lease is not applicable; held age
     uses only the lease owner's verified acquisition timestamp.
@@ -136,6 +138,7 @@ class WatchHealthFacts:
     recovery_owner: WatchHealthRecoveryOwner = "none"
     head_state: str | None = None
     head_phase: str | None = None
+    photo_operation_retry: bool = False
     pending_count: int = 0
     retry_at_wall: float | None = None
     retry_monotonic_deadline: float | None = None

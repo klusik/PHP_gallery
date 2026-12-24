@@ -32,6 +32,7 @@ from uploader.imports.manual_upload import (
     ManualUploadThread,
     prepare_paused_import_resume,
     prepare_running_import_recovery,
+    verified_running_import_sources,
 )
 from uploader.mode_coordinator import GuiModeOwner, ModeConfigPort
 from uploader.models import JsonValue, LINKED_UPLOAD_UNCERTAIN_REASON, ImportItem, ImportJob
@@ -1214,6 +1215,87 @@ class ImportQueueRestartRecoveryTests(unittest.TestCase):
         self.assertEqual(worker.import_generation, completion.generation)
         self.assertTrue(completion.needs_review)
         self.assertEqual(earlier_event, worker.events.get_nowait())
+
+    def test_running_import_recognizes_scoped_receipt_recovery_without_local_source(self) -> None:
+        """Admit an observation-only recovery for the exact capable FIFO head.
+
+        Returns:
+            None: A missing source remains available to receipt observation
+                without reconstructing the job or granting a legacy retry.
+        """
+        worker, journal_path, _ = self._accepted_worker('receipt-only.png', 'uploading', 1)
+        job = worker.job
+        job.restart_state = 'running'
+        job.restart_client_thumbnails = False
+        path = worker.paths[0]
+        binding = connection_binding(
+            http_transport.normalize_upload_url(self.config.gallery_url), self.config.api_key,
+        )
+        with mock.patch.object(watcher_state, 'CONFIG_DIR', self.profile):
+            journal = watcher_worker.WatchQueueStore(
+                journal_path, binding, self.profile.absolute(), False, allowed_paths=(str(path),),
+            )
+            journal.initialize([])
+            journal.reconcile([watcher_worker.observe_watch_source(path, time.time())])
+            head = journal.update(journal.head(), state='preparing', sha256=job.items[0].sha256)
+            head = journal.update(head, photo_operation_gallery_id=7, photo_operation_thumbnails=False)
+            journal.update(head, state='dispatching', photo_operation_reserved=True)
+            path.unlink()
+            suspended = journal_path.read_bytes()
+            self.assertEqual(([path], 0), verified_running_import_sources(job, binding, ''))
+            self.assertEqual(suspended, journal_path.read_bytes())
+            self.assertFalse(path.exists())
+
+    def test_running_import_finishes_receipted_retry_without_network(self) -> None:
+        """Recover a job receipt saved before a retrying FIFO reached acknowledgement.
+
+        Returns:
+            None: Uses the exact saved operation to settle FIFO locally, and
+                refuses a receipt from a different operation.
+        """
+        worker, journal_path, original = self._accepted_worker('receipted-retry.png', 'uploading', 1)
+        job = worker.job
+        job.restart_state = 'running'
+        job.restart_client_thumbnails = False
+        path = worker.paths[0]
+        endpoint = http_transport.normalize_upload_url(self.config.gallery_url)
+        binding = connection_binding(endpoint, self.config.api_key)
+        with mock.patch.object(watcher_state, 'CONFIG_DIR', self.profile):
+            journal = watcher_worker.WatchQueueStore(
+                journal_path, binding, self.profile.absolute(), False, allowed_paths=(str(path),),
+            )
+            journal.initialize([])
+            journal.reconcile([watcher_worker.observe_watch_source(path, time.time())])
+            item = job.items[0]
+            head = journal.update(journal.head(), state='preparing', sha256=item.sha256)
+            head = journal.update(head, photo_operation_gallery_id=7, photo_operation_thumbnails=False)
+            head = journal.update(head, state='dispatching', photo_operation_reserved=True)
+            journal.defer(head, 'Waiting for upload confirmation.', 'upload')
+            item.state = 'confirmed'
+            receipt = {
+                'ok': True, 'state': 'confirmed', 'gallery_id': 7, 'operation_id': head.item_id,
+                'receipt': {'image_id': 93, 'sha256': item.sha256, 'size': item.size},
+                'uploaded': 1, 'scanned': 1, 'image_ids': [93],
+            }
+            item.server_result = {**receipt, 'operation_id': 'f' * 32}
+            before = journal_path.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'does not match the saved operation'):
+                verified_running_import_sources(job, binding, '')
+            self.assertEqual(before, journal_path.read_bytes())
+            item.server_result = receipt
+            self.assertEqual(([path], 0), verified_running_import_sources(job, binding, ''))
+            worker._resume_running = True
+            with (
+                mock.patch.object(http_transport, 'multipart_upload') as upload,
+                mock.patch.object(http_transport, 'post_json_resolved') as observe,
+            ):
+                worker._run_fifo_import(endpoint)
+            upload.assert_not_called()
+            observe.assert_not_called()
+            journal.restore()
+            self.assertIsNone(journal.head())
+            self.assertEqual('uploaded', journal.items()[0].disposition)
+            self.assertEqual(original, path.read_bytes())
 
     def test_missing_journal_blocks_attempted_single_item_and_allows_untouched_predecessor(
         self,
