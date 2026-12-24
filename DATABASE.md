@@ -194,7 +194,7 @@ retain the resulting visibility and existing access settings, rather than
 silently importing an old pending deadline into a different installation.
 
 This document describes the database schema used by PHP Gallery as of
-application version 1.16.3. Migration files in `database/migrations/` own DDL.
+application version 1.16.4. Migration files in `database/migrations/` own DDL.
 
 [Versioned schema history](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/DATABASE.md#scheduled-gallery-publication)
 records the 0.96–0.120 release observations. Current contracts remain in

@@ -164,14 +164,16 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync} from 'node:fs';
-          import {spawnSync} from 'node:child_process';
+          import {observedSpawn} from './.github/scripts/github-api-transport.mjs';
+          import {diagnoseCli} from './.github/scripts/release-completion-diagnostics.mjs';
+          diagnoseCli(process.env.RECOVERY_MODE==='true'?'recovery-selection':'source-selection');
           import {selectDevelopIntegration} from './.github/scripts/develop-integration.mjs';
           // Adapt gh's JSON API to the domain helper; transport failure throws.
           // Inputs remain arguments/JSON rather than shell-interpolated commands.
           const api=(path,method='GET',payload=null)=>{
             const args=['api',path];
             if(method!=='GET') args.push('--method',method,'--input','-');
-            const result=spawnSync('gh',args,{encoding:'utf8',input:payload===null?undefined:JSON.stringify(payload),
+            const result=observedSpawn('gh',args,{encoding:'utf8',input:payload===null?undefined:JSON.stringify(payload),
               timeout:30000,maxBuffer:8*1024*1024,shell:false});
             if(result.error||result.status!==0) throw new Error('GitHub API request failed: '+String(result.stderr||result.error));
             return JSON.parse(result.stdout);
@@ -477,6 +479,8 @@ jobs:
           import {writeFileSync} from 'node:fs';
           import {join} from 'node:path';
           import {readCoverageArtifact} from './.github/scripts/artifact-transport.mjs';
+          import {diagnoseCli} from './.github/scripts/release-completion-diagnostics.mjs';
+          diagnoseCli('independent-evidence-reuse');
           const e=process.env;
           const basicFiles=['trusted-basic.json','trusted-basic.json.report.json'];
           const {entries}=readCoverageArtifact(e.GITHUB_REPOSITORY,Number(e.ORIGINAL_BASIC_ID),
@@ -778,7 +782,9 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync} from 'node:fs';
-          import {spawnSync} from 'node:child_process';
+          import {observedSpawn} from './.github/scripts/github-api-transport.mjs';
+          import {diagnoseCli,completionPhase} from './.github/scripts/release-completion-diagnostics.mjs';
+          diagnoseCli('candidate-preparation');
           import {
             publishPreparedCandidate,selectDevelopIntegration,
             dispatchPreparedBasic,waitForPreparedBasic,dispatchAdvisoryMacos,
@@ -786,7 +792,7 @@ jobs:
           const api=(path,method='GET',payload=null)=>{
             const args=['api',path];
             if (method!=='GET') args.push('--method',method,'--input','-');
-            const result=spawnSync('gh',args,{encoding:'utf8',input:payload===null?undefined:JSON.stringify(payload),
+            const result=observedSpawn('gh',args,{encoding:'utf8',input:payload===null?undefined:JSON.stringify(payload),
               timeout:30000,maxBuffer:8*1024*1024,shell:false});
             if (result.error || result.status!==0) {
               const status=/HTTP ([1-5]\d\d)\b/.exec(result.stderr ?? '')?.[0];
@@ -843,6 +849,7 @@ jobs:
               startedAt:performance.now(),
             };
 
+            completionPhase('qualification-orchestration');
             const basicRunId=await dispatchPreparedBasic(request,context,api);
             console.log(`Waiting for BASIC run ${basicRunId} on ${published.candidateSha}.`);
             appendFileSync(process.env.GITHUB_STEP_SUMMARY,
@@ -956,11 +963,13 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {writeFileSync,appendFileSync} from 'node:fs';
-          import {spawnSync} from 'node:child_process';
+          import {observedSpawn} from './.github/scripts/github-api-transport.mjs';
+          import {diagnoseCli} from './.github/scripts/release-completion-diagnostics.mjs';
+          diagnoseCli('sealing');
           import {validateDevelopIntegration} from './.github/scripts/develop-integration.mjs';
           const e=process.env;
           const api=(path)=>{
-            const result=spawnSync('gh',['api',path],{encoding:'utf8',timeout:30000,maxBuffer:8*1024*1024,shell:false});
+            const result=observedSpawn('gh',['api',path],{encoding:'utf8',timeout:30000,maxBuffer:8*1024*1024,shell:false});
             if(result.error || result.status!==0) throw new Error('GitHub API request failed: '+String(result.stderr||result.error));
             return JSON.parse(result.stdout);
           };
@@ -1046,12 +1055,14 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync,writeFileSync} from 'node:fs';
-          import {spawnSync} from 'node:child_process';
+          import {observedSpawn} from './.github/scripts/github-api-transport.mjs';
+          import {diagnoseCli} from './.github/scripts/release-completion-diagnostics.mjs';
+          diagnoseCli(process.env.RECOVERY_MODE==='true'?'protected-recovery':'protected-publication');
           import {integrateDevelop,recoverDevelop} from './.github/scripts/develop-integration.mjs';
           const api=(path,method='GET',payload=null)=>{
             const args=['api',path];
             if(method!=='GET') args.push('--method',method,'--input','-');
-            const result=spawnSync('gh',args,{encoding:'utf8',input:payload===null?undefined:JSON.stringify(payload),
+            const result=observedSpawn('gh',args,{encoding:'utf8',input:payload===null?undefined:JSON.stringify(payload),
               timeout:30000,maxBuffer:8*1024*1024,shell:false});
             if(result.error||result.status!==0) throw new Error('GitHub API request failed: '+String(result.stderr||result.error));
             return JSON.parse(result.stdout);
@@ -1171,6 +1182,8 @@ jobs:
           node --input-type=module <<'NODE'
           import {appendFileSync} from 'node:fs';
           import {api,command} from './.github/scripts/github-api-transport.mjs';
+          import {diagnoseCli} from './.github/scripts/release-completion-diagnostics.mjs';
+          diagnoseCli('cleanup-recovery');
           import {loadIntegrationQualification} from './.github/scripts/integration-evidence-reader.mjs';
           import {cleanupIntegratedBranch} from './.github/scripts/develop-integration.mjs';
           const e=process.env,repository=e.GITHUB_REPOSITORY;

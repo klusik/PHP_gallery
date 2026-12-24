@@ -12,6 +12,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {diagnoseCli} from './release-completion-diagnostics.mjs';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -466,5 +467,6 @@ export function main() {
     process.stdout.write('Verified release origin: ' + JSON.stringify(evidence) + '\n');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+    diagnoseCli('release-origin');
     try { main(); } catch (error) {process.stderr.write(error.message + '\n');process.exitCode = 1;}
 }

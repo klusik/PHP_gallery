@@ -284,3 +284,23 @@ boundaries. Hosted qualification is still needed for actual provider routing and
 permissions. Record exact source/base/run/attempt, all required owners, repair
 iterations and avoidable FULL starts. State any live/manual coverage not
 performed.
+
+
+## Operation diagnostics
+
+Instrumented workflow entry points write a compact `php-gallery.operations.v1`
+JSON record prefixed by `Operation diagnostics`. The process and phase
+`wall_ms` values use a monotonic clock. Operation `total_ms` and `max_ms`
+describe observed calls, including CLI overhead. Transfer, subprocess and API
+groups can describe the same call. Wait groups record elapsed polling and
+backoff separately. Use provider job and step intervals for cross-process
+timings, including patch-note handoff and manual compilation. Never add nested
+or overlapping groups to calculate wall time.
+
+API routes use fixed templates and omit repository names, dynamic IDs and query
+values. Repeats count the same explicit method and endpoint within the process
+up to the identity limit. Retry counters come from the bounded operation owners.
+A partial or opaque transfer has unknown payload bytes. CLI-internal request
+counts and HTTP/TLS overhead are unknown. The output contains no response
+bodies, arguments, local paths or asset names. The record can be absent on
+forced termination.

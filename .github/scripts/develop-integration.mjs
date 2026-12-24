@@ -13,6 +13,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {completionCount,measureOperation,measureWait} from './release-completion-diagnostics.mjs';
 import {readCoverageArtifact} from './artifact-transport.mjs';
 import {loadIntegrationQualification} from './integration-evidence-reader.mjs';
 import {fullMatrixOwners,requireCurrentWorkflowOwners,advisoryMatrixOwners} from './ci-owner-contract.mjs';
@@ -737,7 +738,10 @@ function readPublishedRecord(read,pause,description,writeError) {
         }
         if (observed) return observed;
         if (writeError instanceof Error && /HTTP (?:400|401|403|404|409|422)/i.test(writeError.message)) throw writeError;
-        if (attempt<attempts) pause(REQUIRED_CHECK_PROPAGATION_DELAY_MS);
+        if (attempt<attempts) {
+            completionCount('check_read_retries');
+            measureOperation('wait','retry-backoff',()=>pause(REQUIRED_CHECK_PROPAGATION_DELAY_MS));
+        }
     }
     throw new Error('BLOCKED '+description+' did not become visible after creation.',{cause:lastError});
 }
@@ -1196,6 +1200,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
             {candidate:request.candidateSha,tree,base:request.expectedDevelopSha},{api:path=>call(path)});
         requireMatchingQualificationAuthority(prior.record,context.headSha,call);
         execution=prior.record.feature_qualification.execution;owners=prior.record.native_owners;
+        completionCount('sealed_execution_reused');
     }
     if (request.branchRun) {
         if (!context.hostedEvidence) throw new Error('BLOCKED independent recovery needs the full hosted evidence contract.');
@@ -1205,6 +1210,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
         if (partial.branch==='full') {
             execution=partial.execution;
             owners=partial.owners;
+            completionCount('full_evidence_reused');
         } else if (partial.hosted.inputs.main_sha!==winappVersion.main_sha) {
             throw new Error('BLOCKED independent hosted comparison scope changed.');
         }
@@ -1257,6 +1263,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     if (context.hostedEvidence) {
         const sealedReuse=prior!==null && canReuseHostedQualification(prior.record,context.headSha,call,request.branch);
         if (sealedReuse || partial?.branch==='hosted') {
+            completionCount('hosted_evidence_reused');
             const restoredBasic=sealedReuse && prior.record.feature_qualification.basic.authority_sha===context.headSha;
             if (restoredBasic && basic.report_sha256!==prior.record.feature_qualification.basic.report_sha256) {
                 throw new Error('BLOCKED resumed BASIC report differs from the original authenticated bytes.');
@@ -1652,7 +1659,8 @@ export function integrateDevelop(request,context,repository,call,pause=pauseRequ
             const propagation=error instanceof Error && /^GitHub API request failed: gh: Repository rule violations found\s+Required status check "Complete required CI matrix" is expected\.\s+\(HTTP 422\)\s*$/.test(error.message);
             if (propagation && attempt<REQUIRED_CHECK_PROPAGATION_ATTEMPTS) {
                 readHeads(call,repository,request.branch,request.candidateSha,request.expectedDevelopSha);
-                pause(REQUIRED_CHECK_PROPAGATION_DELAY_MS);
+                completionCount('publication_retries');
+                measureOperation('wait','retry-backoff',()=>pause(REQUIRED_CHECK_PROPAGATION_DELAY_MS));
                 continue;
             }
             const ambiguous=error instanceof Error
@@ -1915,6 +1923,7 @@ export async function dispatchPreparedBasic(request,context,call,now=()=>perform
     const deadline=now()+PREPARED_BASIC_DISCOVERY_TIMEOUT_MS;
     let transientReads=0;
     for (let read=0; read<PREPARED_BASIC_READ_ATTEMPTS && now()<deadline; read++) {
+        completionCount('dispatch_poll_iterations');
         try {
             readHeads(call,repository,branch,candidateSha,expectedDevelopSha);
             const rows=completeRows(call,listPath,'workflow_runs');
@@ -1943,7 +1952,7 @@ export async function dispatchPreparedBasic(request,context,call,now=()=>perform
             transientReads++;
             if (transientReads>=PREPARED_BASIC_READ_ATTEMPTS) throw new Error('BLOCKED prepared BASIC dispatch outcome could not be reconciled.',{cause:error});
         }
-        await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
+        await measureWait('poll',pause,PREPARED_BASIC_POLL_INTERVAL_MS);
     }
     throw new Error('BLOCKED prepared BASIC dispatch outcome was not visible within the bounded discovery window'
         +(postError ? ': '+postError.message : '.'));
@@ -2132,6 +2141,7 @@ export async function waitForPreparedBasic(
     let transientReads=0;
     let lastStatus='not yet visible';
     while (now()<deadline) {
+        completionCount('basic_poll_iterations');
         let run;
         try {
             readHeads(call,repository,branch,candidateSha,expectedDevelopSha);
@@ -2141,12 +2151,12 @@ export async function waitForPreparedBasic(
             if (/BLOCKED_API_NOT_FOUND|HTTP 404/.test(message)) {
                 // Actions can accept dispatch before its run ID is readable.
                 // Preserve the original deadline and exact ID while polling.
-                await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
+                await measureWait('poll',pause,PREPARED_BASIC_POLL_INTERVAL_MS);
                 continue;
             }
             if (!/BLOCKED_API_PROVIDER|HTTP 5\d\d|timed out|ETIMEDOUT|ECONNRESET|fetch failed/i.test(message)) throw error;
             if (++transientReads>=PREPARED_BASIC_READ_ATTEMPTS) throw new Error('BLOCKED prepared BASIC run could not be read reliably.',{cause:error});
-            await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
+            await measureWait('poll',pause,PREPARED_BASIC_POLL_INTERVAL_MS);
             continue;
         }
         transientReads=0;
@@ -2186,7 +2196,7 @@ export async function waitForPreparedBasic(
             throw new Error('BLOCKED prepared BASIC returned an unsupported run status.');
         }
 
-        await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
+        await measureWait('poll',pause,PREPARED_BASIC_POLL_INTERVAL_MS);
     }
 
     throw new Error(`BLOCKED timed out waiting for prepared BASIC run ${basicRunId} on ${candidateSha} (last status ${lastStatus}).`);

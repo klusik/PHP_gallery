@@ -11,6 +11,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {diagnoseCli} from './release-completion-diagnostics.mjs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {writeFileSync} from 'node:fs';
@@ -45,4 +46,7 @@ export function main() {
     writeFileSync(resolve(process.env.RUNNER_TEMP,'release-readiness.json'),JSON.stringify(result,null,2)+'\n');
     output('GITHUB_STEP_SUMMARY','Read-only release readiness (production acceptance remains NOT_RUN):\n'+JSON.stringify(result,null,2));
 }
-if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) main();
+if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+    diagnoseCli('release-readiness');
+    main();
+}

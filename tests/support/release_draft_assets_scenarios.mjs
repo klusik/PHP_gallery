@@ -10,10 +10,39 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {startCompletionDiagnostics,finishCompletionDiagnostics} from '../../.github/scripts/release-completion-diagnostics.mjs';
+import {startCompletionDiagnostics,finishCompletionDiagnostics,completionPhase,completionCount,completionRequest,measureWait,recordOperation} from '../../.github/scripts/release-completion-diagnostics.mjs';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {assetHash,downloadBytes,uploadBytes,qualificationAssets,loadDraftAssets,fillDraftAssets,verifyInstallerPair} from '../../.github/scripts/release-draft-assets.mjs';
+
+const summaries=[];
+let clock=0;
+startCompletionDiagnostics(line=>summaries.push(line),'selection',()=>clock);
+const secretRoute='repos/secret-owner/secret-repo/actions/runs/918273/artifacts?token=secret-query';
+completionRequest('GET',secretRoute,3,'success');
+completionRequest('GET',secretRoute,7,'success');
+clock=10;
+completionPhase('recovery');
+completionCount('download_retries');
+await measureWait('retry-backoff',async ()=>{clock+=11;},50);
+recordOperation('transfer','download',9,'timeout',null);
+finishCompletionDiagnostics(true);
+assert.equal(summaries.length,1);
+assert.doesNotMatch(summaries[0],/secret-|918273/);
+const report=JSON.parse(summaries[0].slice('Operation diagnostics '.length));
+assert.equal(report.wall_ms,21);
+assert.equal(report.outcome,'failure');
+assert.equal(report.failed_phase,'recovery');
+assert.equal(report.failure_category,'timeout');
+assert.equal(report.http_tls_overhead,'unknown');
+assert.equal(report.cli_internal_requests,'unknown');
+assert.deepEqual(report.phases.selection.counts,{api_requests:2,repeated_api_requests:1});
+assert.deepEqual(report.phases.selection.operations,[{kind:'api',operation:'GET /repos/:owner/:repo/actions/runs/artifacts',
+    count:2,total_ms:10,max_ms:7,outcomes:{success:2}}]);
+assert.equal(report.phases.recovery.wall_ms,11);
+assert.deepEqual(report.phases.recovery.counts,{download_retries:1});
+assert.equal(report.phases.recovery.operations[0].total_ms,11);
+assert.equal(report.phases.recovery.operations[1].payload_bytes,'unknown');
 
 // Exercise the real CLI boundary with inert binary outcomes, including headers,
 // original input files, bounded retries and sanitized diagnostic categories.
@@ -217,8 +246,8 @@ loaded.set('release-evidence.sha256',Buffer.from(assetHash(receipt)+'  release-e
 assert.throws(()=>fillDraftAssets(record,completion,7,new Map([...loaded].filter(([name])=>name!=='SHA256SUMS')),adapters),/incomplete/);
 inventoryReads=0;binaryAssetReads=0;
 finishCompletionDiagnostics(false);
-assert.match(diagnostics.join('\n'),/download_payload_bytes=\d+/);
-assert.match(diagnostics.join('\n'),/Release upload original.bin ms=\d+ payload_bytes=6/);
+assert.match(diagnostics.join('\n'),/"download_payload_bytes":\d+/);
+assert.match(diagnostics.join('\n'),/"kind":"transfer","operation":"upload".*"known_payload_bytes":6/);
 diagnostics.length=0;
 startCompletionDiagnostics(line=>diagnostics.push(line));
 const fresh=fillDraftAssets(record,completion,7,loaded,adapters);
@@ -227,7 +256,7 @@ assert.deepEqual(fresh.assets,[...uploaded.values()].map(({row:{name,size,digest
 assert.equal(inventoryReads,2,'A fresh draft uses only the initial and final inventories.');
 assert.equal(binaryAssetReads,0,'Authenticated matching complete-file digests avoid binary readback.');
 finishCompletionDiagnostics(false);
-assert.match(diagnostics.join('\n'),/digest_only_checks=32/);
+assert.match(diagnostics.join('\n'),/"digest_only_checks":32/);
 diagnostics.length=0;
 startCompletionDiagnostics(line=>diagnostics.push(line));
 const count=uploadCount;
@@ -235,7 +264,7 @@ inventoryReads=0;
 assert.equal(fillDraftAssets(record,completion,7,loaded,adapters).count,16);
 assert.equal(uploadCount,count);assert.equal(binaryAssetReads,0);assert.equal(inventoryReads,2);
 finishCompletionDiagnostics(false);
-assert.match(diagnostics.join('\n'),/draft_assets_reused=16/);
+assert.match(diagnostics.join('\n'),/"draft_assets_reused":16/);
 uploaded.clear();
 mode='interrupt';assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/missing release asset/);
 assert.equal(uploaded.size,0);
@@ -266,8 +295,8 @@ for (const digest of [null,'malformed digest']) {
     uploaded.set(row.id,{row,bytes:conflicting});
     assert.throws(()=>fillDraftAssets(record,completion,7,loaded,adapters),/conflicting/);
     finishCompletionDiagnostics(true);
-    assert.match(diagnostics.join('\n'),/failed_phase=asset-verification/);
-    assert.match(diagnostics.join('\n'),/full_byte_fallbacks=3/);
+    assert.match(diagnostics.join('\n'),/"failed_phase":"asset-verification"/);
+    assert.match(diagnostics.join('\n'),/"full_byte_fallbacks":3/);
 }
 uploaded.clear();binaryAssetReads=0;
 const wrongDigest=add('production.zip',loaded.get('production.zip'));

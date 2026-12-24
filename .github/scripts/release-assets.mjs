@@ -10,6 +10,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+import {diagnoseCli,measureOperation,completionPhase} from './release-completion-diagnostics.mjs';
 import {mkdirSync,copyFileSync,readFileSync,writeFileSync,readdirSync,utimesSync,lstatSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -32,6 +33,7 @@ function normalizeArchiveTimes(directory, epoch) {
     utimesSync(directory,epoch,epoch);
 }
 
+diagnoseCli('distribution-preparation');
 const workspace = resolve(process.env.CANDIDATE_WORKSPACE);
 const assets = resolve(process.env.RELEASE_ASSETS);
 const evidence = resolve(process.env.QUALIFICATION_EVIDENCE);
@@ -64,6 +66,7 @@ writeFileSync(resolve(assets,'release-notes.md'),notes.slice(start,end < 0 ? not
 normalizeArchiveTimes(evidence,epoch);
 process.chdir(evidence);
 command('zip',['-Xqr',resolve(assets,'qualification-evidence.zip'),'.']);
+completionPhase('distribution-hashing');
 const hashes = {};
 for (const name of readdirSync(assets).sort()) hashes[name] = createHash('sha256').update(readFileSync(resolve(assets,name))).digest('hex');
 writeFileSync(resolve(assets,'SHA256SUMS'),Object.entries(hashes).map(([name,digest]) => `${digest}  ${name}`).join('\n') + '\n');
@@ -72,4 +75,4 @@ writeFileSync(resolve(assets,'final-integrity.json'),JSON.stringify({candidate_s
     source_base:process.env.SOURCE_BASE,repository:process.env.GITHUB_REPOSITORY,
     version:process.env.RELEASE_VERSION,run_id:process.env.GITHUB_RUN_ID,
     run_attempt:process.env.GITHUB_RUN_ATTEMPT,result:'PASS',hashes},null,2) + '\n');
-verifyPreparedAssets(assets,process.env.CANDIDATE_SHA,process.env.SOURCE_BASE);
+measureOperation('local','verify-assets',()=>verifyPreparedAssets(assets,process.env.CANDIDATE_SHA,process.env.SOURCE_BASE));

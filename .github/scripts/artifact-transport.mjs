@@ -11,9 +11,8 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {createHash} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
-import {completionCount,completionRequest} from './release-completion-diagnostics.mjs';
-import {api} from './github-api-transport.mjs';
+import {completionCount,recordOperation,measureOperation} from './release-completion-diagnostics.mjs';
+import {api,observedSpawn} from './github-api-transport.mjs';
 import {parseVerifiedZip} from './artifact-data.mjs';
 
 /** Limit one authenticated artifact download to 60 seconds.
@@ -52,9 +51,11 @@ const COLLECTION_MAX_PAGES=5;
  */
 function downloadArchive(repository,artifactId) {
     const path=`repos/${repository}/actions/artifacts/${artifactId}/zip`;
-    const result=spawnSync('gh',['api',path],
+    const started=performance.now();
+    const result=observedSpawn('gh',['api',path],
         {encoding:null,timeout:ARTIFACT_DOWNLOAD_TIMEOUT_MS,maxBuffer:MAX_ARTIFACT_BYTES,shell:false});
-    completionRequest('GET',path);
+    const complete=!result.error && result.status===0 && Buffer.isBuffer(result.stdout);
+    recordOperation('transfer','download',performance.now()-started,complete?'success':'failure',complete?result.stdout.length:null);
     if (result.error || result.status!==0 || !Buffer.isBuffer(result.stdout)) {
         completionCount('download_attempts_unknown_bytes');
         throw new Error('BLOCKED complete hosted artifact transport failed.');
@@ -103,7 +104,8 @@ export function readCoverageArtifact(repository,artifactId,runId,expectedDigest,
         || metadata.size_in_bytes>MAX_ARTIFACT_BYTES) throw new Error('BLOCKED artifact provider metadata differs or expired.');
     const bytes=(adapters.download ?? downloadArchive)(repository,artifactId);
     if (bytes.length!==metadata.size_in_bytes) throw new Error('BLOCKED artifact provider byte count differs.');
-    const entries=parseVerifiedZip(bytes,metadata.digest,{allowedNames:files,maxBytes:MAX_ARTIFACT_BYTES});
+    const entries=measureOperation('local','verify-extract-archive',()=>
+        parseVerifiedZip(bytes,metadata.digest,{allowedNames:files,maxBytes:MAX_ARTIFACT_BYTES}));
     const after=call(`repos/${repository}/actions/artifacts/${artifactId}`);
     if (JSON.stringify(after)!==JSON.stringify(metadata)) throw new Error('BLOCKED artifact metadata changed while reading.');
     return {entries,provider:{artifact_id:artifactId,artifact_digest:metadata.digest,run_id:runId}};

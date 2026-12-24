@@ -14,7 +14,8 @@ import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {spawnSync} from 'node:child_process';
+import {observedSpawn} from './github-api-transport.mjs';
+import {diagnoseCli} from './release-completion-diagnostics.mjs';
 
 /** Independent central audit identity retained in the protected integration record.
  * @typedef {{schema_version:1,authority_sha:string,source_sha:string,source_tree:string,comparison_base:string,profile:'basic',suites:string[],successful:true,report_sha256:string,root_binding:'trusted-evaluator-candidate-root-v1'}} TrustedBasicEvidence
@@ -85,7 +86,7 @@ export function bindTrustedBasicReport(report,identity,bytes) {
  * @returns {string} Complete UTF-8 stdout; failure, timeout or overflow throws.
  */
 function runInheritedCommand(executable,args,cwd,env) {
-    const child=spawnSync(executable,args,{cwd,env,encoding:'utf8',shell:false,timeout:INHERITED_BASIC_TIMEOUT_MS,maxBuffer:INHERITED_BASIC_OUTPUT_BYTES});
+    const child=observedSpawn(executable,args,{cwd,env,encoding:'utf8',shell:false,timeout:INHERITED_BASIC_TIMEOUT_MS,maxBuffer:INHERITED_BASIC_OUTPUT_BYTES});
     if (child.error || child.status!==0) {
         process.stderr.write(String(child.stdout ?? '')+String(child.stderr ?? ''));
         throw new Error('BLOCKED inherited BASIC command failed: '+executable+' ('+String(child.status)+').');
@@ -133,6 +134,7 @@ export function runTrustedBasic(options,env=process.env) {
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+    diagnoseCli('independent-basic');
     try {
         const options={};
         for (const argument of process.argv.slice(2)) {
