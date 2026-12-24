@@ -22,6 +22,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from queue import Full
 from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
 from .. import http_transport
@@ -33,7 +34,7 @@ from ..localization import gettext_noop
 from ..mode_admission import WorkKind
 from ..mode_coordinator import CoordinatedWork, GuiModeOwner, ModeConfigPort, ModeCoordinatorError
 from ..import_commands import (
-    ImportEvents, can_rebuild_import_queue, read_verified_import_retry,
+    ImportCompletion, ImportEvents, can_rebuild_import_queue, read_verified_import_retry,
 )
 from ..models import (
     ImportItem, ImportJob, ITEM_ACTIVE_STATES, LEGACY_UPLOAD_UNCERTAIN_REASON,
@@ -255,6 +256,7 @@ class ManualUploadThread(threading.Thread):
         self.import_job_id = job.id if job is not None else ""
         self._progress_lock = threading.Lock()
         self._progress_snapshot: ImportProgressSnapshot | None = None
+        self._import_completion: ImportCompletion | None = None
         self._progress_rows: dict[int, ImportItemView] = {}
         self._dirty_job_items: set[int] = set()
         self._fifo_rebuild_allowed = False
@@ -405,12 +407,19 @@ class ManualUploadThread(threading.Thread):
                 progress carries an ImportProgressSnapshot.
 
         Returns:
-            None: Enqueues the payload and current job identifier when present.
+            None: Enqueues the payload and job ID when present. A saturated
+                queue leaves terminal delivery to the verified completion slot.
         """
         event = {"kind": kind, "payload": dict(payload)}
         if self.job is not None:
             event["job_id"] = self.job.id
-        self.events.put(event)
+        if kind == 'job_completed' and self.latest_import_completion() is not None:
+            try:
+                self.events.put_nowait(event)
+            except Full:
+                logging.debug('Import completion remains available for worker observation.')
+        else:
+            self.events.put(event)
 
     def item_for_path(self, path: Path) -> Optional[ImportItem]:
         """Return the durable item record associated with one local path.
@@ -625,6 +634,16 @@ class ManualUploadThread(threading.Thread):
                 snapshot, items=tuple(self._progress_rows.values()), complete_rows=True,
             )
 
+    def latest_import_completion(self) -> ImportCompletion | None:
+        """Return terminal evidence retained after physical lease cleanup.
+
+        Returns:
+            ImportCompletion | None: This generation's in-memory terminal state,
+                or None until the worker has reached its cleanup boundary.
+        """
+        with self._progress_lock:
+            return self._import_completion
+
     def latest_import_retry_health(self) -> WatchHealthFacts | None:
         """Project a live Import retry without reading its durable queue.
 
@@ -766,18 +785,23 @@ class ManualUploadThread(threading.Thread):
             )
 
 
-    def emit(self, level: str, message: str) -> None:
+    def emit(self, level: str, message: str, *, wait: bool = True) -> None:
         """
         Send a status message to the GUI and persistent log.
 
         Args:
             level (str): Logging level name such as info, warning, or error.
             message (str): Human-readable status message.
+            wait (bool): Wait for room during normal progress. Terminal
+                diagnostics always reach the log and need no view to drain.
 
         Returns:
             None: Send a status message to the GUI and persistent log.
         """
-        self.events.put((level, message))
+        try:
+            self.events.put((level, message), block=wait)
+        except Full:
+            logging.debug('Import terminal diagnostic remains available in the log.')
         log_method = getattr(logging, level if level in {"debug", "info", "warning", "error"} else "info")
         log_method(message)
 
@@ -805,7 +829,7 @@ class ManualUploadThread(threading.Thread):
             self._run_owned()
             completed = True
         except (OSError, ValueError, RuntimeError) as exc:
-            self.emit('error', f'Import cannot acquire safe recovery state: {exc}')
+            self.emit('error', f'Import cannot acquire safe recovery state: {exc}', wait=False)
         finally:
             cleanup_errors = []
             if self._linked_lease is not None:
@@ -829,20 +853,25 @@ class ManualUploadThread(threading.Thread):
                         'error', 'Import ownership cleanup needs recovery: '
                         + ', '.join(f'{owner}={error}'
                                     for owner, error in cleanup_errors),
+                        wait=False,
                     )
                 except Exception:  # noqa: BLE001
                     logging.exception('Import ownership cleanup report was lost.')
             if self.import_job_id:
                 last_saved = self._progress_snapshot
                 paused = self._pause_committed and not cleanup_errors
+                completion = ImportCompletion(
+                    self.import_job_id, self.import_generation,
+                    self._cancel_requested and self._cancel_committed, paused,
+                    not completed or last_saved is None or not paused and not last_saved.finished_at,
+                )
+                with self._progress_lock:
+                    self._import_completion = completion
                 self.emit_structured("job_completed", {
-                    "generation": self.import_generation,
-                    "cancelled": self._cancel_requested and self._cancel_committed,
-                    "paused": paused,
-                    "needs_review": (
-                        not completed or last_saved is None
-                        or not paused and not last_saved.finished_at
-                    ),
+                    "generation": completion.generation,
+                    "cancelled": completion.cancelled,
+                    "paused": completion.paused,
+                    "needs_review": completion.needs_review,
                 })
 
     def _run_owned(self) -> None:

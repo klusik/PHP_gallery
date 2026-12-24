@@ -92,7 +92,7 @@ from uploader.gallery_view_preferences import (
     save_photos_tree_preferences,
 )
 from uploader.gui_backend_profile import GuiProfileWork, inspect_gui_profile_work
-from uploader.import_commands import ImportActions, ImportSource
+from uploader.import_commands import ImportActions, ImportCompletion, ImportSource
 from uploader.import_ui_snapshot import (
     ImportHistorySummary, ImportItemView, ImportProgressCounts,
     ImportProgressSnapshot, new_worker_generation,
@@ -2069,6 +2069,46 @@ class QtBackendTests(_NativeQtAppFixture):
         self.assertEqual(gettext('Cancelling after in-flight requests'), widget.status.text())
         upload.stop.assert_called_once_with()
         upload.is_alive.return_value = False
+
+    def test_import_recovers_terminal_outcome_without_completion_event(self) -> None:
+        """Recover the exact Import presentation after actual worker exit.
+
+        Returns:
+            None: Uses saved terminal evidence for completion and Pause, while
+                a live owner or stale generation cannot settle the active view.
+        """
+        for paused, stale in ((False, False), (True, False), (False, True)):
+            with self.subTest(paused=paused, stale=stale):
+                actions = ImportActions(
+                    mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock(), False,
+                )
+                widget = QtImport(actions, mock.Mock(), lambda: None, lambda value: value, mock.Mock())
+                self.addCleanup(widget.close_view)
+                upload = mock.Mock(spec=MAIN.ManualUploadThread)
+                generation = new_worker_generation()
+                upload.import_job_id = 'accepted-job'
+                upload.import_generation = generation
+                upload.latest_import_projection.return_value = None
+                upload.latest_import_retry_health.return_value = None
+                upload.latest_import_completion.return_value = ImportCompletion(
+                    upload.import_job_id,
+                    new_worker_generation() if stale else generation,
+                    False, paused, False,
+                )
+                upload.is_alive.return_value = True
+                widget._worker = upload
+                widget._upload = upload
+                widget._observe()
+                self.assertIs(widget._worker, upload)
+                upload.latest_import_completion.assert_not_called()
+
+                upload.is_alive.return_value = False
+                widget._observe()
+                self.assertIsNone(widget._worker)
+                self.assertEqual(gettext(
+                    'Import needs review' if stale else ('Import paused' if paused else 'Import finished'),
+                ), widget.status.text())
+                self.assertEqual(upload.import_job_id if paused else None, widget._paused_job_id)
 
     def test_import_options_expand_to_native_mode_choices_and_snapshot_rows(self) -> None:
         """Expose the Tk review options and stable bounded item projection.

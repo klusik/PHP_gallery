@@ -59,6 +59,11 @@ _LEGACY_HISTORY_PADDING_BYTES = 16 * 1024 * 1024 + 1
 # Consumers: ImportQueueRestartRecoveryTests.
 # Rationale: One worker isolates journal admission from concurrency policy.
 _TEST_IMPORT_WORKER_COUNT = 1
+# Purpose: Fill the mailbox before the worker publishes terminal evidence.
+# Type: int. Units: event slots. Scope: one Import completion fixture.
+# Consumers: test_full_event_mailbox_retains_terminal_completion.
+# Rationale: One slot proves saturation without unrelated event traffic.
+_IMPORT_TERMINAL_FIXTURE_CAPACITY = 1
 # Purpose: Release each held Import dispatch without delaying a healthy suite.
 # Type: float. Units: seconds. Scope: one deterministic Import control fixture.
 # Consumers: test_pause_and_cancel_withdraw_prepared_import_dispatch.
@@ -1167,6 +1172,48 @@ class ImportQueueRestartRecoveryTests(unittest.TestCase):
             self.profile / 'import-queues' / job.id / 'watch-drain.json'
         )
         return worker, journal, content
+
+    def test_full_event_mailbox_retains_terminal_completion(self) -> None:
+        """Publish the real worker's completion without waiting on the view.
+
+        Returns:
+            None: A saturated mailbox retains its prior event and the worker
+                retains exact terminal evidence without claiming success.
+        """
+        worker, _, _ = self._accepted_worker('full-mailbox.png', 'queued', 0)
+        worker.events = queue.Queue(maxsize=_IMPORT_TERMINAL_FIXTURE_CAPACITY)
+        earlier_event = ('info', 'Earlier queued status')
+        worker.events.put_nowait(earlier_event)
+        owner_put = worker.events.put
+
+        def guarded_put(
+            event: dict[str, object] | tuple[str, str], block: bool = True,
+            timeout: float | None = None,
+        ) -> None:
+            """Reject a blocking terminal put before it can hang the fixture.
+
+            Args:
+                event (dict[str, object] | tuple[str, str]): Existing Import event.
+                block (bool): Whether the caller requests a blocking insertion.
+                timeout (float | None): Optional mailbox wait duration.
+            Returns:
+                None: Delegates the admitted nonblocking insertion.
+            """
+            self.assertFalse(block)
+            owner_put(event, block, timeout)
+
+        with (
+            mock.patch.object(watcher_state, 'CONFIG_DIR', self.profile),
+            mock.patch.object(worker, '_run_owned', side_effect=OSError('Fixture terminal error.')),
+            mock.patch.object(worker.events, 'put', side_effect=guarded_put),
+        ):
+            worker.run()
+        completion = worker.latest_import_completion()
+        self.assertIsNotNone(completion)
+        self.assertEqual(worker.import_job_id, completion.job_id)
+        self.assertEqual(worker.import_generation, completion.generation)
+        self.assertTrue(completion.needs_review)
+        self.assertEqual(earlier_event, worker.events.get_nowait())
 
     def test_missing_journal_blocks_attempted_single_item_and_allows_untouched_predecessor(
         self,

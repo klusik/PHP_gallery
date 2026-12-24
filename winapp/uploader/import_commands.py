@@ -109,6 +109,25 @@ class PreflightWorkerPort(Protocol):
         """
 
 
+@dataclass(frozen=True, slots=True)
+class ImportCompletion:
+    """Keep terminal Import evidence independent of event delivery.
+
+    Args:
+        job_id (str): Exact accepted Import job identifier.
+        generation (ImportWorkerGeneration): Exact worker generation.
+        cancelled (bool): Cancellation was durably recorded.
+        paused (bool): Pause was durably recorded and all leases released.
+        needs_review (bool): Safe completion or cleanup could not be proved.
+    """
+
+    job_id: str
+    generation: ImportWorkerGeneration
+    cancelled: bool
+    paused: bool
+    needs_review: bool
+
+
 class ImportWorkerPort(PreflightWorkerPort, Protocol):
     """Additional lifecycle signals exposed by the shared upload worker."""
 
@@ -143,6 +162,14 @@ class ImportWorkerPort(PreflightWorkerPort, Protocol):
 
         Returns:
             ImportProgressSnapshot | None: Bounded full snapshot, or None before a save.
+        """
+
+    def latest_import_completion(self) -> ImportCompletion | None:
+        """Read the exact worker's cached terminal outcome.
+
+        Returns:
+            ImportCompletion | None: Verified terminal facts after cleanup,
+                or None if the worker has not produced a terminal outcome.
         """
 
     def latest_import_retry_health(self) -> WatchHealthFacts | None:

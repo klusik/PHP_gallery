@@ -77,6 +77,14 @@ class _ObservableImportWorker:
         """
         return None
 
+    def latest_import_completion(self) -> None:
+        """Report that this admission fixture owns no completed upload.
+
+        Returns:
+            None: Observing the stopped worker cannot attest an Import result.
+        """
+        return None
+
 
 class QtImportStartupRecoveryTests(native_backend._NativeQtAppFixture):
     """Qualify late read-only Import recovery in the native shell."""

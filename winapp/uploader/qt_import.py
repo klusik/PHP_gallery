@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from .import_commands import (
-    ImportActions, ImportApproval, ImportEvents, ImportSource, ImportWorkerPort,
+    ImportActions, ImportApproval, ImportCompletion, ImportEvents, ImportSource, ImportWorkerPort,
     PreflightWorkerPort, import_approval,
 )
 from .gallery_information import format_gallery_bytes
@@ -937,17 +937,11 @@ class QtImport(QFrame):
                 self._preflight_event(kind if isinstance(kind, str) else '', payload)
             elif (kind == 'job_completed' and event.get('job_id') == upload.import_job_id
                   and payload.get('generation') == upload.import_generation):
-                self._upload_done = True
-                self._persistent_pause_completed = payload.get('paused') is True
-                if self._persistent_pause_completed:
-                    continue
-                if payload.get('needs_review'):
-                    self.status.setText(gettext('Import needs review'))
-                elif payload.get('cancelled'):
-                    self.status.setText(gettext('Import cancelled'))
-                else:
-                    self.status.setText(gettext('Import finished'))
-                self.activity.emit('info', self.status.text(), upload.import_job_id)
+                self._show_upload_completion(ImportCompletion(
+                    upload.import_job_id, upload.import_generation,
+                    payload.get('cancelled') is True, payload.get('paused') is True,
+                    payload.get('needs_review') is True,
+                ))
         if upload is not None:
             if (not self._upload_done and not self._paused and not self._stopping
                     and worker.is_alive()):
@@ -973,6 +967,12 @@ class QtImport(QFrame):
         self._timer.stop()
         paused_job_ready: str | None = None
         if upload is not None:
+            if not self._upload_done:
+                completion = upload.latest_import_completion()
+                if (isinstance(completion, ImportCompletion)
+                        and completion.job_id == upload.import_job_id
+                        and completion.generation == upload.import_generation):
+                    self._show_upload_completion(completion)
             self._plan = None
             self._approval = None
             self._source = None
@@ -998,6 +998,28 @@ class QtImport(QFrame):
         self.finished.emit()
         if paused_job_ready is not None:
             self.paused_job_ready.emit(paused_job_ready)
+
+    def _show_upload_completion(self, completion: ImportCompletion) -> None:
+        """Present verified terminal evidence for the current Import.
+
+        Args:
+            completion (ImportCompletion): Exact job and worker terminal facts.
+        Returns:
+            None: Displays one terminal outcome or leaves Pause to teardown.
+        """
+        if self._upload_done:
+            return
+        self._upload_done = True
+        self._persistent_pause_completed = completion.paused
+        if completion.paused:
+            return
+        if completion.needs_review:
+            self.status.setText(gettext('Import needs review'))
+        elif completion.cancelled:
+            self.status.setText(gettext('Import cancelled'))
+        else:
+            self.status.setText(gettext('Import finished'))
+        self.activity.emit('info', self.status.text(), completion.job_id)
 
     def _preflight_event(self, kind: str, payload: dict[str, object]) -> None:
         """Apply status emitted by the current isolated preflight worker.
