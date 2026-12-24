@@ -306,6 +306,7 @@ $childrenStarted = hrtime(true);
 $results = run_process_pool($jobs, $root, 4);
 $childrenSeconds = (hrtime(true) - $childrenStarted) / 1e9;
 $preparedRoutes = [];
+$composed = [];
 foreach ($results as $index => $result) {
     $module = $jobMap[$index]['module'];
     $mode = $jobMap[$index]['mode'];
@@ -360,25 +361,8 @@ foreach ($results as $index => $result) {
             $preparedRoutes[$route] = true;
         }
     }
-    $pairIndex = ($index % 2) === 0 ? $index + 1 : $index - 1;
-    $otherDecoded = json_decode($results[$pairIndex]['stdout'], true);
-    $other = is_array($otherDecoded) ? $otherDecoded['result'] ?? [] : [];
-    $composed = $mode === 'composed' ? $observed : $other;
-    $legacy = $mode === 'legacy' ? $observed : $other;
-    assert_contract(
-        ($composed['included_app_order'] ?? null)
-            === ($legacy['included_app_order'] ?? null),
-        'Composed loading must preserve actual PHP include order from the flattened legacy plan: '
-            . $module
-            . '.',
-    );
-    assert_contract(
-        ($composed['routes'] ?? null) === ($legacy['routes'] ?? null),
-        'Composed and flattened loaders must prepare the same routes: '
-            . $module
-            . '.',
-    );
     if ($mode === 'composed') {
+        $composed = $observed;
         $expectedClosure = \Gallery\Tools\RuntimeModules\runtime_module_transitive_closure(
             $plans,
             $module,
@@ -387,6 +371,20 @@ foreach ($results as $index => $result) {
             ($observed['loaded_modules'] ?? null)
                 === $expectedClosure['modules'],
             'Composed module diagnostics must retain dependency-first module history: '
+                . $module
+                . '.',
+        );
+    } else {
+        assert_contract(
+            ($composed['included_app_order'] ?? null)
+                === ($observed['included_app_order'] ?? null),
+            'Composed loading must preserve actual PHP include order from the flattened legacy plan: '
+                . $module
+                . '.',
+        );
+        assert_contract(
+            ($composed['routes'] ?? null) === ($observed['routes'] ?? null),
+            'Composed and flattened loaders must prepare the same routes: '
                 . $module
                 . '.',
         );

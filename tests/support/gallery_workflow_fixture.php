@@ -44,6 +44,13 @@ const PROCESS_STOP_POLL_MICROSECONDS = 50000;
  */
 const WORKFLOW_CHILD_TIMEOUT_STATUS = 124;
 
+/**
+ * Bound startup migrations for CLI-only fixtures.
+ * Type: int. Units: seconds. Scope: a fresh disposable database.
+ * Consumers: Fixture::startDatabase(). Rationale: reuse the workflow fixture migration deadline.
+ */
+const DATABASE_MIGRATION_TIMEOUT_SECONDS = 120;
+
 /** A fresh database and copied application; no active config or writable installation data is read. */
 final class Fixture
 {
@@ -55,6 +62,8 @@ final class Fixture
     private ?\PDO $server = null;
     private bool $createdDatabase = false;
     private mixed $httpProcess = null;
+    /** Whether the fixture needs only its migrated schema and CLI application. */
+    private bool $databaseOnly = false;
 
     /**
      * Validate explicit inputs before allocating any disposable resource.
@@ -87,10 +96,21 @@ final class Fixture
             sys_get_temp_dir() . '/gallery-workflow-' . $this->token;
     }
 
+    /**
+     * Prepare an isolated migrated database and application for CLI-only workers.
+     *
+     * @return void The owned configuration and migrated schema are ready.
+     */
+    public function startDatabase(): void
+    {
+        $this->databaseOnly = true;
+        $this->start();
+    }
+
     /** Create an owned database, migrate and seed the clone, and start its loopback server.
      * @param list<string> $phpOptions Trusted CLI-only PHP options for the owned server.
      * @param string|null $routerSource Optional trusted test router source copied into the fixture.
-     * @return void The disposable fixture is ready for HTTP requests.
+     * @return void The fixture is ready for HTTP requests, or CLI use when started by startDatabase().
      */
     public function start(
         array $phpOptions = [],
@@ -148,6 +168,21 @@ final class Fixture
             "<?php\nreturn " . var_export($configuration, true) . ";\n",
         );
         @chmod($this->directory . '/config.php', 0600);
+        if ($this->databaseOnly) {
+            $this->run(
+                [
+                    PHP_BINARY,
+                    $this->source . '/tests/support/gallery_workflow_seed.php',
+                    $this->directory,
+                    $this->token,
+                    '--migrate-only',
+                ],
+                DATABASE_MIGRATION_TIMEOUT_SECONDS,
+                'migration and seed',
+                true,
+            );
+            return;
+        }
         $this->run(
             [
                 PHP_BINARY,

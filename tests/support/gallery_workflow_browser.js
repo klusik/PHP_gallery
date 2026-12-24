@@ -147,7 +147,7 @@ async () => {
 
     /**
      * Exercise successful native copy and truthful failure feedback on the real export route.
-     * @param {Document} doc Loaded Admin Logs page with the 1001-record filter.
+     * @param {Document} doc Loaded Admin Logs page with the fixture record filter.
      * @param {{records:Array<[string,string]>,digest:string}} expected Ordered database IDs, Unicode messages and complete canonical payload digest.
      * @returns {Promise<void>} Checks the new clipboard value, fallback text and error state.
      */
@@ -181,7 +181,7 @@ async () => {
         const sentinel = 'Admin Logs fixture clipboard before Copy';
         await clipboard.writeText(sentinel);
         expect(await clipboard.readText() === sentinel, 'Admin Logs clipboard sentinel installed');
-        stage = 'Admin Logs native clipboard all 1001 Unicode records';
+        stage = 'Admin Logs native clipboard all filtered Unicode records';
         button.click();
         await settle();
         expect(status.dataset.uiState === 'success' && status.textContent === labels.copied,

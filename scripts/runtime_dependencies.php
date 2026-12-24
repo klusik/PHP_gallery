@@ -880,16 +880,15 @@ function collect_symbol_dependencies(
         }
     };
 
+    $previousSignificant = null;
     for ($index = $start; $index <= $end && isset($tokens[$index]); $index++) {
         $token = $tokens[$index];
-        $next = next_significant($tokens, $index + 1, $end + 1);
-        $previous = null;
-        for ($cursor = $index - 1; $cursor >= $start; $cursor--) {
-            if (!insignificant($tokens[$cursor])) {
-                $previous = $cursor;
-                break;
-            }
+        if (insignificant($token)) {
+            continue;
         }
+        $previous = $previousSignificant;
+        $previousSignificant = $index;
+        $next = next_significant($tokens, $index + 1, $end + 1);
         $prevText = $previous !== null ? $tokens[$previous]['text'] : '';
         $nextToken = $next !== null ? $tokens[$next] : null;
 
