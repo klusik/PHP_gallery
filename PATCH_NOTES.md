@@ -1,5 +1,32 @@
 # Patch notes
 
+## Version 1.16.4
+
+This maintenance release gives maintainers a common diagnostic summary for
+release automation and protected integration into develop.
+
+### Highlights
+
+- Extended release completion diagnostics to initialization, qualification,
+  asset preparation and release PR creation. [#660](https://github.com/klusik/PHP_gallery/issues/660)
+- Added matching operation summaries for source selection, candidate
+  preparation, independent verification, evidence sealing, publication and
+  recovery in develop integration. [#476](https://github.com/klusik/PHP_gallery/issues/476)
+
+### Technical Details
+
+- GitHub Actions logs report grouped API and subprocess durations, repeated
+  requests, bounded retries, explicit waits and observed transfer payload
+  sizes. Endpoint labels omit repository names, IDs and query values.
+- The summaries distinguish elapsed phase time from cumulative operation time
+  and mark unobservable network overhead and payload sizes as unknown.
+  Existing release and qualification checks remain in force.
+
+### User Impact
+
+- Maintainers can compare operation costs across routine integration and
+  release runs. Gallery visitor and administrator behavior is unchanged.
+
 ## Version 1.16.3
 
 This maintenance release gives maintainers phase-by-phase timing and transfer
