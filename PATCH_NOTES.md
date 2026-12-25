@@ -1,5 +1,32 @@
 # Patch notes
 
+## Version 1.16.7
+
+The standalone installer and runtime updater now share the database migration
+statement executor.
+
+### Highlights
+
+- Centralized SQL execution and duplicate schema object handling for installation
+  and updates. [#420](https://github.com/klusik/PHP_gallery/issues/420) · [#665](https://github.com/klusik/PHP_gallery/pull/665)
+
+### Technical Details
+
+#### Backend
+
+- Moved statement execution into the bootstrap-safe migration module. The runtime
+  wrapper retains timing, diagnostic status, driver error codes and cache
+  invalidation.
+
+#### Tests
+
+- Extended the migration regression to check the original duplicate-DDL driver
+  code and propagation of an unexpected database exception.
+
+### User Impact
+
+- Administrators follow the existing installation and update steps.
+
 ## Version 1.16.6
 
 Moved the automatic updater's maintenance status calculation into the updater's
