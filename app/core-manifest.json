@@ -1,6 +1,6 @@
 {
     "version": "1.16.6",
-    "generated_at": "2026-12-25T11:26:22+00:00",
+    "generated_at": "2026-12-25T12:29:56+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -169,9 +169,9 @@
         "app/lang/no.json": "sha256:5c309f1dc8230ce2a105c16ad738ce67c8c5da0bbb4fa3776f6e2f2e69250644",
         "app/lang/sv.json": "sha256:a42790bbe88783be8f86225c1fda57f268c036cd201c2fa2f0c64b9749d6d310",
         "app/lang/sv.php": "sha256:e5eaee8ffa056e61f4d9cacfb1550ed9460755f7f5da30a1913342b6a9245391",
-        "app/migration_definitions.php": "sha256:99d1255cb17477e8a6a75021f4a36d7dd118e37bfa0c42ffc5b82339595384d6",
+        "app/migration_definitions.php": "sha256:5efb9c319c66930e80bfec9a40f342a6f7d68746975f0386a8cebe0f30d22c66",
         "app/migration_repairs.php": "sha256:b3f878aaf31f543aa10bcacc88a41091a1f73af3cd8437507105f1b9858c0f9f",
-        "app/migrations.php": "sha256:9b0c576fc4afa506e9106b93fcdaed773ba7685ee0170c023572d918f873bc8c",
+        "app/migrations.php": "sha256:b45b07464d2a91d405332d718931fbada0072a33fb53117525937e6b65fec4ce",
         "app/models.php": "sha256:6359b4046c3701606c780da8f22850c60733d5fbbdc499b151b1802f7eb5624d",
         "app/models/admin_dashboard.php": "sha256:ca91cf9e4ee65e0f654e2a2501cbeb6e94fdbd2d8ed81c70213a8566343b48f0",
         "app/models/admin_database_usage.php": "sha256:90ebedb34883504f915f58bded97fbf075f7843f3c048d43e379192fbd21772c",
@@ -815,7 +815,7 @@
         "database/migrations/202612190002_configuration_audit.php": "sha256:79280b9815110d6605ec411dd17a3ca59d4dbee215c7ae9ae6564fc26b928e79",
         "database/migrations/202612240001_photo_upload_operations.php": "sha256:f4f4f04c1ed063589d9ea1cc5bd0c252692804cf40d91d10f07d4c33ccaf617f",
         "index.php": "sha256:0031e3349e6cc01e2b8909cb77ed92008552299de4d4075ef62b45689edd7942",
-        "install.php": "sha256:cc1aed9415c52809857e9fca312dc17cd9cb2d5eedc2d6796a9d70e99817b640",
+        "install.php": "sha256:b03d8d0910c246d7ffbae9b70f4ed9b97607ead9714f6b5a030fd3df5c408789",
         "public/.htaccess": "sha256:9ba32f1495b6a32f21f82256daab26cd9c1a0d00c9cc98e767dc64725f422409",
         "public/assets/AGENTS.md": "sha256:eaa8a3e1c8d08e57fdad9dc1fb06bd88ee22984d06c97b5d2b1a7cc7272590df",
         "public/assets/cooperative-gallery.css": "sha256:fba582007cdeda862792605e4e4261ea6599b72b7b27c479050aa90318e30e82",

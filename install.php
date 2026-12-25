@@ -414,38 +414,7 @@ function installer_run_migrations(PDO $pdo, string $migrationPath): array
  */
 function installer_apply_migration_statement(PDO $pdo, string $statement): void
 {
-    try {
-        $pdo->exec($statement);
-    } catch (PDOException $exception) {
-        if (!installer_duplicate_ddl_error($exception)) {
-            throw $exception;
-        }
-    }
-}
-
-/**
- * Return true when a migration error is safe to ignore during reinstall-like recovery.
- *
- * @param PDOException $exception Exception value.
- * @return bool True when the condition matches.
- */
-function installer_duplicate_ddl_error(PDOException $exception): bool
-{
-    // Variable $driverCode stores this steps working value.
-    $driverCode = (int) ($exception->errorInfo[1] ?? $exception->getCode());
-    if (in_array($driverCode, [1050, 1060, 1061, 1826], true)) {
-        return true;
-    }
-
-    // Variable $message stores this steps working value.
-    $message = $exception->getMessage();
-    return (
-        str_contains($message, 'already exists')
-            || str_contains($message, 'Duplicate column name')
-            || str_contains($message, 'Duplicate key name')
-            || str_contains($message, 'Duplicate foreign key constraint name')
-            || str_contains($message, 'errno: 121')
-    );
+    \Gallery\Core\execute_migration_statement($pdo, $statement);
 }
 
 /**
