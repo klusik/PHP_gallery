@@ -1,0 +1,9 @@
+{
+  "previous_stable_tag": "v_1.16.8",
+  "previous_tag_object_sha": "a4726e5efeea414dde5e4f7a89b84a52c5509725",
+  "previous_tag_object_type": "commit",
+  "previous_stable_sha": "a4726e5efeea414dde5e4f7a89b84a52c5509725",
+  "previous_release_candidate_sha": "622f1a90dd021389aa305cb3719b2c2b08d27e96",
+  "previous_tree_sha": "4be23e234b15a79f357442d84cf74050d37473b5",
+  "predecessor_kind": "protected-main"
+}
