@@ -26,6 +26,15 @@ require_once __DIR__ . '/package_production/filesystem.php';
 require_once __DIR__ . '/package_production/integrity.php';
 
 /**
+ * Set the compression level for the canonical production ZIP.
+ * @var int
+ * Units: libzip DEFLATE level. Scope: production ZIP members.
+ * Consumers: write_zip().
+ * Rationale: maintainer-approved balance between archive size and build time (#336).
+ */
+const PRODUCTION_ZIP_DEFLATE_LEVEL = 4;
+
+/**
  * Select a portable UTC ZIP date with the format's two-second precision.
  *
  * @param ?int $requested Explicit Unix timestamp or null for SOURCE_DATE_EPOCH/manifest time.
@@ -120,7 +129,7 @@ function copy_files(string $source, string $stage, array $files): void
 }
 
 /**
- * Create a deterministic STORE archive without external compression tools.
+ * Create a deterministic ZIP with per-member DEFLATE via PHP ZipArchive.
  *
  * @param string $stage Verified package tree.
  * @param string $archivePath New archive file inside an owned workspace.
@@ -145,7 +154,11 @@ function write_zip(
         foreach ($files as $path => $record) {
             if (
                 !$archive->addFile($stage . '/' . $path, $path)
-                || !$archive->setCompressionName($path, ZipArchive::CM_STORE)
+                || !$archive->setCompressionName(
+                    $path,
+                    ZipArchive::CM_DEFLATE,
+                    PRODUCTION_ZIP_DEFLATE_LEVEL,
+                )
                 || !$archive->setMtimeName($path, $timestamp)
                 || !$archive->setExternalAttributesName(
                     $path,

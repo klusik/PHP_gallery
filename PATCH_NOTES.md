@@ -1,5 +1,26 @@
 # Patch notes
 
+## Version 1.16.5
+
+This maintenance release reduces the size of the PHP Gallery download.
+
+### Highlights
+
+- Reduced the size of [the PHP Gallery download (production.zip)](https://github.com/klusik/PHP_gallery/releases/download/v_1.16.5/production.zip)
+  for manual installations and stable updates. [#336](https://github.com/klusik/PHP_gallery/issues/336)
+
+### Technical Details
+
+- Enabled per-file DEFLATE at level 4 in the PHP ZipArchive builder, preserving
+  the production inventory, unpacked file contents and archive metadata.
+- Added regression checks for compressed file contents and updater enforcement
+  of the uncompressed member size limit.
+
+### User Impact
+
+- Administrators transfer fewer bytes when downloading a package or running a
+  stable update. Existing installation and update steps still apply.
+
 ## Version 1.16.4
 
 This maintenance release gives maintainers a common diagnostic summary for
