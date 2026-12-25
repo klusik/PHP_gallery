@@ -1391,43 +1391,6 @@ function smart_gallery_model_galleries_by_ids(array $galleryIds): array
     return $rows;
 }
 
-/** Return one image-tag display name when the media-type schema state permits lookup.
- *
- * @param int $tagId Persistent tag identifier.
- * @param string $mediaTypeState Confirmed tags.media_type state: available, missing, or unknown.
- * @return ?string Image-tag name, or null when unavailable.
- */
-function smart_gallery_model_tag_name(
-    int $tagId,
-    string $mediaTypeState,
-): ?string
-{
-    if (!in_array($mediaTypeState, ['available', 'missing'], true)) {
-        return null;
-    }
-    $typeCondition = $mediaTypeState === 'available'
-        ? " AND media_type = 'image'"
-        : '';
-    $stmt = db()->prepare('SELECT name FROM tags WHERE id = ?' . $typeCondition);
-    $stmt->execute([$tagId]);
-    $value = $stmt->fetchColumn();
-    return $value === false ? null : (string) $value;
-}
-
-/**
- * Read the display title for a physical gallery reference.
- *
- * @param int $galleryId Identifier stored in the Smart Gallery rule.
- * @return string|null Current title, or null when the physical gallery is missing.
- */
-function smart_gallery_model_gallery_title(int $galleryId): ?string
-{
-    $stmt = db()->prepare('SELECT title FROM galleries WHERE id = ?');
-    $stmt->execute([$galleryId]);
-    $value = $stmt->fetchColumn();
-    return $value === false ? null : (string) $value;
-}
-
 /** Persist a private editorial image rating, where null clears the rating.
  * @param int $imageId Image whose private editorial rating is changed.
  * @param int|null $rating Rating value, or null to clear it.

@@ -1436,7 +1436,7 @@ function store_uploaded_gallery_images_owned(
             $galleryId,
             $imageIds,
         );
-        $imageIds = uploaded_gallery_existing_image_ids($galleryId, $imageIds);
+        $imageIds = image_model_existing_ids_for_gallery($galleryId, $imageIds);
         $stored = uploaded_gallery_filenames_for_image_ids(
             $galleryId,
             $imageIds,
@@ -1600,28 +1600,6 @@ function gallery_upload_auto_rename_image_ids(
 }
 
 /**
- * Keep only submitted image ids that still exist in the target gallery.
- *
- * @param int $galleryId Gallery identifier.
- * @param array<int,int|string> $imageIds Image ids value.
- * @return array<int,int> Structured result data for the caller.
- */
-function uploaded_gallery_existing_image_ids(
-    int $galleryId,
-    array $imageIds,
-): array {
-    $ids = array_values(array_unique(array_filter(
-        array_map('intval', $imageIds),
-        static fn(int $id): bool => $id > 0,
-    )));
-    if (!$ids) {
-        return [];
-    }
-
-    return image_model_existing_ids_for_gallery($galleryId, $ids);
-}
-
-/**
  * Return final relative filenames for uploaded image ids after optional auto-renaming.
  *
  * @param int $galleryId Gallery identifier.
@@ -1632,7 +1610,7 @@ function uploaded_gallery_filenames_for_image_ids(
     int $galleryId,
     array $imageIds,
 ): array {
-    $ids = uploaded_gallery_existing_image_ids($galleryId, $imageIds);
+    $ids = image_model_existing_ids_for_gallery($galleryId, $imageIds);
     if (!$ids) {
         return [];
     }

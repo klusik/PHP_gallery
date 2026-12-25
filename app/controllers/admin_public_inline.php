@@ -948,23 +948,6 @@ function cms_admin_public_update_image(): void
 }
 
 /**
- * Render read-only internal AI metadata for a photo editor screen.
- *
- * The generated text is deliberately not placed into the public description
- * textarea. It is machine-generated search/indexing context and should stay
- * inspectable by admins without becoming authoritative human copy.
- *
- * @param array<string,mixed> $image Image row currently being edited.
- * @return void Render the prepared AI metadata panel.
- */
-function render_admin_image_ai_metadata_panel(array $image): void
-{
-    \Gallery\Views\view_render_admin_image_ai_metadata_panel(admin_image_ai_metadata_view_model(
-        $image,
-    ));
-}
-
-/**
  * Prepare read-only AI metadata presentation state for one image.
  *
  * @param array<string,mixed> $image Image row currently being edited.

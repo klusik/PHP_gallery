@@ -806,39 +806,6 @@ function view_render_admin_gallery_password_control(
 }
 
 /**
- * Render a named, accessible feature state from already prepared row values.
- *
- * @param string $label Localized feature name shown in the table.
- * @param bool $enabled Resolved state supplied by the owning gallery view model.
- * @param string $enabledDescription Localized explanation retained for an enabled feature.
- * @return string Escaped label with a visible state marker and an accessible state name.
- */
-function view_render_admin_gallery_feature_state(
-    string $label,
-    bool $enabled,
-    string $enabledDescription,
-): string {
-    $stateLabel = $enabled
-        ? t('admin.common.enabled', 'Enabled')
-        : t('admin.common.disabled', 'Disabled');
-    return (
-        '<span class="admin-gallery-feature '
-            . ($enabled ? 'is-enabled' : 'is-disabled')
-            . '" title="'
-            . e($enabled ? $enabledDescription : $label . ': ' . $stateLabel)
-            . '"><span>'
-            . e($label)
-            . '</span><span class="admin-flag '
-            . ($enabled ? 'is-enabled' : 'is-disabled')
-            . '" aria-hidden="true">'
-            . ($enabled ? '&#10003;' : '&ndash;')
-            . '</span><span class="admin-visually-hidden">: '
-            . e($stateLabel)
-            . '</span></span>'
-    );
-}
-
-/**
  * Render a retryable read placeholder with a functional direct-page fallback.
  *
  * @param string $surface overview or galleries; supplied by the owning dashboard view.

@@ -1266,7 +1266,7 @@ function image_model_public_rows_by_ids(array $imageIds): array
 /**
  * Return existing image identifiers constrained to one gallery while preserving caller order.
  *
- * @param array<int,int> $imageIds Candidate image identifiers.
+ * @param array<int,int|string> $imageIds Candidate identifiers normalized to positive integers.
  * @param int $galleryId Gallery that must own each returned image.
  * @return array<int,int> Existing identifiers in the same order as the input set.
  */
@@ -1302,7 +1302,9 @@ function image_model_existing_ids_for_gallery(
 /**
  * Return relative paths keyed by image id for rows constrained to one gallery.
  *
- * @param array<int,int> $imageIds Candidate image identifiers.
+ * The path query also establishes existence and gallery ownership in one read.
+ *
+ * @param array<int,int|string> $imageIds Candidate identifiers normalized to positive integers.
  * @param int $galleryId Gallery that must own each returned path.
  * @return array<int,string> Relative paths keyed by image id.
  */
@@ -1310,8 +1312,11 @@ function image_model_relative_paths_for_gallery_ids(
     int $galleryId,
     array $imageIds,
 ): array {
-    $ids = image_model_existing_ids_for_gallery($galleryId, $imageIds);
-    if ($ids === []) {
+    $ids = array_values(array_unique(array_filter(
+        array_map('intval', $imageIds),
+        static fn (int $id): bool => $id > 0,
+    )));
+    if ($galleryId <= 0 || $ids === []) {
         return [];
     }
 

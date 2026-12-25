@@ -260,34 +260,6 @@ function view_simbrief_place_label(string $name, string $code): string
 }
 
 /**
- * Handle view simbrief shorten.
- *
- * Used by server-rendered view helpers.
- *
- * @param string $value Value to process.
- * @param int $limit Maximum number of items.
- * @return string Text result for the caller.
- */
-function view_simbrief_shorten(string $value, int $limit): string
-{
-    $value = view_simbrief_description_plain_text($value);
-    if ($limit <= 0) {
-        return '';
-    }
-    $length = function_exists('mb_strlen')
-        ? mb_strlen($value, 'UTF-8')
-        : strlen($value);
-    if ($length <= $limit) {
-        return $value;
-    }
-    $cut = function_exists('mb_substr')
-        ? (string) mb_substr($value, 0, max(1, $limit - 6), 'UTF-8')
-        : substr($value, 0, max(1, $limit - 6));
-    $cut = preg_replace('/\s+\S*$/u', '', $cut) ?: $cut;
-    return rtrim($cut, ' ,;:') . ' (...)';
-}
-
-/**
  * Handle view simbrief join phrase.
  *
  * Used by server-rendered view helpers.

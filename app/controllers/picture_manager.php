@@ -71,8 +71,7 @@ use function Gallery\Services\picture_manager_assert_destination_outside_gallery
 use function Gallery\Services\picture_manager_copy_gallery_subtrees;
 use function Gallery\Services\picture_manager_cleanup_lease_owned;
 use function Gallery\Services\picture_manager_move_gallery_selection;
-use function Gallery\Services\picture_manager_normalize_gallery_ids;
-use function Gallery\Services\picture_manager_normalize_image_ids;
+use function Gallery\Services\picture_manager_normalize_ids;
 use function Gallery\Services\picture_manager_owned_galleries_for_selection;
 use function Gallery\Services\picture_manager_owned_images_for_selection;
 use function Gallery\Services\t;
@@ -149,7 +148,7 @@ function picture_manager_image_ids_from_post(bool $required = true): array
         $rawImageIds = [$rawImageIds];
     }
     // $imageIds stores sanitized selected image IDs.
-    $imageIds = picture_manager_normalize_image_ids($rawImageIds);
+    $imageIds = picture_manager_normalize_ids($rawImageIds);
     if ($required && !$imageIds) {
         throw new RuntimeException('Select at least one photo first.');
     }
@@ -168,7 +167,7 @@ function picture_manager_gallery_ids_from_post(): array
     if (!is_array($rawGalleryIds)) {
         $rawGalleryIds = [$rawGalleryIds];
     }
-    return picture_manager_normalize_gallery_ids($rawGalleryIds);
+    return picture_manager_normalize_ids($rawGalleryIds);
 }
 
 /**

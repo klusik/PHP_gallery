@@ -1383,7 +1383,7 @@ function upload_automation_handle_photo_operation_state(
 function cms_admin_upload_automation_token(): void
 {
     // $wantsJson records side-panel and AJAX requests before any legacy redirect helper can emit HTML.
-    $wantsJson = upload_automation_token_request_wants_json();
+    $wantsJson = admin_wants_json();
 
     if ($wantsJson) {
         // $user stores the current user for JSON requests. Anonymous or expired sessions must return JSON, not a login page.
@@ -1562,20 +1562,6 @@ function cms_admin_upload_automation_token(): void
     }
 
     redirect_to($returnUrl);
-}
-
-/**
- * Return whether the API-key mutation request expects a JSON response.
- *
- * This mirrors the shared admin JSON detector, but it is local to this
- * controller so the token endpoint can decide before legacy helpers have a
- * chance to redirect to an HTML login or error page.
- *
- * @return bool True when the request came from the side panel or another AJAX caller.
- */
-function upload_automation_token_request_wants_json(): bool
-{
-    return admin_wants_json();
 }
 
 /**

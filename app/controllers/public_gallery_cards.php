@@ -178,22 +178,6 @@ use function Gallery\Views\view_render_public_seo_tags;
 use function Gallery\Services\admin_log_event;
 
 /**
- * Return the stable responsive loading attributes still used by public gallery cover thumbnails.
- *
- * The first visible cards should load during the initial page render, because
- * lazy-loading a whole first row can leave empty thumbnail slots that then pop
- * in one by one. Later rows remain lazy. Selected-gallery photo cards now obtain
- * their responsive or progressive policy from public_thumbnail_rendering.php.
- *
- * @param int $index Index value.
- * @return string Text result for the caller.
- */
-function public_thumbnail_loading_attributes(int $index): string
-{
-    return public_responsive_thumbnail_loading_attributes($index);
-}
-
-/**
  * Build preloaded rendering context for public gallery cards.
  *
  * The card renderer remains responsible for HTML output. This controller helper
@@ -508,7 +492,7 @@ function render_gallery_card(
         && !$anonymousPreview
         && $effectiveVisibility === 'unpublished';
     // $coverLoadingAttributes keeps above-the-fold gallery cards eager without forcing later rows to compete for bandwidth.
-    $coverLoadingAttributes = public_thumbnail_loading_attributes($cardIndex);
+    $coverLoadingAttributes = public_responsive_thumbnail_loading_attributes($cardIndex);
     // $coverPictureHtml stores a stable existing thumbnail renderer result for the selected cover image.
     $coverPictureHtml = '';
     // $collagePictureHtml stores stable thumbnail renderer results for fallback collage images.

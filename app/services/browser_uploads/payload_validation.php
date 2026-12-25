@@ -50,20 +50,6 @@ use function Gallery\Core\now_sql;
 use function Gallery\Core\url_for;
 
 /**
- * Validate one original image payload before it is placed into a gallery.
- *
- * @param string $filename Filename value.
- * @param string $payload Payload value.
- * @return void Accepts valid image bytes and throws BrowserUploadValidationException for empty, corrupt, unsupported, or unsafe payloads.
- */
-function browser_upload_validate_original_payload(
-    string $filename,
-    string $payload,
-): void {
-    browser_upload_prepare_original_filename($filename, $payload);
-}
-
-/**
  * Return a safe original filename whose extension matches the uploaded bytes.
  *
  * @param string $filename Filename value.
@@ -273,27 +259,6 @@ function browser_upload_validate_thumbnail_payload(
             'The prepared upload package contains a thumbnail with the wrong format.',
         ));
     }
-}
-
-/**
- * Return true when an image payload has the expected lightweight file signature.
- *
- * @param string $filename Filename value.
- * @param string $payload Payload value.
- * @return bool True when the extension and bytes are compatible.
- */
-function browser_upload_payload_matches_image_signature(
-    string $filename,
-    string $payload,
-): bool {
-    $detectedFormat = browser_upload_detect_payload_format($payload);
-    if ($detectedFormat === null) {
-        return false;
-    }
-    return browser_upload_extension_matches_detected_format(
-        strtolower(pathinfo($filename, PATHINFO_EXTENSION)),
-        $detectedFormat,
-    );
 }
 
 /**

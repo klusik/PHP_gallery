@@ -68,7 +68,6 @@ use function Gallery\Services\public_sitemap_entries;
 use function Gallery\Services\resolve_public_gallery_path;
 use function Gallery\Services\thumbnail_ensure_image_thumbnail_variant_file;
 use function Gallery\Services\thumbnail_readonly_existing_response_file;
-use function Gallery\Services\thumbnail_response_file_geometry_status;
 use function Gallery\Views\view_render_sitemap_xml;
 use function Gallery\Services\thumbnail_sizes;
 use function Gallery\Services\telemetry_record_media_served_event;
@@ -99,62 +98,6 @@ function cms_release_public_media_session_lock(): void
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }
-}
-
-/**
- * Return generated thumbnail geometry status for response headers and cache policy.
- *
- * Invalid geometry is handled by the response resolver before streaming.
- *
- * @param array{id:int|string,gallery_id:int|string,relative_path:string,filename?:string,thumbnail_source_identity_version?:int|string|null,width?:int|string|null,height?:int|string|null} $image Persisted thumbnail source identity and optional fallback geometry.
- * @param array{folder_path:string} $gallery Owning gallery folder used to constrain source and derivative paths.
- * @param int $size Size value.
- * @param string $path Filesystem path.
- * @return array{valid:bool,reason:string} Geometry decision and machine-readable reason.
- */
-function cms_thumbnail_file_geometry_status_for_response(
-    array $image,
-    array $gallery,
-    int $size,
-    string $path,
-): array {
-    if (function_exists(
-        'Gallery\\Services\\thumbnail_response_file_geometry_status',
-    )) {
-        return thumbnail_response_file_geometry_status(
-            $image,
-            $gallery,
-            $size,
-            $path,
-        );
-    }
-
-    return ['valid' => true, 'reason' => 'geometry_validation_unavailable'];
-}
-
-/**
- * Return true when a generated thumbnail has valid geometry.
- *
- * @param array{id:int|string,gallery_id:int|string,relative_path:string,filename?:string,thumbnail_source_identity_version?:int|string|null,width?:int|string|null,height?:int|string|null} $image Persisted thumbnail source identity and optional fallback geometry.
- * @param array{folder_path:string} $gallery Owning gallery folder used to constrain source and derivative paths.
- * @param int $size Size value.
- * @param string $path Filesystem path.
- * @return bool True when the condition matches.
- */
-function cms_thumbnail_file_has_valid_geometry(
-    array $image,
-    array $gallery,
-    int $size,
-    string $path,
-): bool {
-    // $status stores the reusable geometry decision for callers that still need a boolean.
-    $status = cms_thumbnail_file_geometry_status_for_response(
-        $image,
-        $gallery,
-        $size,
-        $path,
-    );
-    return !empty($status['valid']);
 }
 
 /**

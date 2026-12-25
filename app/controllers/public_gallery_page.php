@@ -422,7 +422,7 @@ function cms_gallery(): void
         ? public_subgallery_date_sort_mode()
         : '';
     // $datedSubgalleryCount stores how many direct children have a start date available for sorting.
-    $datedSubgalleryCount = public_count_dated_subgalleries($children);
+    $datedSubgalleryCount = gallery_count_dated_rows($children);
     if ($subgalleryDateSortMode !== '' && $datedSubgalleryCount > 1) {
         // $children stores the same direct children with only dated rows reordered by their start date.
         $children = public_sort_subgalleries_by_date(

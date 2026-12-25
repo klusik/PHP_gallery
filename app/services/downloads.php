@@ -65,7 +65,7 @@ use function Gallery\Services\gallery_zip_signature;
 use function Gallery\Services\image_abs_path;
 use function Gallery\Services\gallery_abs_path;
 use function Gallery\Services\image_public_display_file;
-use function Gallery\Services\picture_manager_normalize_image_ids;
+use function Gallery\Services\picture_manager_normalize_ids;
 use function Gallery\Services\picture_manager_owned_images_for_selection;
 use function Gallery\Services\public_image_visible_to_current_visitor;
 use function Gallery\Services\t;
@@ -2304,7 +2304,7 @@ function build_selected_images_zip(
         throw new RuntimeException('Source gallery was not found.');
     }
     // $normalizedIds stores unique positive IDs in submitted order.
-    $normalizedIds = picture_manager_normalize_image_ids($imageIds);
+    $normalizedIds = picture_manager_normalize_ids($imageIds);
     if (!$normalizedIds) {
         throw new RuntimeException('Select at least one photo first.');
     }

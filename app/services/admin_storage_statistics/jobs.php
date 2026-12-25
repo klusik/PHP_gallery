@@ -222,36 +222,6 @@ function admin_storage_statistics_process_job(
 }
 
 /**
- * Build uncached statistics from database rows and expected generated media paths.
- *
- * @param string $fingerprint Database/attachment revision frozen for this scan.
- * @return StorageSnapshot Source/derivative/attachment bytes from explicit work.
- */
-function admin_storage_statistics_build(string $fingerprint): array
-{
-    $rows = admin_storage_statistics_image_rows();
-    $source = admin_storage_statistics_source_summary($rows);
-    $generated = admin_storage_statistics_generated_media_summary($rows);
-    $attachments = admin_storage_statistics_empty_attachments();
-    $lastGalleryId = 0;
-    do {
-        $batch = admin_storage_statistics_attachment_batch(
-            $attachments,
-            $lastGalleryId,
-            ADMIN_STORAGE_STATISTICS_GALLERY_BATCH_SIZE,
-        );
-        $lastGalleryId = $batch['last_id'];
-    } while ($batch['processed'] > 0);
-
-    return admin_storage_statistics_snapshot_from_summaries(
-        $fingerprint,
-        admin_storage_statistics_compact_source_summary($source),
-        $generated,
-        $attachments,
-    );
-}
-
-/**
  * Initialize independent PDF/music original accounting.
  * @return StorageAttachmentSummary Zero known originals and warnings.
  */

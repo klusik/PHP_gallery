@@ -117,12 +117,13 @@ try {
          */
         function route(Repository $writer, callable $runtime, int $count = 1): void {
             emit();
+            strlen('Fixture\Download\unboundArgument');
+            \Fixture\Shared\conflict('Fixture\Download\unboundArgument');
             Repository::stream();
             new Repository();
             $writer->emit();
             register_shutdown_function('Fixture\Shared\emitFile');
             $runtime();
-            strlen('emitFile');
             invoke(static fn (): int => liveClosure());
             invoke('Fixture\Download\liveLiteral');
             discard(static fn (): int => unusedClosure());
@@ -132,12 +133,15 @@ try {
             else { $possible = 'Fixture\Download\ambiguousTwo'; }
             $possible();
             \Gallery\Services\maintenance_center_execution_step_unlocked();
+            \Gallery\Services\maintenance_center_analysis_step_unlocked();
+            \Gallery\Services\unreviewed_analysis_projection();
         }
         function duplicate(): void {}
         function invoke(callable $same): void { $same(); }
         function discard(callable $same): void {}
         function liveClosure(): int { return 1; }
         function liveLiteral(): void {}
+        function unboundArgument(): void {}
         function unusedClosure(): int { return 0; }
         function localTarget(): void {}
         function ambiguousOne(): void {}
@@ -161,9 +165,17 @@ try {
     <?php
     namespace Gallery\Services;
     function maintenance_center_task_registry(): array {
-        return ['fixture' => ['executor' => __NAMESPACE__ . '\\fixture_executor']];
+        return [
+            'fixture' => [
+                'executor' => __NAMESPACE__ . '\\fixture_executor',
+                'analyzer' => 'Gallery\\Services\\fixture_analyzer',
+            ],
+            'dynamic' => ['analyzer' => strtolower('Gallery\\Services\\dynamic_analyzer')],
+        ];
     }
     function fixture_executor(): void {}
+    function fixture_analyzer(): void {}
+    function dynamic_analyzer(): void {}
     function unrelated_executor(): void {}
     SOURCE);
     file_put_contents($fixture . '/app/services/maintenance_center/execution.php', <<<'SOURCE'
@@ -177,10 +189,35 @@ try {
         if (is_callable($executor)) { $executor(); }
     }
     SOURCE);
+    file_put_contents($fixture . '/app/services/maintenance_center/analysis.php', <<<'SOURCE'
+    <?php
+    namespace Gallery\Services;
+    function maintenance_center_analysis_step_unlocked(): void {
+        $key = 'fixture';
+        $registry = maintenance_center_task_registry();
+        $task = $registry[$key] ?? null;
+        $analyzer = (string) ($task['analyzer'] ?? '');
+        if (is_callable($analyzer)) { $analyzer(); }
+    }
+    function unreviewed_analysis_projection(): void {
+        $key = 'fixture';
+        $registry = maintenance_center_task_registry();
+        $task = $registry[$key] ?? null;
+        $analyzer = (string) ($task['analyzer'] ?? '');
+        if (is_callable($analyzer)) { $analyzer(); }
+    }
+    SOURCE);
     git($fixture, ['init', '-q']);
     git($fixture, ['add', '.']);
     git($fixture, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture']);
-    [$code, $generated] = query($fixture, 'generate', '', []);
+    set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
+        throw new ErrorException($message, 0, $severity, $file, $line);
+    }, E_ALL);
+    try {
+        [$code, $generated] = query($fixture, 'generate', '', []);
+    } finally {
+        restore_error_handler();
+    }
     catalogueAssert($code === 0 && $generated['coverage']['root_gaps'] === [], 'Fixture generation or route discovery failed.');
     $path = $fixture . '/' . CACHE . '/index.json';
     $canonical = hash_file('sha256', $path);
@@ -201,8 +238,11 @@ try {
     [$code, $search] = query($other, 'search', '', ['kind' => 'enum', 'namespace' => 'Shared']);
     catalogueAssert($code === 0 && count($search['rows']) === 1, 'Filtered enum search failed.');
     [$code, $callees] = query($other, 'callees', $symbol, []);
-    catalogueAssert($code === 0 && in_array('variable_function', array_column(array_column($callees['rows'], 'edge'), 'reason'), true),
+    $reasons = array_column(array_column($callees['rows'], 'edge'), 'reason');
+    catalogueAssert($code === 0 && in_array('variable_function', $reasons, true),
         'Dynamic function evidence was dropped.');
+    catalogueAssert(in_array('outside_catalogue', $reasons, true) && in_array('ambiguous_declaration', $reasons, true),
+        'Unbound argument sites must retain external and ambiguous call evidence.');
     $targets = array_filter(array_column($callees['rows'], 'id'));
     foreach (['Base::stream', 'Base::__construct', 'Writer::emit', 'Shared\\emitFile'] as $target) {
         catalogueAssert(str_contains(implode(' ', $targets), $target), 'Missing resolved target ' . $target);
@@ -210,14 +250,27 @@ try {
     catalogueAssert(query($other, 'callees', $symbol, ['limit' => '1'])[1]['truncated'], 'Expected limit truncation.');
     catalogueAssert(query($other, 'paths', 'Fixture\\Shared\\emitFile', ['context' => 'production'])[1]['rows'] !== [], 'No production root path.');
     catalogueAssert(query($other, 'impact-file', 'app/fixture.php', [])[0] === 0, 'File impact failed.');
-    foreach (['liveClosure', 'liveLiteral', 'localTarget', 'fixture_executor', 'renewFixture'] as $name) {
+    foreach (['liveClosure', 'liveLiteral', 'localTarget', 'fixture_executor', 'fixture_analyzer', 'renewFixture'] as $name) {
         $result = query($other, 'symbol', $name, [])[1];
         catalogueAssert($result['rows'][0]['reachability'] === 'production', 'Missing production callback/root ' . $name);
     }
-    foreach (['unusedClosure', 'ambiguousOne', 'ambiguousTwo', 'unrelated_executor'] as $name) {
+    foreach (['unboundArgument', 'unusedClosure', 'ambiguousOne', 'ambiguousTwo', 'unrelated_executor', 'dynamic_analyzer'] as $name) {
         $result = query($other, 'symbol', $name, [])[1];
         catalogueAssert($result['rows'][0]['reachability'] === 'no_production_path' && $result['rows'][0]['uncertain'],
             'Unexpected production reachability for ' . $name);
+    }
+    foreach ([
+        'maintenance_center_analysis_step_unlocked' => ['fixture_analyzer'],
+        'maintenance_center_execution_step_unlocked' => ['fixture_executor'],
+        'unreviewed_analysis_projection' => [],
+    ] as $dispatcher => $expected) {
+        [$code, $registryCallees] = query($other, 'callees', $dispatcher, []);
+        $edges = array_column($registryCallees['rows'], 'edge');
+        $registrations = array_filter($edges, static fn (array $edge): bool => $edge['kind'] === 'callable_registration');
+        $targets = array_map(static fn (array $edge): string => substr(strrchr($edge['names'][0], '\\'), 1), $registrations);
+        catalogueAssert($code === 0 && array_values($targets) === $expected
+            && in_array('variable_function', array_column($edges, 'reason'), true),
+            'Unexpected registry alternatives or missing dynamic evidence for ' . $dispatcher);
     }
     $unknown = query($other, 'symbol', 'route', [])[1]['uncertainty'];
     catalogueAssert($unknown['local_unresolved_count'] > 0 && $unknown['production_unresolved_executable'] > 0,

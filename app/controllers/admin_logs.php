@@ -42,7 +42,6 @@ use RuntimeException;
 use function Gallery\Controllers\cms_not_found;
 use function Gallery\Core\base_url;
 use function Gallery\Core\csrf_field;
-use function Gallery\Core\e;
 use function Gallery\Core\flash_message;
 use function Gallery\Core\redirect_to;
 use function Gallery\Core\render_footer;
@@ -57,7 +56,6 @@ use function Gallery\Services\set_app_setting;
 use function Gallery\Services\t;
 use function Gallery\Services\translation_interpolate;
 use function Gallery\Services\translation_load_language;
-use function Gallery\Views\view_render_admin_feature_flag;
 use function Gallery\Views\view_render_admin_log_empty;
 use function Gallery\Views\view_render_admin_log_page_heading;
 use function Gallery\Views\view_render_admin_log_section_tabs;
@@ -237,22 +235,6 @@ function render_admin_log_row(array $entry, bool $withActions = false): string
         }
     }
     return view_render_admin_log_legacy_row($entry, $contextJson);
-}
-
-/**
- * Render a feature state indicator using the shared Admin feature-flag view.
- *
- * @param bool $enabled Whether the feature is enabled.
- * @param string $symbol Escaped symbol displayed with the feature state.
- * @param string $label Visible feature label.
- * @return string Rendered feature-state HTML.
- */
-function render_admin_feature_flag(
-    bool $enabled,
-    string $symbol,
-    string $label,
-): string {
-    return view_render_admin_feature_flag($enabled, e($symbol), $label);
 }
 
 /**

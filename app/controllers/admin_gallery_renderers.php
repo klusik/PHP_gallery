@@ -38,7 +38,6 @@ namespace Gallery\Controllers;
 
 use function Gallery\Services\all_tag_names;
 use function Gallery\Services\find_gallery;
-use function Gallery\Services\gallery_editor_unique_slug;
 use function Gallery\Services\gallery_cover_choices;
 use function Gallery\Services\gallery_images;
 use function Gallery\Services\gallery_picker_search_page;
@@ -78,25 +77,6 @@ function visibility_options(string $selected): string
 }
 
 /**
- * Render select options for the supported image visibility values.
- *
- * @param string $selected Current image visibility used to mark the matching option.
- * @return string HTML option elements with the selected visibility marked.
- */
-function image_visibility_options(string $selected): string
-{
-    $rows = [];
-    foreach (['draft', 'public', 'private'] as $visibility) {
-        $rows[] = [
-            'value' => $visibility,
-            'label' => $visibility,
-            'selected' => $visibility === $selected,
-        ];
-    }
-    return view_render_admin_select_options($rows);
-}
-
-/**
  * Render the current tag names as the Admin form datalist.
  *
  * @return void Emit the tag-name datalist through its view renderer.
@@ -117,58 +97,6 @@ function admin_weighted_tag_suggestions_attribute(int $galleryId): string
     return view_render_weighted_tag_suggestions_attribute(weighted_tag_suggestions_for_gallery(
         $galleryId,
     ));
-}
-
-/**
- * Render parent-gallery options while excluding the current gallery and its descendants.
- *
- * @param array{id:int|string,folder_path:string,parent_id?:int|string|null} $currentGallery Current gallery identity and path, with its optional selected parent.
- * @return string HTML option elements for eligible parent galleries.
- */
-function gallery_parent_options(array $currentGallery): string
-{
-    $rows = [];
-    $currentPath = rtrim((string) $currentGallery['folder_path'], '/');
-    foreach (gallery_picker_source_rows() as $gallery) {
-        if ((int) $gallery['id'] === (int) $currentGallery['id']) {
-            continue;
-        }
-        $path = (string) $gallery['folder_path'];
-        if ($path !== '' && str_starts_with($path . '/', $currentPath . '/')) {
-            continue;
-        }
-        $rows[] = [
-            'value' => (int) $gallery['id'],
-            'label' => (string) $gallery['title'] . ' (' . $path . ')',
-            'selected' =>
-                (int) ($currentGallery['parent_id'] ?? 0)
-                    === (int) $gallery['id'],
-        ];
-    }
-    return view_render_admin_select_options($rows);
-}
-
-/**
- * Render parent-gallery options for a new gallery form.
- *
- * @param int $selectedGalleryId Gallery ID to mark selected, or zero when none is selected.
- * @return string HTML option elements for available parent galleries.
- */
-function gallery_parent_options_for_new(int $selectedGalleryId = 0): string
-{
-    $rows = [];
-    foreach (gallery_picker_source_rows() as $gallery) {
-        $rows[] = [
-            'value' => (int) $gallery['id'],
-            'label' =>
-                (string) $gallery['title']
-                    . ' ('
-                    . (string) $gallery['folder_path']
-                    . ')',
-            'selected' => (int) $gallery['id'] === $selectedGalleryId,
-        ];
-    }
-    return view_render_admin_select_options($rows);
 }
 
 /**
@@ -472,16 +400,4 @@ function gallery_cover_options(
         ];
     }
     return view_render_admin_select_options($rows);
-}
-
-/**
- * Resolve a slug that is unique among galleries, excluding the edited gallery.
- *
- * @param string $slug Requested slug to normalize and check.
- * @param int $excludeGalleryId Gallery ID excluded from the uniqueness check, or zero for a new gallery.
- * @return string Unique normalized slug returned by the gallery editor service.
- */
-function unique_slug_for_value(string $slug, int $excludeGalleryId): string
-{
-    return gallery_editor_unique_slug($slug, $excludeGalleryId);
 }

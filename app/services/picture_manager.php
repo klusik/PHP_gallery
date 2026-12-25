@@ -68,20 +68,20 @@ function picture_manager_cleanup_lease_owned(string $writerLock): bool
 }
 
 /**
- * Normalize submitted image IDs into unique positive integers while preserving order.
+ * Normalize submitted photo or gallery IDs into unique positive integers while preserving order.
  *
- * @param array<mixed> $imageIds Raw IDs from a POST body or caller-provided list.
+ * @param array<mixed> $ids Raw IDs from a POST body or caller-provided list.
  * @return array<int> Unique positive IDs in submitted order.
  */
-function picture_manager_normalize_image_ids(array $imageIds): array
+function picture_manager_normalize_ids(array $ids): array
 {
     // $normalizedIds stores the final selection sent to service-layer operations.
     $normalizedIds = [];
     // $seen stores IDs already accepted so repeated form values cannot duplicate work.
     $seen = [];
-    foreach ($imageIds as $imageId) {
-        // $id stores one sanitized image identifier.
-        $id = (int) $imageId;
+    foreach ($ids as $rawId) {
+        // $id stores one sanitized selection identifier.
+        $id = (int) $rawId;
         if ($id <= 0 || isset($seen[$id])) {
             continue;
         }
@@ -202,7 +202,7 @@ function copy_gallery_images_owned(
     );
 
     // $normalizedIds stores unique positive IDs from the browser selection.
-    $normalizedIds = picture_manager_normalize_image_ids($imageIds);
+    $normalizedIds = picture_manager_normalize_ids($imageIds);
     if (!$normalizedIds) {
         return [
             'requested' => 0,
@@ -856,30 +856,6 @@ function picture_manager_clone_thumbnail_bytes(
 }
 
 /**
- * Normalize submitted gallery IDs into unique positive integers while preserving order.
- *
- * @param array<mixed> $galleryIds Raw IDs from a POST body or caller-provided list.
- * @return array<int> Unique positive IDs in submitted order.
- */
-function picture_manager_normalize_gallery_ids(array $galleryIds): array
-{
-    // $normalizedIds stores the final physical-gallery selection.
-    $normalizedIds = [];
-    // $seen stores IDs already accepted so repeated form values cannot duplicate work.
-    $seen = [];
-    foreach ($galleryIds as $galleryId) {
-        // $id stores one sanitized gallery identifier.
-        $id = (int) $galleryId;
-        if ($id <= 0 || isset($seen[$id])) {
-            continue;
-        }
-        $seen[$id] = true;
-        $normalizedIds[] = $id;
-    }
-    return $normalizedIds;
-}
-
-/**
  * Return selected physical galleries that are direct children of the source gallery.
  *
  * Picture manager selection is deliberately limited to cards rendered on the current
@@ -1115,7 +1091,7 @@ function picture_manager_copy_gallery_subtrees_owned(
         'picture_manager.clone_thumbnail_metadata',
     );
     // $galleryIds stores a de-duplicated physical gallery selection.
-    $galleryIds = picture_manager_normalize_gallery_ids($galleryIds);
+    $galleryIds = picture_manager_normalize_ids($galleryIds);
     if (!$galleryIds) {
         return [
             'requested' => 0,

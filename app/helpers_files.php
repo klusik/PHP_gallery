@@ -57,7 +57,6 @@ use function Gallery\Services\gallery_nsfw_requirement;
 use function Gallery\Services\heic_conversion_supported;
 use function Gallery\Services\image_nsfw_restricted;
 use function Gallery\Services\public_gallery_metadata;
-use function Gallery\Services\public_gallery_sitemap_entries;
 use function Gallery\Services\public_render_profile_count;
 use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
 use function Gallery\Services\public_sitemap_entries;

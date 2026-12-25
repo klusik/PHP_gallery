@@ -245,23 +245,6 @@ function admin_test_run_read_json(string $path): array
 }
 
 /**
- * Recursively remove one application-owned test-run directory.
- *
- * @param string $path Application-owned path to remove.
- * @return void Attempts bounded recursive cleanup using the configured budget.
- */
-function admin_test_run_delete_tree(string $path): void
-{
-    $deadline =
-        microtime(true) + (ADMIN_TEST_RUN_CLEANUP_TIME_BUDGET_MS / 1000.0);
-    admin_test_run_delete_tree_bounded(
-        $path,
-        $deadline,
-        ADMIN_TEST_RUN_CLEANUP_ENTRY_CAP,
-    );
-}
-
-/**
  * Remove a bounded number of entries from one application-owned diagnostics tree.
  *
  * @param string $path Application-owned file or directory path.

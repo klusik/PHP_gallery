@@ -58,16 +58,13 @@ use function Gallery\Services\t;
 use function Gallery\Services\tag_description_schema_ready;
 use function Gallery\Services\tag_page_gallery_description_layout;
 use function Gallery\Services\tag_page_gallery_grid_settings;
-use function Gallery\Views\view_render_compact_tag_list;
-use function Gallery\Views\view_render_public_tag_admin_actions;
-use function Gallery\Views\view_render_public_tag_admin_delete_form;
 use function Gallery\Views\view_render_public_tag_page;
 use function Gallery\Views\view_render_tag_list;
 
 // Bound clickable tags shown in compact photo-card previews.
 // Type: integer. Units: linked photo-tag preview entries.
 // Scope: physical-gallery and Smart Gallery photo-card tag previews only.
-// Consumers: render_photo_card_tag_preview() and the compact tag-list default.
+// Consumers: render_photo_card_tag_preview().
 // Rationale: three links and one passive ellipsis keep photo overlays compact.
 const PHOTO_CARD_TAG_PREVIEW_LIMIT = 3;
 
@@ -246,36 +243,6 @@ function public_tag_admin_actions_view_model(array $tag): array
 }
 
 /**
- * Render compact public tag admin actions for logged-in admins.
- *
- * The edit action uses the reusable right-side admin panel. The delete action
- * remains a CSRF-protected form with a normal POST fallback, matching gallery
- * and photo contextual controls on public pages.
- *
- * @param array{id?:int|string,name?:string} $tag Tag fields used to prepare Admin actions.
- * @return void Renders the compact edit and delete controls.
- */
-function render_public_tag_admin_actions(array $tag): void
-{
-    view_render_public_tag_admin_actions(public_tag_admin_actions_view_model(
-        $tag,
-    ));
-}
-
-/**
- * Render the public tag delete action for logged-in admins.
- *
- * @param array{id?:int|string,name?:string} $tag Tag fields used to prepare the delete form.
- * @return void Renders the delete form.
- */
-function render_public_tag_admin_delete_form(array $tag): void
-{
-    view_render_public_tag_admin_delete_form(public_tag_admin_actions_view_model(
-        $tag,
-    ));
-}
-
-/**
  * Prepare clickable tag pills for the presentation layer.
  *
  * @param list<array{name?:string,slug?:string}> $tags Tag rows used to build clickable pills.
@@ -301,18 +268,6 @@ function tag_list_view_model(array $tags, ?string $label = null): array
 }
 
 /**
- * Render clickable tag pills.
- *
- * @param list<array{name?:string,slug?:string}> $tags Tag rows containing display names and optional browse slugs.
- * @param ?string $label Optional accessible label for the tag list.
- * @return void Emit the prepared public tag-list markup.
- */
-function render_tag_list(array $tags, ?string $label = null): void
-{
-    view_render_tag_list(tag_list_view_model($tags, $label));
-}
-
-/**
  * Render the bounded direct-tag preview used by public photo cards.
  * @param list<array{name?:string,slug?:string}> $tags All direct tags assigned to the photo.
  * @return void Emits up to three linked tags and an ellipsis when more exist.
@@ -326,36 +281,4 @@ function render_photo_card_tag_preview(array $tags): void
     $viewModel = tag_list_view_model($tags);
     $viewModel['photo_card_preview_limit'] = PHOTO_CARD_TAG_PREVIEW_LIMIT;
     view_render_tag_list($viewModel);
-}
-
-/**
- * Render a one-line tag preview for horizontal gallery cards.
- *
- * Full gallery pages still render every tag through render_tag_list(). This
- * helper keeps card metadata visually stable beside the optional manual date
- * by showing the first tags inline and replacing the remaining tags with a
- * compact ellipsis indicator.
- *
- * @param list<array{name?:string,slug?:string}> $tags Tag rows containing display names and optional browse slugs.
- * @param int $visibleLimit Maximum number of tag pills shown before the ellipsis.
- * @return void Emit the bounded compact tag-list markup.
- */
-function render_compact_tag_list(
-    array $tags,
-    int $visibleLimit = PHOTO_CARD_TAG_PREVIEW_LIMIT,
-): void
-{
-    if (!$tags) {
-        return;
-    }
-
-    $visibleLimit = max(1, $visibleLimit);
-    $visibleTags = array_slice($tags, 0, $visibleLimit);
-    $hiddenCount = max(0, count($tags) - count($visibleTags));
-    $viewModel = tag_list_view_model($visibleTags);
-    $viewModel['hidden_count'] = $hiddenCount;
-    $viewModel['more_label'] = $hiddenCount > 0
-        ? t('gallery.more_tags', '{count} more tags', ['count' => $hiddenCount])
-        : '';
-    view_render_compact_tag_list($viewModel);
 }

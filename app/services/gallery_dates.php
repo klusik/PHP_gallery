@@ -706,14 +706,3 @@ function gallery_date_apply_exif_suggestion_to_gallery(int $galleryId): array
         'range_label' => $rangeLabel,
     ];
 }
-
-/**
- * Count galleries that can receive an EXIF-derived date suggestion.
- *
- * @param ?int $scopeGalleryId Scope gallery id identifier.
- * @return int Integer result for the caller.
- */
-function gallery_date_exif_suggestion_count(?int $scopeGalleryId = null): int
-{
-    return count(gallery_date_exif_suggestion_rows($scopeGalleryId));
-}

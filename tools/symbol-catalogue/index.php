@@ -40,7 +40,7 @@ const SCHEMA_VERSION = 2;
  * Consumers: generator, fingerprint and CLI reader.
  * Rationale: Distinguish snapshots produced by different analysis rules.
  */
-const ANALYZER_VERSION = 2;
+const ANALYZER_VERSION = 3;
 
 /**
  * Locate disposable snapshots and the installed development parser.
@@ -317,8 +317,8 @@ function build(string $root, array $snapshot): array
             foreach ($analyzer->callableArguments as $offset => $values) {
                 $arguments[$base + $offset] = $values;
             }
-            foreach ($analyzer->registryDispatch as $offset => $producer) {
-                $dispatch[$base + $offset] = $producer;
+            foreach ($analyzer->registryDispatch as $offset => $projection) {
+                $dispatch[$base + $offset] = $projection;
             }
             array_push($references, ...$analyzer->references);
         } catch (\PhpParser\Error | RuntimeException $exception) {
@@ -380,34 +380,41 @@ function build(string $root, array $snapshot): array
                 break;
             }
         }
-        $edge['target'] = count($targets) === 1 && $edge['reason'] === null ? $targets[0] : null;
-        $edge['status'] = $edge['target'] !== null ? 'resolved' : ($edge['reason'] !== null || count($targets) > 1 ? 'unresolved' : 'external');
+        $target = count($targets) === 1 && $edge['reason'] === null ? $targets[0] : null;
+        $edge['target'] = $target;
+        $edge['status'] = $target !== null ? 'resolved' : ($edge['reason'] !== null || count($targets) > 1 ? 'unresolved' : 'external');
         $edge['reason'] ??= match ($edge['status']) {
             'unresolved' => 'ambiguous_declaration', 'external' => 'outside_catalogue', default => null,
         };
         $edge['candidates'] = count($targets) > 1 ? $targets : [];
         unset($edge['space']);
         $counts[$edge['status']]++;
-        foreach ($arguments[$offset] ?? [] as $position => $argument) {
-            foreach ($invoked[$edge['target']][$position] ?? [] as $site) {
+        // Callback propagation requires a unique declaration whose parameter use is known.
+        $boundArguments = $target === null ? [] : ($arguments[$offset] ?? []);
+        foreach ($boundArguments as $position => $argument) {
+            foreach ($invoked[$target][$position] ?? [] as $site) {
                 // Keep the edge at the supplying call site so unrelated callers
                 // of the same invoker cannot reach this specific argument.
                 $references[] = $argument + [
                     'caller' => $edge['caller'], 'path' => $edge['path'], 'line' => $edge['line'],
                     'byte_offset' => $edge['byte_offset'], 'kind' => 'callable_registration', 'reason' => null,
                     'invocation' => $site,
-                    'evidence' => 'Argument invoked by ' . $symbols[$edge['target']]['name']
+                    'evidence' => 'Argument invoked by ' . $symbols[$target]['name']
                         . ' at ' . $site['path'] . ':' . $site['line'],
                 ];
             }
         }
-        foreach ($registry[$dispatch[$offset] ?? ''] ?? [] as $entry) {
-            $references[] = [
-                'caller' => $edge['caller'], 'path' => $edge['path'], 'line' => $edge['line'],
-                'byte_offset' => $edge['byte_offset'], 'kind' => 'callable_registration', 'reason' => null,
-                'names' => $entry['names'], 'space' => $entry['space'],
-                'evidence' => 'Maintenance Center registry executor at app/services/maintenance_center/registry.php:' . $entry['line'],
-            ];
+        $projection = $dispatch[$offset] ?? null;
+        if ($projection !== null) {
+            foreach ($registry[$projection['producer']][$projection['field']] ?? [] as $entry) {
+                $references[] = [
+                    'caller' => $edge['caller'], 'path' => $edge['path'], 'line' => $edge['line'],
+                    'byte_offset' => $edge['byte_offset'], 'kind' => 'callable_registration', 'reason' => null,
+                    'names' => $entry['names'], 'space' => $entry['space'],
+                    'evidence' => 'Maintenance Center registry ' . $projection['field']
+                        . ' at app/services/maintenance_center/registry.php:' . $entry['line'],
+                ];
+            }
         }
     }
     unset($edge);

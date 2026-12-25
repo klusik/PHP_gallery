@@ -33,10 +33,10 @@ final class Analyzer
     /** @var array<int,array<int,array{names:list<string>,space:string}>> Callable arguments by reference offset and parameter position. */
     public array $callableArguments = [];
 
-    /** @var array<string,list<array{names:list<string>,space:string,line:int}>> Reviewed registry callable values by qualified producer. */
+    /** @var array<string,array<string,list<array{names:list<string>,space:string,line:int}>>> Reviewed registry callables by qualified producer and field. */
     public array $registryValues = [];
 
-    /** @var array<int,string> Registry producer names by invocation reference offset. */
+    /** @var array<int,array{producer:string,field:string}> Reviewed registry projections by invocation reference offset. */
     public array $registryDispatch = [];
 
     /** @var array<string,Node\FunctionLike> Lexical owners containing dynamic calls. */
@@ -298,7 +298,7 @@ final class Analyzer
         }
     }
 
-    /** Recognize the reviewed Maintenance Center registry projection and executor invocation.
+    /** Recognize the reviewed Maintenance Center registry projections for analysis and execution.
      * @param string $owner Lexical caller occurrence.
      * @param Node\FunctionLike $function Dispatch declaration.
      * @param array<string,list<int>> $variables Invocation offsets by variable name.
@@ -307,34 +307,39 @@ final class Analyzer
      */
     private function maintenanceDispatch(string $owner, Node\FunctionLike $function, array $variables, \PhpParser\NodeFinder $finder): void
     {
-        if ($this->path !== 'app/services/maintenance_center/execution.php'
-            || $this->symbols[$owner]['name'] !== 'Gallery\\Services\\maintenance_center_execution_step_unlocked') {
+        $field = match ([$this->path, $this->symbols[$owner]['name']]) {
+            ['app/services/maintenance_center/analysis.php', 'Gallery\\Services\\maintenance_center_analysis_step_unlocked'] => 'analyzer',
+            ['app/services/maintenance_center/execution.php', 'Gallery\\Services\\maintenance_center_execution_step_unlocked'] => 'executor',
+            default => null,
+        };
+        if ($field === null) {
             return;
         }
         $writes = $finder->find($function, static fn (Node $node): bool =>
             ($node instanceof Node\Expr\Assign || $node instanceof Node\Expr\AssignRef || $node instanceof Node\Expr\AssignOp)
                 && $node->var instanceof Node\Expr\Variable
-                && in_array($node->var->name, ['registry', 'task', 'executor'], true)
+                && in_array($node->var->name, ['registry', 'task', $field], true)
         );
         // Retain the dynamic edge whenever the reviewed projection changes.
         $required = [
             '$registry = maintenance_center_task_registry()',
             '$task = $registry[$key] ?? null',
-            <<<'SOURCE'
-            $executor = (string) ($task['executor'] ?? '')
-            SOURCE,
+            sprintf('$%1$s = (string) ($task[\'%1$s\'] ?? \'\')', $field),
         ];
         if (array_map(fn (Node $write): string => $this->spelling($write), $writes) !== $required) {
             return;
         }
-        foreach ($variables['executor'] ?? [] as $offset) {
+        foreach ($variables[$field] ?? [] as $offset) {
             if ($this->references[$offset]['byte_offset'] > end($writes)->getEndFilePos()) {
-                $this->registryDispatch[$offset] = 'Gallery\\Services\\maintenance_center_task_registry';
+                $this->registryDispatch[$offset] = [
+                    'producer' => 'Gallery\\Services\\maintenance_center_task_registry',
+                    'field' => $field,
+                ];
             }
         }
     }
 
-    /** Read static executor fields from the authoritative registry's literal return.
+    /** Read literal analyzer and executor fields from the authoritative registry.
      * @param Node\Stmt\Function_ $function Registry declaration.
      * @param string $namespace Registry namespace.
      * @return void
@@ -351,18 +356,19 @@ final class Analyzer
                 continue;
             }
             foreach ($task->value->items as $field) {
-                if (!$field?->key instanceof Node\Scalar\String_ || $field->key->value !== 'executor') {
+                if (!$field?->key instanceof Node\Scalar\String_
+                    || !in_array($field->key->value, ['analyzer', 'executor'], true)) {
                     continue;
                 }
                 $value = $field->value;
                 if ($value instanceof Node\Expr\BinaryOp\Concat
                     && $value->left instanceof Node\Scalar\MagicConst\Namespace_
                     && $value->right instanceof Node\Scalar\String_) {
-                    $this->registryValues[$name][] = [
+                    $this->registryValues[$name][$field->key->value][] = [
                         'names' => [$namespace . $value->right->value], 'space' => 'function', 'line' => $field->getStartLine(),
                     ];
                 } elseif ($value instanceof Node\Scalar\String_) {
-                    $this->registryValues[$name][] = [
+                    $this->registryValues[$name][$field->key->value][] = [
                         'names' => [ltrim($value->value, '\\')], 'space' => 'function', 'line' => $field->getStartLine(),
                     ];
                 }

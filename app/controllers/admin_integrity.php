@@ -50,40 +50,6 @@ use function Gallery\Services\t;
 use function Gallery\Services\admin_log_event;
 
 /**
- * Render the Admin integrity summary for the integrity status record.
- *
- *
- * @param array{status?:string,modified?:array,missing?:array,unknown?:array,checked_at_iso?:string,manifest_error?:string} $integrityStatus Integrity status fields prepared by the integrity service.
- * @return void Renders the prepared summary through the integrity view.
- */
-function render_admin_integrity_summary(array $integrityStatus): void
-{
-    $status = (string) ($integrityStatus['status'] ?? 'error');
-    \Gallery\Views\view_render_admin_integrity_summary([
-        'status' => $status,
-        'status_label' => integrity_status_label($status),
-        'modified_count' => count((array) ($integrityStatus['modified'] ?? [])),
-        'missing_count' => count((array) ($integrityStatus['missing'] ?? [])),
-        'unknown_count' => count((array) ($integrityStatus['unknown'] ?? [])),
-        'checked_at' => (string) ($integrityStatus['checked_at_iso'] ?? ''),
-        'manifest_error' => (string) ($integrityStatus['manifest_error'] ?? ''),
-        'details_url' => url_for('admin_integrity'),
-    ]);
-}
-
-/**
- * Render a titled list of integrity paths through the view owner.
- *
- * @param string $title Heading shown above the paths.
- * @param list<string> $paths Relative integrity paths to display.
- * @return void Emit the path list or its empty state through the view.
- */
-function render_admin_integrity_path_list(string $title, array $paths): void
-{
-    \Gallery\Views\view_render_admin_integrity_path_list($title, $paths);
-}
-
-/**
  * Handle the Admin integrity page and its authenticated integrity-check action.
  *
  * @return void Redirects after a POST check or renders the integrity page.

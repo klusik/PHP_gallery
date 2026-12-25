@@ -215,7 +215,7 @@ picture_manager_mixed_assert(
 );
 
 picture_manager_mixed_assert(
-    str_contains($service, 'function picture_manager_normalize_gallery_ids('),
+    str_contains($service, 'function picture_manager_normalize_ids('),
     'Picture manager service must normalize physical gallery IDs.',
 );
 picture_manager_mixed_assert(

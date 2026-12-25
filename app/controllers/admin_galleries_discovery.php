@@ -320,19 +320,6 @@ function admin_gallery_discovery_json_response(array $payload): void
 }
 
 /**
- * Render the dynamic discovery shell used by the browser-side progress module.
- *
- * @param string $jobToken Existing completed or running job token from the query string.
- * @return void Emits the discovery shell HTML.
- */
-function render_admin_gallery_discovery_shell(string $jobToken = ''): void
-{
-    \Gallery\Views\view_render_admin_gallery_discovery_shell(admin_gallery_discovery_shell_view_model(
-        $jobToken,
-    ));
-}
-
-/**
  * Build presentation state for the browser-driven Admin gallery discovery shell.
  *
  * @param string $jobToken Existing job token exposed to the browser.
@@ -543,7 +530,7 @@ function cms_admin_new_gallery(): void
         ? find_gallery($prefillParentId)
         : null;
     // $isPanelRequest stores whether the create form should render as a reusable side-panel fragment.
-    $isPanelRequest = admin_gallery_create_panel_request();
+    $isPanelRequest = admin_side_panel_request();
     // $error stores an intermediate value used by the surrounding gallery workflow.
     $error = '';
     if (request_method() === 'POST') {
@@ -755,16 +742,6 @@ function cms_admin_new_gallery(): void
             'Create gallery',
         ),
     ]);
-}
-
-/**
- * Return whether the create-gallery page is being requested as side-panel content.
- *
- * @return bool True when the condition matches.
- */
-function admin_gallery_create_panel_request(): bool
-{
-    return admin_side_panel_request();
 }
 
 /**

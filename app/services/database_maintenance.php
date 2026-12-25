@@ -93,7 +93,6 @@ use function Gallery\Models\database_maintenance_model_run_table_operation;
 use function Gallery\Models\database_maintenance_model_schema_inventory_rows;
 use function Gallery\Models\database_maintenance_model_thumbnail_distribution_rows
 ;
-use function Gallery\Models\database_maintenance_model_write_cleanup_audit;
 
 require_once __DIR__ . '/../runtime/storage_observer.php';
 
@@ -507,22 +506,6 @@ function database_maintenance_schema_inventory(): array
         (array) ($rows['columns'] ?? []),
         (array) ($rows['indexes'] ?? []),
         (array) ($rows['constraints'] ?? []),
-    );
-}
-
-/**
- * Execute one information_schema query.
- *
- * @param string $sql SQL statement.
- * @param array<int, mixed> $parameters Bound parameters.
- * @return array<int, array<string, mixed>> Rows.
- */
-function database_maintenance_query_schema(
-    string $sql,
-    array $parameters,
-): array {
-    throw new \LogicException(
-        'Raw information_schema SQL is model-owned. Use database_maintenance_schema_inventory().',
     );
 }
 
@@ -2031,61 +2014,6 @@ function database_maintenance_cleanup_rules(array $inventory): array
 }
 
 /**
- * Build one predicate-based cleanup rule.
- *
- * @param string $key Stable cleanup-rule key.
- * @param string $table Table name targeted by the rule.
- * @param string $category Cleanup category.
- * @param string $confidence Confidence label for the predicate.
- * @param string $reason Human-readable cleanup rationale.
- * @param string $predicate Legacy raw predicate text, no longer accepted here.
- * @param array<int, string> $identityColumns Stable row identity columns.
- * @return never This retired raw-SQL helper always throws; semantic rule builders own predicates.
- */
-function database_maintenance_make_rule(
-    string $key,
-    string $table,
-    string $category,
-    string $confidence,
-    string $reason,
-    string $predicate,
-    array $identityColumns,
-): never {
-    throw new \LogicException(
-        'Raw database-maintenance predicates are model-owned. Use semantic cleanup-rule builders.',
-    );
-}
-
-/**
- * Build one deterministic duplicate cleanup rule.
- *
- * The lowest numeric id survives. The nested derived table avoids MySQL's
- * restriction on modifying a table selected directly by the same statement.
- *
- * @param string $key Stable cleanup-rule key.
- * @param string $table Table name targeted by the rule.
- * @param string $idColumn Numeric identifier column used to retain the lowest id.
- * @param array<int, string> $identityColumns Logical identity columns.
- * @param string $reason Human-readable duplicate cleanup rationale.
- * @return array<string, mixed> Duplicate cleanup rule built by the model owner.
- */
-function database_maintenance_make_duplicate_rule(
-    string $key,
-    string $table,
-    string $idColumn,
-    array $identityColumns,
-    string $reason,
-): array {
-    return database_maintenance_model_duplicate_rule(
-        $key,
-        $table,
-        $idColumn,
-        $identityColumns,
-        $reason,
-    );
-}
-
-/**
  * Count cleanup candidates without modifying data.
  *
  * @param array<int, array<string, mixed>> $rules Rules.
@@ -2732,36 +2660,6 @@ function database_maintenance_cleanup_step(
         database_maintenance_log_cleanup($state);
         return $state;
     }
-}
-
-/**
- * Write one cleanup batch audit row inside the deletion transaction.
- *
- * An audit insertion failure is intentionally fatal. The caller rolls back the
- * matching deletion, which guarantees that no committed cleanup batch exists
- * without its exact row identifiers and reason.
- *
- * @param array<string, mixed> $rule Cleanup rule.
- * @param array<int, array<string, mixed>> $identifiers Removed row identities.
- * @param PDO $pdo Connection participating in the cleanup transaction.
- * @param int $deletedCount Number of rows deleted by this batch.
- * @param string $operationId Stable cleanup operation identifier.
- * @return void Writes exact deleted identities transactionally; throws on failure.
- */
-function database_maintenance_write_cleanup_audit(
-    PDO $pdo,
-    array $rule,
-    array $identifiers,
-    int $deletedCount,
-    string $operationId,
-): void {
-    database_maintenance_model_write_cleanup_audit(
-        $pdo,
-        $rule,
-        $identifiers,
-        $deletedCount,
-        $operationId,
-    );
 }
 
 /**

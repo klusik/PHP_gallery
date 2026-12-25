@@ -148,7 +148,7 @@ function cms_admin_tags(): void
             $postedFilter = $postedMediaType;
         }
         // Variable $wantsJson stores this steps working value.
-        $wantsJson = admin_tags_request_wants_json();
+        $wantsJson = admin_wants_json();
 
         if ($action === 'delete') {
             // Variable $deletedTag stores this steps working value.
@@ -433,21 +433,6 @@ function cms_admin_tags(): void
 }
 
 /**
- * Render the selected tag edit form.
- *
- * @param array{id:int,name?:string,slug?:string,description?:string,media_type?:string} $tag Selected tag row.
- * @param string $sortMode Tag list ordering mode.
- * @return void Render the selected tag form.
- */
-function render_admin_tag_form(array $tag, string $sortMode = 'usage'): void
-{
-    \Gallery\Views\view_render_admin_tag_form(admin_tag_form_view_model(
-        $tag,
-        $sortMode,
-    ));
-}
-
-/**
  * Prepare presentation state for the selected tag form.
  *
  * @param array{id:int,name?:string,slug?:string,description?:string,media_type?:string} $tag Selected tag row.
@@ -494,16 +479,6 @@ function admin_tag_form_view_model(
             ]) . '#admin-theme-tab-appearance'
             : '',
     ];
-}
-
-/**
- * Return whether the current admin tag request expects JSON.
- *
- * @return bool True when the condition matches.
- */
-function admin_tags_request_wants_json(): bool
-{
-    return admin_wants_json();
 }
 
 /**

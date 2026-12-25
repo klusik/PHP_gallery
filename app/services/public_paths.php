@@ -73,24 +73,6 @@ use function Gallery\Models\gallery_model_public_listing_filter_sql;
  */
 
 /**
- * Return all public gallery sitemap URLs in filesystem order.
- *
- * @return list<string> Public gallery sitemap URLs in filesystem order.
- */
-function public_gallery_sitemap_entries(): array
-{
-    return array_values(array_map(
-        static fn(array $entry): string => (string) $entry['loc'],
-        array_filter(
-            public_sitemap_entries(),
-            static fn(array $entry): bool => (
-                (string) ($entry['type'] ?? '') === 'gallery'
-            ),
-        ),
-    ));
-}
-
-/**
  * Return crawler-facing sitemap entries for public galleries and public images.
  *
  * Each gallery entry may carry a conservative image sitemap payload so Google

@@ -110,35 +110,6 @@ function thumbnail_srcset(array $image, array $sizes = [300, 600, 800]): string
 }
 
 /**
- * Build a responsive WebP thumbnail srcset for one image.
- *
- * @param array{
- *     id:int|string,
- *     gallery_id:int|string,
- *     filename?:string,
- *     relative_path?:string,
- *     thumbnail_source_identity_version?:int|string|null,
- *     url_slug?:string|null,
- *     checksum_sha256?:string|null,
- *     modified_at?:string|null,
- *     file_size?:int|string|null,
- *     relative_path_hash?:string|null,
- *     thumbnail_derivative_version?:int|string|null,
- *     ...
- * } $image Source row with id and gallery id, plus either a relative path or
- *     filename. Optional fields provide naming and public cache identity.
- * @param list<int> $sizes Candidate thumbnail widths in pixels.
- * @return string WebP source-set value, or empty when no authorized variants
- *     exist.
- */
-function thumbnail_webp_srcset(
-    array $image,
-    array $sizes = [300, 600, 800],
-): string {
-    return thumbnail_srcset_for_format($image, $sizes, 'webp');
-}
-
-/**
  * Select authorized derivative candidates for one browser format.
  *
  * @param array<string,mixed> $image image input for this operation.

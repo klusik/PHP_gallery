@@ -345,17 +345,6 @@ function admin_database_usage_recomputable_table_names(array $rows): array
 }
 
 /**
- * Quote a database identifier for a controlled maintenance statement.
- *
- * @param string $identifier Identifier value.
- * @return string Quoted identifier.
- */
-function admin_database_usage_quote_identifier(string $identifier): string
-{
-    return '`' . str_replace('`', '``', $identifier) . '`';
-}
-
-/**
  * Normalize ANALYZE TABLE rows for admin logs.
  *
  * @param list<array<string,mixed>> $messages Raw ANALYZE TABLE result rows.
