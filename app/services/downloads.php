@@ -1337,9 +1337,8 @@ final class SmartGalleryZipBuildException extends RuntimeException
  * app/services.php because archive generation is a self-contained runtime
  * concern with its own cache lifecycle.
  *
- * Function names and signatures are intentionally unchanged. Existing
- * controllers can continue calling build_gallery_zip(), build_all_zip(),
- * cleanup_expired_zip_cache(), and send_download() without behaviour changes.
+ * Controllers use this module for managed legacy downloads, selected-image
+ * archives, all-gallery archives, and download streaming.
  */
 
 /**
@@ -1633,76 +1632,6 @@ function smart_gallery_zip_failure_reason(Throwable $exception): string
 }
 
 /**
- * Build one Smart Gallery ZIP under an exclusive signature lock and publish it atomically.
- *
- * @param string $filePath Final cache path.
- * @param array<int,array{type:'file',zip_path:string,absolute:string}> $entries
- *     Smart Gallery file entries with source paths and archive destinations.
- * @return void Creates or reuses the archive. A build exception reports failure.
- */
-function smart_gallery_zip_create_atomically(
-    string $filePath,
-    array $entries,
-): void {
-    if (zip_cache_file_is_fresh($filePath)) {
-        return;
-    }
-
-    $lockPath = $filePath . '.lock';
-    $lockHandle = @fopen($lockPath, 'c');
-    if ($lockHandle === false) {
-        throw new SmartGalleryZipBuildException('lock_open_failed', t(
-            'smart_gallery.download_failed',
-            'Smart Gallery download could not be prepared.',
-        ));
-    }
-
-    $partialPath = '';
-    try {
-        if (!flock($lockHandle, LOCK_EX | LOCK_NB)) {
-            throw new LegacyDownloadBuildBusyException(
-                'artifact_publish_in_progress',
-                t(
-                    'download.progress.legacy_busy',
-                    'Download preparation is temporarily busy. Please retry in a few seconds.',
-                ),
-                legacy_download_busy_retry_after_seconds(),
-            );
-        }
-
-        // Another request may have completed the same signature while this request waited.
-        if (zip_cache_file_is_fresh($filePath)) {
-            return;
-        }
-
-        $partialPath = $filePath . '.partial-' . bin2hex(random_bytes(8));
-        create_zip($partialPath, $entries);
-
-        // A stale destination may exist from an earlier cache generation. The signature
-        // lock guarantees no other Smart Gallery builder owns this final path now.
-        if (is_file($filePath) && !@unlink($filePath)) {
-            throw new SmartGalleryZipBuildException('stale_archive_remove_failed', t(
-                'smart_gallery.download_failed',
-                'Smart Gallery download could not be prepared.',
-            ));
-        }
-        if (!@rename($partialPath, $filePath)) {
-            throw new SmartGalleryZipBuildException('archive_publish_failed', t(
-                'smart_gallery.download_failed',
-                'Smart Gallery download could not be prepared.',
-            ));
-        }
-        $partialPath = '';
-    } finally {
-        if ($partialPath !== '' && is_file($partialPath)) {
-            @unlink($partialPath);
-        }
-        @flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
-    }
-}
-
-/**
  * Return true when a cached ZIP path is still inside the ZIP cache and fresh enough to reuse.
  *
  * @param string $filePath File path filesystem path.
@@ -1875,133 +1804,6 @@ function all_zip_signature(array $mediaItems = []): string
         'images' => $rows,
         'media' => $media,
     ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-}
-
-/**
- * Build one physical-gallery ZIP to a unique partial path and publish it atomically.
- *
- * @param string $filePath Final cache path.
- * @param list<array{type?:string,zip_path?:string,absolute?:string}> $entries Native directory/file entries accepted by create_zip().
- * @return void Publishes one complete archive while retaining its base lease across temporary creation and rename, or throws.
- */
-function gallery_zip_create_atomically(string $filePath, array $entries): void
-{
-    $lease = cache_lifecycle_download_lease($filePath);
-    try {
-        if (zip_cache_file_is_fresh($filePath)) {
-            return;
-        }
-
-        $partialPath = $filePath . '.partial-' . bin2hex(random_bytes(8));
-        try {
-            create_zip($partialPath, $entries);
-
-            // A concurrent non-legacy caller may have published the same deterministic
-            // signature while this request was writing its unique partial file.
-            if (zip_cache_file_is_fresh($filePath)) {
-                return;
-            }
-            if (is_file($filePath) && !@unlink($filePath)) {
-                throw new GalleryZipBuildException('stale_archive_remove_failed', t(
-                    'download.error.zip_finalize_failed',
-                    'Unable to finalize ZIP archive.',
-                ));
-            }
-            if (!@rename($partialPath, $filePath)) {
-                throw new GalleryZipBuildException('archive_publish_failed', t(
-                    'download.error.zip_finalize_failed',
-                    'Unable to finalize ZIP archive.',
-                ));
-            }
-            $partialPath = '';
-        } finally {
-            if ($partialPath !== '' && is_file($partialPath)) {
-                @unlink($partialPath);
-            }
-        }
-    } finally {
-        if (is_resource($lease)) {
-            flock($lease, LOCK_UN);
-            fclose($lease);
-        }
-    }
-}
-
-/**
- * Create or reuse a ZIP archive for one gallery.
- *
- * @param int $galleryId Gallery identifier.
- * @param bool $publicOnly Public only value.
- * @param ?string $contentSignature Optional precomputed canonical content signature.
- * @return string Text result for the caller.
- */
-function build_gallery_zip(
-    int $galleryId,
-    bool $publicOnly,
-    ?string $contentSignature = null,
-): string {
-    cleanup_expired_zip_cache();
-    // Variable $gallery stores this steps working value.
-    $gallery = find_gallery($galleryId);
-    if (!$gallery) {
-        throw new RuntimeException(t(
-            'gallery.error.not_found',
-            'Gallery not found.',
-        ));
-    }
-    // Variable $signature stores this steps working value.
-    $signature = $contentSignature ?? gallery_zip_signature(
-        $galleryId,
-        $publicOnly,
-    );
-    if (preg_match('/^[a-f0-9]{64}$/D', $signature) !== 1) {
-        throw new GalleryZipBuildException('signature_invalid', t(
-            'download.error.zip_finalize_failed',
-            'Unable to finalize ZIP archive.',
-        ));
-    }
-    // Variable $scope stores this steps working value.
-    $scope = 'gallery';
-    // Variable $filePath stores this steps working value.
-    $filePath =
-        zip_cache_dir()
-        . DIRECTORY_SEPARATOR
-        . 'gallery-'
-        . $galleryId
-        . '-'
-        . $signature
-        . '.zip';
-    if (zip_cache_file_is_fresh($filePath)) {
-        return $filePath;
-    }
-
-    // Variable $cached stores this steps working value.
-    $cached = downloads_model_find_zip_archive($scope, $galleryId, $signature);
-    if ($cached && zip_cache_file_is_fresh((string) $cached['file_path'])) {
-        return (string) $cached['file_path'];
-    }
-    if ($cached) {
-        // Variable $cachedPath stores this steps working value.
-        $cachedPath = (string) $cached['file_path'];
-        if (path_inside(zip_cache_dir(), $cachedPath) && is_file($cachedPath)) {
-            @unlink($cachedPath);
-        }
-        downloads_model_delete_zip_archive((int) $cached['id']);
-    }
-
-    gallery_zip_create_atomically($filePath, gallery_zip_entries(
-        $gallery,
-        $publicOnly,
-    ));
-    $now = now_sql();
-    downloads_model_insert_zip_archive(
-        $scope,
-        $galleryId,
-        $filePath,
-        $signature,
-        $now,
-    );
-    return $filePath;
 }
 
 /**
@@ -2756,38 +2558,6 @@ function smart_gallery_zip_build_context(
         'source_bytes' => $sourceBytes,
         'file_count' => count($entries),
     ];
-}
-
-/**
- * Create or reuse a transient ZIP archive for one public Smart Gallery result set.
- *
- * Membership is fetched only through the canonical Smart Gallery service in
- * bounded pages. The archive preserves source-gallery paths so duplicate photo
- * filenames remain unambiguous without exposing server filesystem paths.
- *
- * @param array<string,mixed> $smartGallery Published Smart Gallery definition.
- * @param ?string $contentSignature Optional precomputed canonical result fingerprint.
- * @return string Absolute path to the generated ZIP archive.
- */
-function build_smart_gallery_zip(
-    array $smartGallery,
-    ?string $contentSignature = null,
-): string {
-    cleanup_expired_zip_cache();
-    $context = smart_gallery_zip_build_context(
-        $smartGallery,
-        $contentSignature,
-    );
-    $filePath =
-        zip_cache_dir()
-        . DIRECTORY_SEPARATOR
-        . 'smart-gallery-'
-        . (int) ($smartGallery['id'] ?? 0)
-        . '-'
-        . $context['signature']
-        . '.zip';
-    smart_gallery_zip_create_atomically($filePath, $context['entries']);
-    return $filePath;
 }
 
 /**

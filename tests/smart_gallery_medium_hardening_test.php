@@ -250,14 +250,19 @@ smart_gallery_medium_hardening_assert(
         && php_source_contains($downloads, '$sourceBytes += $fileSize;'),
     'Aggregate source bytes are checked incrementally before accepting each original into the archive.',
 );
+$artifactCache = (string) file_get_contents($root
+    . '/app/services/download_artifact_cache.php');
 smart_gallery_medium_hardening_assert(
-    php_source_contains($downloads, "@fopen(\$lockPath, 'c')")
-        && php_source_contains($downloads, 'flock($lockHandle, LOCK_EX | LOCK_NB)')
-        && php_source_contains($downloads, 'zip_cache_file_is_fresh($filePath)')
-        && str_contains($downloads, '.partial-')
-        && php_source_contains($downloads, '@rename($partialPath, $filePath)')
-        && php_source_contains($downloads, '@flock($lockHandle, LOCK_UN)'),
-    'Smart Gallery ZIP builds use an exclusive signature lock, recheck cache state, write a unique partial archive, and atomically publish the final path.',
+    php_source_contains($downloads, 'legacy_download_build_lock_acquire($buildKey)')
+        && php_source_contains($downloads, '@flock($handle, LOCK_EX | LOCK_NB)')
+        && php_source_contains($downloads, "'same_build_in_progress'")
+        && php_source_contains($downloads, 'legacy_download_build_lock_release($buildLock)')
+        && php_source_contains($downloads, "legacy_download_artifact_build('smart_gallery',")
+        && php_source_contains($artifactCache, "'.partial-' . bin2hex(random_bytes(8))")
+        && php_source_contains($artifactCache, 'create_zip($partialArchive, $entries)')
+        && php_source_contains($artifactCache, 'legacy_download_artifact_verify_archive($partialArchive,')
+        && php_source_contains($artifactCache, '@rename($partialDirectory, $paths[\'directory\'])'),
+    'Smart Gallery legacy ZIPs use a non-blocking build lock and publish a verified archive from a unique partial directory.',
 );
 
 $controllerStart = strpos(

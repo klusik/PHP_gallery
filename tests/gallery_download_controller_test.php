@@ -384,16 +384,6 @@ namespace Gallery\Services {
         return '/tmp/unused.zip';
     }
 
-    /** Test double for build_smart_gallery_zip().
-     *
-     * @param array<string,mixed> $gallery Prepared Smart Gallery row.
-     * @return string Fixed unused archive path returned by this stub.
-     */
-    function build_smart_gallery_zip(array $gallery): string
-    {
-        return '/tmp/unused.zip';
-    }
-
     /** Test double for build_selected_images_zip().
      *
      * @param int $galleryId Gallery owning the requested images.

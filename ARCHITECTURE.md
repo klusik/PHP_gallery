@@ -384,7 +384,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.16.7';
+const CMS_VERSION = '1.16.8';
 ```
 
 Update-related code uses:
@@ -3609,7 +3609,7 @@ URL-only. Physical placements stay independent top/bottom groups with their
 existing deterministic order, not physical child pagination.
 
 [Downloads](docs/SMART_GALLERIES.md#downloads) use `cms_download_smart_gallery()`
-and bounded legacy coordinator around `build_smart_gallery_zip()`. Reapply
+and the bounded managed artifact builder `build_legacy_smart_gallery_zip()`. Reapply
 canonical membership and final per-file authorization. Normal streams expose
 no paths. Keep independent image/byte caps and the historical
 `smart_gallery_zip_max_source_bytes` override. Fingerprint, per-build lease and

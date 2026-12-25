@@ -569,8 +569,9 @@ smart_gallery_public_contract_assert(
 
 smart_gallery_public_contract_assert(
     php_source_contains($downloadController, 'function cms_download_smart_gallery()')
-        && php_source_contains($downloads, 'function build_smart_gallery_zip'),
-    'Smart Gallery download has an authorized controller and server-side archive service.',
+        && php_source_contains($downloadController, 'build_legacy_smart_gallery_zip($gallery, $manifest)')
+        && php_source_contains($downloads, 'function build_legacy_smart_gallery_zip('),
+    'The Smart Gallery download controller passes the authorized manifest to the managed legacy builder.',
 );
 smart_gallery_public_contract_assert(
     php_source_contains(
