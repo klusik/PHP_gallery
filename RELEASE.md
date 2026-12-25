@@ -146,9 +146,9 @@ before
 PR review; early approval is observed after assembly. Concurrent develop work
 is preserved and reported separately.
 
-Wait for **DRAFT_READY**, then review notes and all original attachments and
-manually choose **Publish release**. A green assembly is not publication
-approval.
+Wait for **DRAFT_READY** and check the notes and verified attachments. The
+maintainer can publish the draft or direct an agent to do so under the
+[draft publication authorization](docs/RELEASE_LIFECYCLE.md#draft-publication).
 There is no normal manual ZIP extraction, artifact copying or upload step.
 
 After the complete draft and completion artifact are retained, a final job
@@ -160,8 +160,7 @@ lease. Missing synchronization keeps the branch. A moved ref or failed proof
 blocks cleanup while preserving the ready draft. Retry only the failed cleanup
 job; it uses the retained artifact and immutable Q even if the branch was
 already
-deleted after a lost response. Publication stays manual and needs no release
-ref.
+deleted after a lost response. Publication requires a maintainer decision and needs no release ref.
 Completion executes Q's workflow, so this behavior starts with the first release
 containing it in qualified develop, without a preliminary main installation.
 

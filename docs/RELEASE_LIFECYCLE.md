@@ -241,11 +241,19 @@ verified installer/update pair. Never replace an old published installer.
 If the pinned predecessor is still a draft, publish its verified draft through
 the normal maintainer process before resuming completion for the successor.
 
+### Draft publication
+
 Only complete verified assets permit **DRAFT_READY**. **DRAFT_CREATED** and
-**TAGGED / DRAFT_PENDING** are intermediate states. The maintainer manually
-clicks
-**Publish release**. Production smoke tests and Pages deployment remain
-distinct.
+**TAGGED / DRAFT_PENDING** are intermediate states. Publication requires an
+explicit maintainer instruction covering the intended release version. PR
+approval and successful assembly authorize draft preparation only.
+
+When the maintainer explicitly instructs an agent to publish the intended
+release, that instruction is publication approval. Verify the **DRAFT_READY**
+evidence, tag, notes and complete asset inventory, then publish the existing
+draft through GitHub and verify its published state. Proceed without another
+confirmation. If completion is still running, wait for **DRAFT_READY** before
+publishing. Production smoke tests and Pages deployment are separate actions.
 
 ## Automatic ready draft branch retirement
 
@@ -269,7 +277,7 @@ the
 remote ref afterward. A lost write response followed by confirmed absence is
 success; a surviving or advanced ref stays blocked. Never repeat an ambiguous
 delete blindly. Published releases, tags, protected refs and original assets are
-unchanged. Manual publication needs the tag and draft, not the release branch.
+unchanged. Publication uses the existing tag and draft after release branch retirement.
 Legacy/manual retirement retains its separate publication and approval controls.
 No historical refs are swept. The registered completion workflow on main
 uses the qualified Q implementation for cleanup.

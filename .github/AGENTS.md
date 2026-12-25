@@ -108,5 +108,6 @@ checkpoint. Retain the final one-commit prepared source.
   create-only verified assets, bounded transport retries, lost-response readback
   and post-tag recovery without rollback. Parallel develop work blocks
   reconciliation, never the completed tag.
-- Agents may not publish, bypass policy or perform protected writes. Use English
-  for GitHub issue titles, bodies and every comment.
+- Apply the [draft publication authorization](../docs/RELEASE_LIFECYCLE.md#draft-publication)
+  when a maintainer directs an agent to publish. Never bypass policy or write
+  protected refs directly. Use English for GitHub issue titles, bodies and comments.
