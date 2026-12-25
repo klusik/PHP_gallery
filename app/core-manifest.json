@@ -1,11 +1,11 @@
 {
     "version": "1.16.7",
-    "generated_at": "2026-12-25T13:19:01+00:00",
+    "generated_at": "2026-12-25T14:43:39+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
         ".htaccess": "sha256:fc45f05fd94eada6e672e55e009d9620faed35c2943cce896f91e6277f9cd990",
-        "ARCHITECTURE.md": "sha256:ae78cb08a53a7b953e67e77a09d295b00436e550c9838da8bad7b6e578b1cc4b",
+        "ARCHITECTURE.md": "sha256:01ed87429faf3df68ccc0ee2a07f1accf178bab2eba1aefe3975b4e3fbd54a66",
         "PATCH_NOTES.md": "sha256:c0e69d9a3d41da6e8da43af81a6674a9b906bb79ad5503b9148d9be0ac58ff10",
         "README.md": "sha256:29f6ca2a38669c95db266674841ef03ab7427230aa1ab0be824ad26277cb739c",
         "app/.htaccess": "sha256:cce70f33421dfe50446174ff091977c2a967772eaa3a030b46a06d19c4ce7485",
@@ -428,7 +428,7 @@
         "app/services/download_capabilities.php": "sha256:36a1fb4faceed573aee83048d41c124c929b65ee9753d1b9a83b4d8ed5d9e291",
         "app/services/download_manifest_cache.php": "sha256:6a38024219af58bd38934e267c60be74c29dbf668bcb60931b41d429f3f88dae",
         "app/services/download_signatures.php": "sha256:96f29506f2bcd9ad2162ab75a8dc24eabd0b7879429c08558bcc822038410c5d",
-        "app/services/downloads.php": "sha256:6d0ab4240a3e74c6a770e5a0d24f548ab7ceb41148b09364ffd3a811bc61f40b",
+        "app/services/downloads.php": "sha256:3668563a237fcb9659467f3061e12855b4aabbc30ffa16942f24e890241291ca",
         "app/services/duplicate_photo_detector.php": "sha256:cd9177e31fbb580f2733e5e0c850f3c539d9c4f3f5f915fbe5b8e9b1e8f2347d",
         "app/services/duplicate_photo_ledger.php": "sha256:63aca051cfa0a7d0aab59ce84dc40ab64d506f6cfc4906d5914864b8f4352a9a",
         "app/services/exif.php": "sha256:69dfbd20c739b416d6b4430b8309cc0b13f9a66cf8b4fbcbfae0a574eb623ce3",
