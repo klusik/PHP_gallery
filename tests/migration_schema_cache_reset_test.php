@@ -46,7 +46,7 @@ use function Gallery\Services\schema_inspection_set_query_executor_for_tests;
  */
 final class MigrationSchemaCacheResetPdo extends PDO
 {
-    public bool $duplicateNext = false;
+    public ?PDOException $nextException = null;
 
     /**
      * Construct the recording connection without opening a real database connection.
@@ -62,10 +62,9 @@ final class MigrationSchemaCacheResetPdo extends PDO
      */
     public function exec(string $statement): int|false
     {
-        if ($this->duplicateNext) {
-            $this->duplicateNext = false;
-            $exception = new PDOException('Duplicate column name');
-            $exception->errorInfo = ['42S21', 1060, 'Duplicate column name'];
+        if ($this->nextException !== null) {
+            $exception = $this->nextException;
+            $this->nextException = null;
             throw $exception;
         }
 
@@ -173,7 +172,9 @@ migration_cache_assert_same(
 );
 migration_cache_assert_same(2, $queryCount, 'cached available query count');
 
-$pdo->duplicateNext = true;
+$duplicateException = new PDOException('Duplicate column name');
+$duplicateException->errorInfo = ['42S21', 1060, 'Duplicate column name'];
+$pdo->nextException = $duplicateException;
 $duplicateDiagnostic = apply_migration_statement(
     $pdo,
     'ALTER TABLE images ADD COLUMN nsfw_enabled TINYINT(1) NOT NULL DEFAULT 0',
@@ -182,6 +183,11 @@ migration_cache_assert_same(
     'duplicate_ddl_replayed',
     $duplicateDiagnostic['status'] ?? null,
     'duplicate DDL replay status',
+);
+migration_cache_assert_same(
+    1060,
+    $duplicateDiagnostic['error_code'] ?? null,
+    'duplicate DDL replay driver code',
 );
 $afterDuplicateReplay = schema_inspection_column('images', 'nsfw_enabled');
 migration_cache_assert_same(
@@ -194,6 +200,16 @@ migration_cache_assert_same(
     $queryCount,
     'duplicate replay reinspection query count',
 );
+
+$unexpectedException = new PDOException('Table is missing');
+$pdo->nextException = $unexpectedException;
+$caught = null;
+try {
+    apply_migration_statement($pdo, 'ALTER TABLE images DROP COLUMN nsfw_enabled');
+} catch (PDOException $exception) {
+    $caught = $exception;
+}
+migration_cache_assert_same($unexpectedException, $caught, 'unexpected DDL exception identity');
 
 // Keep the migration-runner callback integration explicit. Repair callbacks may execute DDL themselves.
 $migrationSource = (string) file_get_contents(__DIR__

@@ -320,25 +320,23 @@ function apply_migration_statement(PDO $pdo, string $statement): array
     $startedAt = microtime(true);
     $diagnostic = migration_statement_diagnostic($statement);
     try {
-        $pdo->exec($statement);
-        $diagnostic['status'] = 'applied';
+        $duplicateErrorCode = execute_migration_statement($pdo, $statement);
     } catch (PDOException $exception) {
-        if (!migration_duplicate_ddl_error($exception)) {
-            $diagnostic['status'] = 'failed';
-            $diagnostic['error_code'] = (int) (
-                $exception->errorInfo[1] ?? $exception->getCode()
-            );
-            $diagnostic['duration_seconds'] = round(
-                microtime(true) - $startedAt,
-                4,
-            );
-            throw $exception;
-        }
-
-        $diagnostic['status'] = 'duplicate_ddl_replayed';
+        $diagnostic['status'] = 'failed';
         $diagnostic['error_code'] = (int) (
             $exception->errorInfo[1] ?? $exception->getCode()
         );
+        $diagnostic['duration_seconds'] = round(
+            microtime(true) - $startedAt,
+            4,
+        );
+        throw $exception;
+    }
+
+    $diagnostic['status'] = 'applied';
+    if ($duplicateErrorCode !== null) {
+        $diagnostic['status'] = 'duplicate_ddl_replayed';
+        $diagnostic['error_code'] = $duplicateErrorCode;
     }
 
     if (in_array(
@@ -394,31 +392,6 @@ function migration_statement_diagnostic(string $statement): array
         'length_bytes' => strlen($statement),
         'signature' => substr(hash('sha256', $normalized), 0, 16),
     ];
-}
-
-/**
- * Return true when an exception is a duplicate object error from idempotent DDL.
- *
- * @param PDOException $exception Exception value.
- * @return bool True when the condition matches.
- */
-function migration_duplicate_ddl_error(PDOException $exception): bool
-{
-    // $driverCode stores an intermediate value used by the surrounding gallery workflow.
-    $driverCode = (int) ($exception->errorInfo[1] ?? $exception->getCode());
-    if (in_array($driverCode, [1050, 1060, 1061, 1826], true)) {
-        return true;
-    }
-
-    // $message stores an intermediate value used by the surrounding gallery workflow.
-    $message = $exception->getMessage();
-    return (
-        str_contains($message, 'already exists')
-            || str_contains($message, 'Duplicate column name')
-            || str_contains($message, 'Duplicate key name')
-            || str_contains($message, 'Duplicate foreign key constraint name')
-            || str_contains($message, 'errno: 121')
-    );
 }
 
 /**

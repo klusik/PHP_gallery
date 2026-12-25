@@ -37,6 +37,8 @@ declare(strict_types=1);
 
 namespace Gallery\Core;
 
+use PDO;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -193,4 +195,53 @@ function load_migration_definitions(array $files): array
         $definitions[$file] = load_migration_definition($file);
     }
     return $definitions;
+}
+
+/**
+ * Return true when an exception is a duplicate object error from idempotent DDL.
+ *
+ * @param PDOException $exception Exception value.
+ * @return bool True when the condition matches.
+ */
+function migration_duplicate_ddl_error(PDOException $exception): bool
+{
+    // $driverCode stores an intermediate value used by the surrounding gallery workflow.
+    $driverCode = (int) ($exception->errorInfo[1] ?? $exception->getCode());
+    if (in_array($driverCode, [1050, 1060, 1061, 1826], true)) {
+        return true;
+    }
+
+    // $message stores an intermediate value used by the surrounding gallery workflow.
+    $message = $exception->getMessage();
+    return (
+        str_contains($message, 'already exists')
+            || str_contains($message, 'Duplicate column name')
+            || str_contains($message, 'Duplicate key name')
+            || str_contains($message, 'Duplicate foreign key constraint name')
+            || str_contains($message, 'errno: 121')
+    );
+}
+
+/**
+ * Execute a migration statement on the supplied connection.
+ *
+ * @param PDO $pdo Database connection.
+ * @param string $statement SQL statement.
+ * @return ?int Null on execution without an exception, or the database error
+ *              code when a recognized duplicate object was replayed.
+ * @throws PDOException When the exception is outside the duplicate DDL policy.
+ */
+function execute_migration_statement(PDO $pdo, string $statement): ?int
+{
+    try {
+        $pdo->exec($statement);
+    } catch (PDOException $exception) {
+        if (!migration_duplicate_ddl_error($exception)) {
+            throw $exception;
+        }
+
+        return (int) ($exception->errorInfo[1] ?? $exception->getCode());
+    }
+
+    return null;
 }
