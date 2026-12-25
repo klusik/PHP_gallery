@@ -123,10 +123,58 @@ try {
             register_shutdown_function('Fixture\Shared\emitFile');
             $runtime();
             strlen('emitFile');
+            invoke(static fn (): int => liveClosure());
+            invoke('Fixture\Download\liveLiteral');
+            discard(static fn (): int => unusedClosure());
+            $local = 'Fixture\Download\localTarget';
+            $local();
+            if ($count > 5) { $possible = 'Fixture\Download\ambiguousOne'; }
+            else { $possible = 'Fixture\Download\ambiguousTwo'; }
+            $possible();
+            \Gallery\Services\maintenance_center_execution_step_unlocked();
         }
         function duplicate(): void {}
+        function invoke(callable $same): void { $same(); }
+        function discard(callable $same): void {}
+        function liveClosure(): int { return 1; }
+        function liveLiteral(): void {}
+        function unusedClosure(): int { return 0; }
+        function localTarget(): void {}
+        function ambiguousOne(): void {}
+        function ambiguousTwo(): void {}
+        function testOnlyFunction(): void {}
+        function isolatedProduction(): void {}
         function zipFront(): void { zipWriter(); }
         function zipWriter(): void { zipFront(); }
+    }
+    SOURCE);
+    mkdir($fixture . '/app/services/maintenance_center', 0777, true);
+    mkdir($fixture . '/scripts');
+    mkdir($fixture . '/tests');
+    file_put_contents($fixture . '/scripts/cooperative_renew.php', '<?php function renewFixture(): void {} renewFixture();');
+    file_put_contents($fixture . '/tests/callback_test.php', <<<'SOURCE'
+    <?php
+    \Fixture\Download\invoke('Fixture\Download\testOnlyFunction');
+    function aaTestFirst(): void {}
+    SOURCE);
+    file_put_contents($fixture . '/app/services/maintenance_center/registry.php', <<<'SOURCE'
+    <?php
+    namespace Gallery\Services;
+    function maintenance_center_task_registry(): array {
+        return ['fixture' => ['executor' => __NAMESPACE__ . '\\fixture_executor']];
+    }
+    function fixture_executor(): void {}
+    function unrelated_executor(): void {}
+    SOURCE);
+    file_put_contents($fixture . '/app/services/maintenance_center/execution.php', <<<'SOURCE'
+    <?php
+    namespace Gallery\Services;
+    function maintenance_center_execution_step_unlocked(): void {
+        $key = 'fixture';
+        $registry = maintenance_center_task_registry();
+        $task = $registry[$key] ?? null;
+        $executor = (string) ($task['executor'] ?? '');
+        if (is_callable($executor)) { $executor(); }
     }
     SOURCE);
     git($fixture, ['init', '-q']);
@@ -162,6 +210,32 @@ try {
     catalogueAssert(query($other, 'callees', $symbol, ['limit' => '1'])[1]['truncated'], 'Expected limit truncation.');
     catalogueAssert(query($other, 'paths', 'Fixture\\Shared\\emitFile', ['context' => 'production'])[1]['rows'] !== [], 'No production root path.');
     catalogueAssert(query($other, 'impact-file', 'app/fixture.php', [])[0] === 0, 'File impact failed.');
+    foreach (['liveClosure', 'liveLiteral', 'localTarget', 'fixture_executor', 'renewFixture'] as $name) {
+        $result = query($other, 'symbol', $name, [])[1];
+        catalogueAssert($result['rows'][0]['reachability'] === 'production', 'Missing production callback/root ' . $name);
+    }
+    foreach (['unusedClosure', 'ambiguousOne', 'ambiguousTwo', 'unrelated_executor'] as $name) {
+        $result = query($other, 'symbol', $name, [])[1];
+        catalogueAssert($result['rows'][0]['reachability'] === 'no_production_path' && $result['rows'][0]['uncertain'],
+            'Unexpected production reachability for ' . $name);
+    }
+    $unknown = query($other, 'symbol', 'route', [])[1]['uncertainty'];
+    catalogueAssert($unknown['local_unresolved_count'] > 0 && $unknown['production_unresolved_executable'] > 0,
+        'Expected both local and global dynamic uncertainty evidence.');
+    $alternatives = array_filter($unknown['local_unresolved'], static fn (array $edge): bool =>
+        count($edge['visible_callable_assignments'] ?? []) === 2);
+    catalogueAssert(count($alternatives) === 1, 'Conditional assignment alternatives lost their unresolved evidence.');
+    $scope = ['source-context' => 'production', 'kind' => 'function'];
+    $testOnly = query($other, 'review', '', $scope + ['runtime-context' => 'test-only', 'limit' => '1'])[1];
+    catalogueAssert($testOnly['total'] === 1 && str_ends_with($testOnly['rows'][0]['name'], 'testOnlyFunction'),
+        'Callback arguments from tests leaked into the production invocation, or filters applied after truncation.');
+    $isolated = query($other, 'review', 'isolatedProduction', $scope + ['incoming' => 'none'])[1];
+    catalogueAssert($isolated['total'] === 1 && $isolated['rows'][0]['incoming_executable'] === 0, 'Isolation filter failed.');
+    $grouped = query($other, 'review', '', $scope + ['group-by' => 'file', 'limit' => '1'])[1];
+    catalogueAssert($grouped['total'] > $grouped['rows'][0]['count'] && $grouped['truncated'], 'File aggregation was limited early.');
+    $cycle = query($other, 'components', 'cycles', $scope + ['limit' => '2', 'member-limit' => '1', 'orphans-only' => 'yes'])[1];
+    catalogueAssert($cycle['total'] === 1 && $cycle['rows'][0]['size'] === 2 && count($cycle['rows'][0]['members']) === 1
+        && $cycle['rows'][0]['truncated'] && !$cycle['truncated'], 'Cycle and member bounds were conflated.');
     catalogueAssert(query($other, 'html', '', [])[0] === 0, 'Explorer generation failed.');
     $html = (string) file_get_contents($other . '/' . CACHE . '/explorer.html');
     catalogueAssert(!str_contains($html, '</script><script>window.__symbolTest')

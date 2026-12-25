@@ -17,6 +17,15 @@ namespace Gallery\Tools\SymbolCatalogue;
 
 use SplQueue;
 
+/**
+ * Bound the representative production unresolved references in snapshot coverage.
+ * @var int
+ * Units: references. Scope: graph coverage metadata.
+ * Consumers: CLI and offline Explorer.
+ * Rationale: Display concrete global uncertainty evidence without dumping all unresolved sites.
+ */
+const UNCERTAINTY_SITE_LIMIT = 4;
+
 /** Decide whether an edge contributes possible execution.
  * @param array<string,mixed> $edge Reference record.
  * @return bool Whether a resolved edge can lead to executable code.
@@ -109,7 +118,7 @@ function cycles(array $ids, array $forward, array $reverse): array
  */
 function classify(array $symbols, array $edges, array $roots, bool $incomplete): array
 {
-    $forward = $reverse = $calls = $calledBy = $runtimeUnresolved = [];
+    $forward = $reverse = $calls = $calledBy = $runtimeUnresolved = $incoming = [];
     foreach ($edges as $offset => $edge) {
         $caller = $edge['caller'];
         $target = $edge['target'];
@@ -117,11 +126,12 @@ function classify(array $symbols, array $edges, array $roots, bool $incomplete):
         if ($target !== null) {
             $reverse[$target][] = $offset;
             if (execution($edge)) {
+                $incoming[$target] = ($incoming[$target] ?? 0) + 1;
                 $calls[$caller][$target] = true;
                 $calledBy[$target][$caller] = true;
             }
         } elseif ($edge['status'] === 'unresolved' && execution($edge)) {
-            $runtimeUnresolved[$caller] = true;
+            $runtimeUnresolved[$caller][] = $offset;
         }
     }
     $starts = [];
@@ -135,6 +145,21 @@ function classify(array $symbols, array $edges, array $roots, bool $incomplete):
     }
     $production = $fromContext['production'] ?? [];
     $uncertain = $incomplete || $production === [] || (bool) array_intersect_key($runtimeUnresolved, $production);
+    $productionUnresolved = array_intersect_key($runtimeUnresolved, $production);
+    $sites = [];
+    foreach ($productionUnresolved as $offsets) {
+        $site = $edges[$offsets[0]];
+        $sites[] = array_intersect_key($site, array_flip(['path', 'line', 'reason', 'evidence']));
+        if (count($sites) >= UNCERTAINTY_SITE_LIMIT) {
+            break;
+        }
+    }
+    $uncertainty = [
+        'root_coverage_incomplete' => $incomplete || $production === [],
+        'production_unresolved_executable' => array_sum(array_map('count', $productionUnresolved)),
+        'external_consumers_unknown' => true,
+        'production_unresolved_examples' => $sites,
+    ];
     $classification = [];
     foreach ($symbols as $id => $symbol) {
         $runtime = [];
@@ -144,6 +169,7 @@ function classify(array $symbols, array $edges, array $roots, bool $incomplete):
             }
         }
         $classification[$id] = [
+            'incoming_executable' => $incoming[$id] ?? 0,
             'runtime_contexts' => $runtime,
             'contexts' => array_values(array_unique([...$symbol['source_contexts'], ...$runtime])),
             'reachability' => isset($production[$id]) ? 'production' : ($runtime ? 'non_production_only' : 'no_production_path'),
@@ -174,7 +200,7 @@ function classify(array $symbols, array $edges, array $roots, bool $incomplete):
             $components['disconnected'][] = $members;
         }
     }
-    return compact('classification', 'components', 'forward', 'reverse');
+    return compact('classification', 'components', 'forward', 'reverse', 'uncertainty');
 }
 
 /** Traverse with one shortest path per occurrence and explicit expansion limits.

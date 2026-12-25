@@ -25,7 +25,7 @@ h1, h2, h3 { margin: 0 0 .55rem; }
 h1 { font-size: 1.35rem; }
 h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 h3 { font-size: 1rem; }
-.layout { display: grid; grid-template-columns: minmax(17rem, 27%) minmax(0, 1fr); min-height: 75vh; }
+.layout { display: grid; grid-template-columns: minmax(20rem, 42%) minmax(0, 1fr); min-height: 75vh; }
 aside, main { padding: 1.2rem; min-width: 0; }
 aside { border-right: 1px solid var(--line); background: var(--surface); }
 .controls { display: flex; flex-wrap: wrap; gap: .55rem; align-items: end; margin: .7rem 0; }
@@ -44,6 +44,13 @@ code, pre { font-family: ui-monospace, monospace; overflow-wrap: anywhere; white
 pre { background: var(--surface); padding: .8rem; border-radius: .25rem; }
 section { margin-bottom: 1.2rem; }
 summary { cursor: pointer; }
+nav { display: flex; padding: .65rem 1.4rem; gap: .45rem; border-bottom: 1px solid var(--line); }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+#presets { align-items: stretch; }
+#presets button { text-align: left; }
+#orphan-summary { padding: .5rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+#matches > li { padding: .35rem 0; border-top: 1px solid var(--line); }
+[hidden] { display: none !important; }
 @media (max-width: 720px) { .layout { grid-template-columns: minmax(0,1fr); } aside { border-right: 0; border-bottom: 1px solid var(--line); } #matches { max-height: 16rem; overflow: auto; } }
 </style>
 </head>
@@ -51,30 +58,53 @@ summary { cursor: pointer; }
 <header>
 <h1>PHP Gallery Symbol Explorer</h1>
 <div id="revision"></div>
-<details open><summary>Coverage and snapshot freshness</summary>
+<details><summary>Coverage and snapshot freshness</summary>
 <div id="coverage"></div>
 <p>This offline snapshot cannot verify the current checkout.</p>
-<code>php tools/symbol-catalogue/cli.php status
-php tools/symbol-catalogue/cli.php generate
-php tools/symbol-catalogue/cli.php html</code>
+<code>php -d memory_limit=2G tools/symbol-catalogue/cli.php status
+php -d memory_limit=2G tools/symbol-catalogue/cli.php generate
+php -d memory_limit=2G tools/symbol-catalogue/cli.php html</code>
 <ul id="limitations"></ul>
 </details>
 <label class="controls">Theme <select id="theme"><option value="">System</option><option>light</option><option>dark</option></select></label>
 </header>
+<nav aria-label="Explorer views">
+<button id="all-symbols" aria-pressed="true">All symbols</button>
+<button id="potential-orphans" aria-pressed="false">Potential orphans</button>
+</nav>
 <div class="layout">
 <aside aria-label="Symbol filters">
 <label>Search name, kind, namespace or path <input type="search" id="search" autofocus></label>
+<section id="orphan-review" hidden aria-label="Orphan review">
+<p id="scope"></p>
+<div id="presets" class="controls" aria-label="Review presets">
+<button data-preset="all">All candidates</button>
+<button data-preset="isolated">No known incoming calls</button>
+<button data-preset="disconnected">Disconnected groups</button>
+<button data-preset="cycles">Cycles</button>
+<button data-preset="test">Test-only paths</button>
+</div>
+<p id="orphan-summary"></p>
+<label>Group candidates <select id="group">
+<option value="directory">Directory</option><option value="file">File</option>
+<option value="component">Disconnected component</option><option value="">None</option>
+</select></label>
+</section>
+<details id="advanced"><summary>Advanced filters</summary>
 <div class="controls">
+<label id="scope-control" hidden>Review scope <select id="scope-mode"><option value="">Application</option><option value="production">All production source</option><option value="all">All source contexts</option></select></label>
 <label>Kind <select id="kind"><option value="">All</option></select></label>
-<label>Context <select id="context"><option value="">All</option></select></label>
+<label>Source context <select id="context"><option value="">All</option></select></label>
+<label>Runtime context <select id="runtime"><option value="">All</option><option value="test-only">Test only</option></select></label>
+<label>Incoming reference context <select id="reference-context"><option value="">All</option></select></label>
+<label>Path contains <input id="path" type="text"></label>
+<label>Incoming calls <select id="incoming"><option value="">All</option><option value="none">None</option><option value="known">Known</option></select></label>
 <label>Reachability <select id="reach"><option value="">All</option><option value="production">Production</option><option value="non_production_only">Non-production roots only</option><option value="no_production_path">No resolved path</option><option value="uncertain">Uncertain</option></select></label>
 <label>References <select id="unresolved"><option value="">All</option><option value="unresolved">Has unresolved</option></select></label>
-</div>
+<button id="reset">Reset filters</button>
+</div></details>
 <p id="match-count" role="status"></p><ul id="matches"></ul>
 <button id="more" hidden>Show more symbols</button>
-<details><summary>Disconnected components and cycles</summary>
-<p>Components with no resolved production path are review candidates.</p>
-<div id="components"></div></details>
 </aside>
 <main id="detail" aria-label="Selected symbol">
 <p>Select a symbol to view its declaration and references.</p>
@@ -94,6 +124,14 @@ const pathLimit = 15;
 const depthMaximum = 20;
 let listingLimit = pageSize;
 let selected = null;
+let orphanMode = false;
+let preset = 'all';
+const filters = ['reference-context', 'search', 'kind', 'context', 'runtime', 'path', 'incoming', 'reach', 'unresolved', 'scope-mode'];
+const presets = [...document.querySelectorAll('[data-preset]')];
+const disconnected = new Map();
+for (const [index, members] of data.components.disconnected.entries()) {
+    if (members.length > 1) for (const id of members) disconnected.set(id, index);
+}
 const cachedBlocks = new Map();
 const blockCacheLimit = 12;
 
@@ -156,6 +194,11 @@ function metadata() {
     const coverage = data.coverage;
     byId('coverage').textContent = `${coverage.files} files · ${symbols.length} symbols · ${coverage.complete ? 'Source parse complete' : 'Source parse incomplete'} · ${coverage.root_gaps.length} known root gaps`;
     for (const note of [...data.limitations, ...coverage.root_gaps]) add(byId('limitations'), 'li', note);
+    const uncertainty = coverage.uncertainty;
+    add(byId('limitations'), 'li', `${uncertainty.production_unresolved_executable} unresolved executable references at production-reached sites.`);
+    for (const site of uncertainty.production_unresolved_examples) {
+        add(byId('limitations'), 'li', `${site.path}:${site.line} · ${site.reason} · ${site.evidence || ''}`);
+    }
 }
 
 /**
@@ -165,25 +208,140 @@ function metadata() {
 function list() {
     const term = byId('search').value.toLowerCase().trim();
     const context = byId('context').value;
+    const runtime = byId('runtime').value;
+    const referenceContext = byId('reference-context').value;
     const reach = byId('reach').value;
     const kind = byId('kind').value;
     const unresolved = byId('unresolved').value;
+    const incoming = byId('incoming').value;
+    const scope = byId('scope-mode').value;
+    const path = byId('path').value;
+    const grouping = byId('group').value;
     const target = byId('matches');
     target.replaceChildren();
-    let count = 0;
-    for (const symbol of symbols) {
-        if ((term && ![symbol.name, symbol.kind, symbol.namespace, symbol.path].some(value => value.toLowerCase().includes(term)))
-            || (kind && kind !== symbol.kind) || (context && !symbol.contexts.includes(context))
-            || (reach && (reach === 'uncertain' ? !symbol.uncertain : reach !== symbol.reachability))
-            || (unresolved && !symbol.has_unresolved)) continue;
-        count++;
-        if (count > listingLimit) continue;
-        const row = add(target, 'li');
-        link(row, symbol.id);
-        add(row, 'small', `${symbol.kind} · ${symbol.path}:${symbol.line}`);
+    const relevant = symbols.filter(symbol => {
+        if (orphanMode && scope !== 'all' && !symbol.source_contexts.includes('production')) return false;
+        if (orphanMode && !scope && !symbol.path.startsWith('app/')) return false;
+        return (!term || [symbol.name, symbol.kind, symbol.namespace, symbol.path].some(value => value.toLowerCase().includes(term)))
+            && (!kind || kind === symbol.kind) && (!context || symbol.source_contexts.includes(context))
+            && (!runtime || (runtime === 'test-only' ? testOnly(symbol) : symbol.runtime_contexts.includes(runtime)))
+            && (!incoming || (incoming === 'none') === (symbol.incoming_executable === 0))
+            && (!reach || (reach === 'uncertain' ? symbol.uncertain : reach === symbol.reachability))
+            && (!unresolved || symbol.has_unresolved) && (!path || symbol.path.includes(path))
+            && (!referenceContext || (data.reverse[symbol.id] || []).some(offset => {
+                const edge = referenceAt(offset);
+                return execution(edge) && edge.contexts.includes(referenceContext);
+            }));
+    });
+    let groups = new Map();
+    if (orphanMode) {
+        const candidates = relevant.filter(symbol => symbol.reachability !== 'production');
+        const isolated = candidates.filter(symbol => symbol.incoming_executable === 0);
+        const tests = candidates.filter(testOnly);
+        const entries = new Map(candidates.map(symbol => [symbol.id, symbol]));
+        const chains = matchingComponents(data.components.disconnected, entries, true);
+        const cycles = matchingComponents(data.components.cycles, entries, false);
+        const counts = [candidates.length, isolated.length, chains.size, cycles.size, tests.length];
+        for (const [index, button] of presets.entries()) {
+            const caption = button.dataset.caption ?? button.textContent;
+            button.dataset.caption = caption;
+            button.textContent = `${caption} · ${counts[index]} ${index === 2 || index === 3 ? 'groups' : 'symbols'}`;
+            button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
+        }
+        const scopeName = scope === 'all' ? 'All source contexts' : scope === 'production' ? 'Production source' : 'Application source · production';
+        byId('scope').textContent = `${scopeName} · ${kind || 'all kinds'}. Candidates have no known production path.`;
+        const ratio = relevant.length ? `${(100 * candidates.length / relevant.length).toFixed(1)}%` : '—';
+        byId('orphan-summary').textContent = `${candidates.length} of ${relevant.length} matching declarations (${ratio}) · ${isolated.filter(symbol => symbol.kind === 'function').length} isolated functions · ${chains.size} disconnected groups · ${tests.length} test-only symbols. Views overlap. ${candidates.filter(symbol => symbol.uncertain).length} uncertain.`;
+        if (preset === 'disconnected' || preset === 'cycles') {
+            groups = preset === 'cycles' ? cycles : chains;
+        } else {
+            const matches = preset === 'isolated' ? isolated : preset === 'test' ? tests : candidates;
+            for (const symbol of matches) {
+                const component = disconnected.get(symbol.id);
+                const key = grouping === 'directory' ? symbol.path.split('/').slice(0, -1).join('/') || '.'
+                    : grouping === 'file' ? symbol.path
+                    : grouping === 'component' ? (component === undefined ? 'No multi-symbol component' : `Component ${component + 1}`)
+                    : '';
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(symbol);
+            }
+        }
+    } else {
+        groups.set('', relevant);
     }
-    byId('match-count').textContent = count > listingLimit ? `Showing ${listingLimit} of ${count}. Refine the filters to narrow results.` : `${count} symbols`;
+    const grouped = !groups.has('');
+    const count = grouped ? groups.size : groups.get('').length;
+    if (grouped) {
+        for (const [label, rows] of [...groups].slice(0, listingLimit)) {
+            const detail = add(add(target, 'li'), 'details');
+            const testCount = rows.filter(testOnly).length;
+            add(detail, 'summary', `${label} · ${rows.length} matching · ${testCount} test-only`);
+            detail.addEventListener('toggle', () => {
+                if (!detail.open) {
+                    while (detail.children.length > 1) detail.lastElementChild.remove();
+                    return;
+                }
+                if (detail.children.length > 1) return;
+                const host = add(detail, 'ul');
+                let shown = 0;
+                const more = add(detail, 'button', 'Show more members');
+                const append = () => {
+                    for (const symbol of rows.slice(shown, shown + pageSize)) candidateRow(host, symbol);
+                    shown += pageSize;
+                    more.hidden = shown >= rows.length;
+                };
+                more.addEventListener('click', append);
+                append();
+            });
+        }
+    } else {
+        for (const symbol of (groups.get('') || []).slice(0, listingLimit)) candidateRow(target, symbol);
+    }
+    const unit = grouped ? 'groups' : 'symbols';
+    byId('match-count').textContent = count > listingLimit ? `Showing ${listingLimit} of ${count} ${unit}` : `${count} ${unit}`;
+    byId('more').textContent = `Show more ${unit}`;
     byId('more').hidden = count <= listingLimit || listingLimit >= pageMaximum;
+}
+
+/** Check whether tests are the only known runtime context.
+ * @param {{runtime_contexts:string[]}} symbol Indexed declaration.
+ * @returns {boolean} Whether only test roots reach the symbol.
+ */
+function testOnly(symbol) {
+    return symbol.runtime_contexts.length === 1 && symbol.runtime_contexts[0] === 'test';
+}
+
+/** Project existing components onto the scoped candidates.
+ * @param {string[][]} components Canonical member occurrence IDs.
+ * @param {Map<string,object>} candidates Current candidate declarations by occurrence.
+ * @param {boolean} skipSingletons Whether disconnected singleton groups are omitted.
+ * @returns {Map<string,object[]>} Labels with total membership and scoped members.
+ */
+function matchingComponents(components, candidates, skipSingletons) {
+    const groups = new Map();
+    for (const [index, members] of components.entries()) {
+        if (skipSingletons && members.length === 1) continue;
+        const matching = members.filter(id => candidates.has(id)).map(id => candidates.get(id));
+        if (matching.length) {
+            groups.set(`${skipSingletons ? 'Component' : 'Cycle'} ${index + 1} · ${members.length} total`, matching);
+        }
+    }
+    return groups;
+}
+
+/** Append a compact candidate row with its source and reachability evidence.
+ * @param {HTMLElement} target Destination list.
+ * @param {{id:string,kind:string,path:string,line:number,incoming_executable:number,reachability:string,uncertain:boolean}} symbol Indexed declaration.
+ * @returns {void}
+ */
+function candidateRow(target, symbol) {
+    const row = add(target, 'li');
+    link(row, symbol.id);
+    add(row, 'small', `${symbol.kind} · ${symbol.path}:${symbol.line}`);
+    if (orphanMode) {
+        const component = disconnected.get(symbol.id);
+        add(row, 'small', `${symbol.incoming_executable} incoming · ${reachLabels[symbol.reachability]}${symbol.uncertain ? ' · uncertain' : ''}${component === undefined ? '' : ` · component ${component + 1}`}`);
+    }
 }
 
 /**
@@ -207,6 +365,10 @@ function edgeRow(parent, edge, target) {
     if (target) link(row, target);
     else add(row, 'span', edge.names.join(', ') || edge.evidence || edge.reason);
     add(row, 'small', `${edge.kind} · ${edge.status}${edge.reason ? ' · ' + edge.reason : ''} · ${edge.path}:${edge.line}`);
+    if (edge.evidence && target) add(row, 'small', edge.evidence);
+    for (const assignment of edge.visible_callable_assignments || []) {
+        add(row, 'small', `Visible assignment at line ${assignment.line} · ${assignment.names.join(', ')}`);
+    }
     return row;
 }
 
@@ -305,7 +467,6 @@ function paths(parent, id, maxDepth) {
  */
 function select(id) {
     selected = id;
-    list();
     const symbol = data.symbols[id];
     const main = byId('detail');
     main.replaceChildren();
@@ -314,8 +475,26 @@ function select(id) {
     title.focus();
     add(main, 'p', `${symbol.kind} · ${symbol.path}:${symbol.line}–${symbol.end_line}`);
     add(main, 'p', `${reachLabels[symbol.reachability]}${symbol.uncertain ? ' · Uncertain reachability' : ''} · ${symbol.contexts.join(', ')}`);
+    add(main, 'p', `Source: ${symbol.source_contexts.join(', ')} · Runtime roots: ${symbol.runtime_contexts.join(', ') || 'none found'} · ${symbol.incoming_executable} incoming executable references`);
+    if (symbol.uncertain) {
+        const uncertainty = data.coverage.uncertainty;
+        if (uncertainty.root_coverage_incomplete) add(main, 'p', 'Known entry-point coverage is incomplete. See snapshot coverage.');
+        if (uncertainty.production_unresolved_executable) add(main, 'p', `${uncertainty.production_unresolved_executable} unresolved executable references at production-reached sites affect global certainty. Local evidence appears below.`);
+    }
+    add(main, 'small', 'External consumers may be absent from this snapshot.');
     if (symbol.signature) add(main, 'pre', symbol.signature);
     if (symbol.phpdoc) add(main, 'pre', symbol.phpdoc);
+    if (symbol.has_unresolved) {
+        const panel = add(main, 'details');
+        add(panel, 'summary', 'Local unresolved references');
+        panel.addEventListener('toggle', () => {
+            if (!panel.open || panel.children.length > 1) return;
+            const offsets = (data.forward[id] || []).filter(offset => referenceAt(offset).status === 'unresolved');
+            const host = add(panel, 'ul');
+            for (const offset of offsets.slice(0, edgeLimit)) edgeRow(host, referenceAt(offset), null);
+            if (offsets.length > edgeLimit) add(panel, 'small', `Showing ${edgeLimit} of ${offsets.length} references.`);
+        });
+    }
     if (Object.keys(symbol.relationships).length) add(main, 'pre', JSON.stringify(symbol.relationships, null, 2));
     for (const [direction, caption] of [['reverse', 'Direct callers and incoming references'], ['forward', 'Direct callees and outgoing references']]) {
         const section = add(main, 'section');
@@ -351,30 +530,50 @@ function select(id) {
     render();
 }
 
+/** Reset the filters and list window for the selected mode.
+ * @returns {void}
+ */
+function resetFilters() {
+    for (const id of filters) byId(id).value = '';
+    if (orphanMode) byId('kind').value = 'function';
+    byId('group').value = 'directory';
+    preset = 'all';
+    listingLimit = pageSize;
+    list();
+}
+
+/** Open the all-symbol or orphan-review mode with its initial scope.
+ * @param {boolean} review Whether to open orphan review.
+ * @returns {void}
+ */
+function mode(review) {
+    orphanMode = review;
+    byId('all-symbols').setAttribute('aria-pressed', String(!review));
+    byId('potential-orphans').setAttribute('aria-pressed', String(review));
+    byId('orphan-review').hidden = !review;
+    byId('scope-control').hidden = !review;
+    byId('advanced').open = false;
+    resetFilters();
+}
+
 metadata();
 for (const kind of [...new Set(symbols.map(symbol => symbol.kind))].sort()) add(byId('kind'), 'option', kind);
-for (const context of [...new Set(symbols.flatMap(symbol => symbol.contexts))].sort()) add(byId('context'), 'option', context);
-for (const id of ['search', 'kind', 'context', 'reach', 'unresolved']) {
+for (const context of [...new Set(symbols.flatMap(symbol => symbol.contexts))].sort()) {
+    add(byId('context'), 'option', context);
+    add(byId('runtime'), 'option', context);
+    add(byId('reference-context'), 'option', context);
+}
+for (const id of [...filters, 'group']) {
     byId(id).addEventListener('input', () => { listingLimit = pageSize; list(); });
 }
+for (const button of presets) {
+    button.addEventListener('click', () => { preset = button.dataset.preset; listingLimit = pageSize; list(); });
+}
+byId('all-symbols').addEventListener('click', () => mode(false));
+byId('potential-orphans').addEventListener('click', () => mode(true));
+byId('reset').addEventListener('click', resetFilters);
 byId('more').addEventListener('click', () => { listingLimit = Math.min(pageMaximum, listingLimit + pageSize); list(); });
 byId('theme').addEventListener('change', (event) => { document.documentElement.dataset.theme = event.target.value; });
-for (const [group, components] of Object.entries(data.components)) {
-    const host = byId('components');
-    const groups = components.filter(members => group === 'cycles' || members.length > 1);
-    add(host, 'h3', `${group} (${groups.length})`);
-    for (const members of groups.slice(0, pathLimit)) {
-        const detail = add(host, 'details');
-        add(detail, 'summary', `${members.length} symbols · ${data.symbols[members[0]].name}`);
-        detail.addEventListener('toggle', () => {
-            if (!detail.open || detail.childElementCount > 1) return;
-            const list = add(detail, 'ul');
-            for (const id of members.slice(0, edgeLimit)) link(add(list, 'li'), id);
-            if (members.length > edgeLimit) add(detail, 'p', 'Component truncated.');
-        });
-    }
-    if (groups.length > pathLimit) add(host, 'p', 'Additional components are available through the CLI.');
-}
 list();
 </script>
 </body>

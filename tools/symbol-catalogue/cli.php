@@ -107,7 +107,7 @@ function explorer(array $index): string
 function summary(array $record): array
 {
     return array_intersect_key($record, array_fill_keys(
-        ['id', 'name', 'kind', 'namespace', 'path', 'line', 'contexts', 'reachability', 'uncertain', 'has_unresolved'],
+        ['id', 'name', 'kind', 'namespace', 'path', 'line', 'contexts', 'source_contexts', 'runtime_contexts', 'incoming_executable', 'reachability', 'uncertain', 'has_unresolved'],
         true
     ));
 }
@@ -139,6 +139,73 @@ function lookup(array $symbols, string $name): array
     return $explicit ? $qualified : ($short ?: $qualified);
 }
 
+/** Match symbol-scope options before limiting or grouping a result.
+ * @param array<string,mixed> $record Indexed declaration.
+ * @param array<string,mixed> $index Canonical snapshot with reference adjacency.
+ * @param array<string,string> $options Parsed query options.
+ * @param string $subject Case-insensitive declaration search text.
+ * @return bool Whether the declaration matches all supplied options.
+ */
+function matchesScope(array $record, array $index, array $options, string $subject = ''): bool
+{
+    $runtime = $options['runtime-context'] ?? null;
+    $reach = $options['reachability'] ?? null;
+    $incoming = $options['incoming'] ?? null;
+    if (($subject !== '' && !str_contains(strtolower(implode(' ', [
+        $record['name'], $record['kind'], $record['namespace'], $record['path'],
+    ])), strtolower($subject)))
+        || (isset($options['context']) && !in_array($options['context'], $record['contexts'], true))
+        || (isset($options['source-context']) && !in_array($options['source-context'], $record['source_contexts'], true))
+        || ($runtime === 'test-only' && $record['runtime_contexts'] !== ['test'])
+        || ($runtime !== null && $runtime !== 'test-only' && !in_array($runtime, $record['runtime_contexts'], true))
+        || (isset($options['kind']) && $options['kind'] !== $record['kind'])
+        || (isset($options['namespace']) && !str_contains(strtolower($record['namespace']), strtolower($options['namespace'])))
+        || (isset($options['path']) && !str_contains($record['path'], $options['path']))
+        || (isset($options['unresolved']) && !$record['has_unresolved'])
+        || ($reach !== null && ($reach === 'uncertain' ? !$record['uncertain'] : $reach !== $record['reachability']))
+        || ($incoming !== null && ($incoming === 'none') !== ($record['incoming_executable'] === 0))) {
+        return false;
+    }
+    if (isset($options['reference-context'])) {
+        foreach ($index['reverse'][$record['id']] ?? [] as $offset) {
+            $edge = $index['references'][$offset];
+            if (execution($edge) && in_array($options['reference-context'], $edge['contexts'], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return true;
+}
+
+/** Explain snapshot and symbol-local uncertainty with bounded source evidence.
+ * @param array<string,mixed> $index Canonical snapshot.
+ * @param array<string,mixed> $record Selected declaration.
+ * @param int $limit Maximum returned local unresolved references.
+ * @return array<string,mixed> Global causes, local counts and reference sample.
+ */
+function uncertaintyEvidence(array $index, array $record, int $limit): array
+{
+    $local = [];
+    $total = 0;
+    foreach ($index['forward'][$record['id']] ?? [] as $offset) {
+        $edge = $index['references'][$offset];
+        if ($edge['status'] === 'unresolved') {
+            $total++;
+            if (count($local) < $limit) {
+                $local[] = $edge;
+            }
+        }
+    }
+    return [
+        'applies_to_missing_production_path' => $record['uncertain'],
+        ...$index['coverage']['uncertainty'],
+        'root_gaps' => $index['coverage']['root_gaps'],
+        'local_unresolved_count' => $total,
+        'local_unresolved' => $local,
+    ];
+}
+
 /** Execute a query with explicit staleness and ambiguity responses.
  * @param string $root Checkout directory.
  * @param string $command Query verb.
@@ -154,7 +221,14 @@ function query(string $root, string $command, string $subject, array $options): 
     $depth = boundedOption($options, 'depth', in_array($command, ['callers', 'callees', 'references'], true) ? 1 : DEFAULT_TRANSITIVE_DEPTH, MAX_DEPTH);
     $limit = boundedOption($options, 'limit', DEFAULT_LIMIT, MAX_LIMIT);
     $context = $options['context'] ?? null;
-    $refresh = 'php tools/symbol-catalogue/cli.php generate';
+    $refresh = 'php -d memory_limit=2G tools/symbol-catalogue/cli.php generate';
+    $referenceContext = $options['reference-context'] ?? $context;
+    if (isset($options['incoming']) && !in_array($options['incoming'], ['none', 'known'], true)) {
+        throw new \InvalidArgumentException('Use --incoming=none or --incoming=known.');
+    }
+    if (isset($options['group-by']) && !in_array($options['group-by'], ['directory', 'file'], true)) {
+        throw new \InvalidArgumentException('Use --group-by=directory or --group-by=file.');
+    }
     if ($command === 'generate') {
         $index = build($root, $snapshot);
         if (!$index['coverage']['complete']) {
@@ -203,7 +277,7 @@ function query(string $root, string $command, string $subject, array $options): 
             ]];
         }
         if ($command === 'symbol') {
-            return [0, ['status' => 'ok', 'rows' => $matches, 'truncated' => false]];
+            return [0, ['status' => 'ok', 'rows' => $matches, 'truncated' => false, 'uncertainty' => uncertaintyEvidence($index, $matches[0], $limit)]];
         }
         $ids = [$matches[0]['id']];
     } elseif ($command === 'impact-file') {
@@ -215,9 +289,11 @@ function query(string $root, string $command, string $subject, array $options): 
     if ($ids) {
         $direction = in_array($command, ['callees', 'references'], true) ? 'forward' : 'reverse';
         if ($command === 'paths') {
-            return [0, ['status' => 'ok', ...rootPaths($index, $ids[0], $depth, $limit, $context)]];
+            return [0, ['status' => 'ok', ...rootPaths($index, $ids[0], $depth, $limit, $context, $options['reference-context'] ?? null),
+                'reachability' => $index['symbols'][$ids[0]]['reachability'],
+                'uncertainty' => uncertaintyEvidence($index, $index['symbols'][$ids[0]], $limit)]];
         }
-        $result = traverse($index, $ids, $direction, $depth, $limit, in_array($command, ['callers', 'callees'], true), $context);
+        $result = traverse($index, $ids, $direction, $depth, $limit, in_array($command, ['callers', 'callees'], true), $referenceContext);
         foreach ($result['rows'] as &$row) {
             $row['path'] = array_map(static fn (int $offset): array => $index['references'][$offset], $row['path']);
         }
@@ -227,30 +303,43 @@ function query(string $root, string $command, string $subject, array $options): 
     switch ($command) {
         case 'search':
         case 'review':
-            if ($command === 'search' && $subject === '' && !array_intersect_key($options, array_fill_keys(['kind', 'namespace', 'path', 'context', 'reachability', 'unresolved'], true))) {
+            if ($command === 'search' && $subject === '' && !array_intersect_key($options, array_fill_keys([
+                'kind', 'namespace', 'path', 'context', 'reachability', 'unresolved', 'source-context',
+                'runtime-context', 'reference-context', 'incoming',
+            ], true))) {
                 return [2, ['status' => 'supply_search_text_or_filter']];
             }
+            $groups = [];
+            $total = 0;
             foreach ($index['symbols'] as $record) {
                 if (($command === 'review' && $record['reachability'] === 'production')
-                    || ($subject !== '' && !str_contains(strtolower(implode(' ', array_intersect_key($record, array_fill_keys(['name', 'kind', 'namespace', 'path'], true)))), strtolower($subject)))
-                    || ($context !== null && !in_array($context, $record['contexts'], true))
-                    || (isset($options['kind']) && $options['kind'] !== $record['kind'])
-                    || (isset($options['namespace']) && !str_contains(strtolower($record['namespace']), strtolower($options['namespace'])))
-                    || (isset($options['path']) && !str_contains($record['path'], $options['path']))
-                    || (isset($options['unresolved']) && !$record['has_unresolved'])
-                    || (isset($options['reachability']) && ($options['reachability'] === 'uncertain'
-                        ? !$record['uncertain'] : $options['reachability'] !== $record['reachability']))) {
+                    || !matchesScope($record, $index, $options, $subject)) {
                     continue;
                 }
-                $rows[] = summary($record);
-                if (count($rows) > $limit) {
-                    break;
+                $total++;
+                if (isset($options['group-by'])) {
+                    $key = $options['group-by'] === 'file' ? $record['path'] : dirname($record['path']);
+                    $groups[$key] = ($groups[$key] ?? 0) + 1;
+                } elseif (count($rows) < $limit) {
+                    $rows[] = summary($record);
                 }
             }
-            break;
+            if (isset($options['group-by'])) {
+                ksort($groups, SORT_STRING);
+                arsort($groups, SORT_NUMERIC);
+                foreach (array_slice($groups, 0, $limit, true) as $key => $count) {
+                    $rows[] = ['group' => $key, 'count' => $count];
+                }
+            }
+            return [0, [
+                'status' => 'ok', 'rows' => $rows, 'total' => $total,
+                'truncated' => (isset($options['group-by']) ? count($groups) : $total) > $limit,
+                'uncertainty' => $index['coverage']['uncertainty'],
+                'root_gaps' => $index['coverage']['root_gaps'],
+            ]];
         case 'unresolved':
             foreach ($index['references'] as $edge) {
-                if ($edge['status'] === 'unresolved' && ($context === null || in_array($context, $edge['contexts'], true))
+                if ($edge['status'] === 'unresolved' && ($referenceContext === null || in_array($referenceContext, $edge['contexts'], true))
                     && ($subject === '' || str_contains($edge['path'], $subject))) {
                     $rows[] = $edge;
                     if (count($rows) > $limit) {
@@ -268,16 +357,28 @@ function query(string $root, string $command, string $subject, array $options): 
             if (!isset($index['components'][$group])) {
                 return [2, ['status' => 'unknown_component_group']];
             }
+            $memberLimit = boundedOption($options, 'member-limit', $limit, MAX_LIMIT);
+            $total = 0;
             foreach ($index['components'][$group] as $members) {
-                if ($group === 'disconnected' && count($members) === 1) {
+                if (($group === 'disconnected' && count($members) === 1)
+                    || (isset($options['orphans-only']) && $index['symbols'][$members[0]]['reachability'] === 'production')) {
                     continue;
                 }
-                $rows[] = ['size' => count($members), 'members' => array_slice($members, 0, $limit), 'truncated' => count($members) > $limit];
-                if (count($rows) > $limit) {
-                    break;
+                $matching = array_values(array_filter($members, static fn (string $id): bool =>
+                    matchesScope($index['symbols'][$id], $index, $options)));
+                if (!$matching) {
+                    continue;
+                }
+                $total++;
+                if (count($rows) < $limit) {
+                    $rows[] = [
+                        'size' => count($members), 'matching_size' => count($matching),
+                        'members' => array_slice($matching, 0, $memberLimit),
+                        'truncated' => count($matching) > $memberLimit,
+                    ];
                 }
             }
-            break;
+            return [0, ['status' => 'ok', 'rows' => $rows, 'total' => $total, 'truncated' => $total > $limit]];
         default:
             return [2, ['status' => 'unknown_command']];
     }
@@ -291,9 +392,10 @@ function query(string $root, string $command, string $subject, array $options): 
  * @param int $depth Maximum edge distance.
  * @param int $limit Maximum returned roots.
  * @param string|null $context Root context filter.
+ * @param string|null $referenceContext Context required on each traversed edge.
  * @return array{rows:list<array<string,mixed>>,truncated:bool} Matched roots and source-backed paths.
  */
-function rootPaths(array $index, string $id, int $depth, int $limit, ?string $context): array
+function rootPaths(array $index, string $id, int $depth, int $limit, ?string $context, ?string $referenceContext = null): array
 {
     $queue = new \SplQueue();
     $queue->enqueue([$id, 0]);
@@ -304,7 +406,8 @@ function rootPaths(array $index, string $id, int $depth, int $limit, ?string $co
         foreach ($index['reverse'][$current] ?? [] as $offset) {
             $edge = $index['references'][$offset];
             $caller = $edge['caller'];
-            if (!execution($edge) || array_key_exists($caller, $next)) {
+            if (!execution($edge) || array_key_exists($caller, $next)
+                || ($referenceContext !== null && !in_array($referenceContext, $edge['contexts'], true))) {
                 continue;
             }
             if ($level >= $depth) {
@@ -374,7 +477,7 @@ function output(array $result, bool $machine): void
     foreach ($rows as $row) {
         if (isset($row['name'])) {
             echo $row['kind'], ' ', $row['name'], '  ', $row['path'], ':', $row['line'], '  ', $row['reachability'],
-                $row['uncertain'] ? ' (uncertain)' : '', "\n", $row['id'], "\n";
+                $row['uncertain'] ? ' (uncertain)' : '', ' · incoming ', $row['incoming_executable'], "\n", $row['id'], "\n";
             if (array_key_exists('signature', $row)) {
                 echo $row['signature'] ?? '', "\n", $row['phpdoc'] ?? '', "\n";
             }
@@ -385,10 +488,11 @@ function output(array $result, bool $machine): void
         } elseif (isset($row['root'])) {
             echo $row['root']['context'], ' ', $row['root']['evidence'], "\n";
             foreach ($row['path'] as $edge) {
-                echo '  ', $edge['path'], ':', $edge['line'], '  → ', $edge['target'], "\n";
+                echo '  ', $edge['path'], ':', $edge['line'], '  → ', $edge['target'],
+                    isset($edge['evidence']) ? ' · ' . $edge['evidence'] : '', "\n";
             }
         } elseif (isset($row['members'])) {
-            echo $row['size'], ' symbols', $row['truncated'] ? ' (truncated)' : '', "\n";
+            echo $row['size'], ' symbols · ', $row['matching_size'], ' matching', $row['truncated'] ? ' (truncated)' : '', "\n";
             foreach ($row['members'] as $id) {
                 echo '  ', $id, "\n";
             }
@@ -409,7 +513,7 @@ $args = array_slice($argv, 1);
 $command = array_shift($args) ?? 'help';
 if (in_array($command, ['--help', '-h', 'help'], true)) {
     echo <<<'HELP'
-Usage: php tools/symbol-catalogue/cli.php COMMAND [SUBJECT] [OPTIONS]
+Usage: php -d memory_limit=2G tools/symbol-catalogue/cli.php COMMAND [SUBJECT] [OPTIONS]
 
   generate | status | html
   symbol NAME | search TEXT
@@ -418,6 +522,9 @@ Usage: php tools/symbol-catalogue/cli.php COMMAND [SUBJECT] [OPTIONS]
 
 Options: --json --depth=N --limit=N --context=CONTEXT --kind=KIND
          --namespace=TEXT --path=TEXT --reachability=STATE --unresolved
+         --source-context=CONTEXT --runtime-context=CONTEXT|test-only
+         --reference-context=CONTEXT --incoming=none|known
+         --group-by=directory|file --member-limit=N --orphans-only
 Exit: 0 success, 1 no exact match, 2 usage, 3 ambiguity, 4 missing/stale, 5 analysis or I/O error.
 
 HELP;
@@ -431,11 +538,11 @@ try {
         if ($argument === '--json') {
             continue;
         }
-        if ($argument === '--unresolved') {
-            $options['unresolved'] = 'yes';
+        if (in_array($argument, ['--unresolved', '--orphans-only'], true)) {
+            $options[substr($argument, 2)] = 'yes';
             continue;
         }
-        if (preg_match('/^--(depth|limit|context|kind|namespace|path|reachability)=(.+)$/D', $argument, $parts)) {
+        if (preg_match('/^--(depth|limit|context|kind|namespace|path|reachability|source-context|runtime-context|reference-context|incoming|group-by|member-limit)=(.+)$/D', $argument, $parts)) {
             $options[$parts[1]] = $parts[2];
         } elseif ($subject === '' && !str_starts_with($argument, '--')) {
             $subject = $argument;

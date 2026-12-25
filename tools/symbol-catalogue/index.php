@@ -31,7 +31,7 @@ require_once __DIR__ . '/graph.php';
  * Consumers: generator and CLI reader.
  * Rationale: Reject snapshots with incompatible structure.
  */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /**
  * Identify the analysis rules used to build the snapshot.
@@ -40,7 +40,7 @@ const SCHEMA_VERSION = 1;
  * Consumers: generator, fingerprint and CLI reader.
  * Rationale: Distinguish snapshots produced by different analysis rules.
  */
-const ANALYZER_VERSION = 1;
+const ANALYZER_VERSION = 2;
 
 /**
  * Locate disposable snapshots and the installed development parser.
@@ -234,6 +234,7 @@ function roots(string $root, array $lookup, array $symbols): array
         'reset.php' => 'HTTP recovery', 'scripts/recovery.php' => 'recovery CLI',
         'scripts/application_update.php' => 'updater CLI',
         'scripts/site_maintenance.php' => 'maintenance CLI',
+        'scripts/cooperative_renew.php' => 'operator CLI documented in docs/HTTP_ENTRYPOINTS.md',
         'scripts/telemetry_maintenance.php' => 'telemetry maintenance CLI',
         'scripts/migrate.php' => 'migration CLI', 'scripts/create_admin.php' => 'admin CLI',
         'scripts/reconcile_admin_operations.php' => 'reconciliation CLI',
@@ -293,6 +294,7 @@ function build(string $root, array $snapshot): array
     $traverser = new NodeTraverser(new NameResolver());
     $symbols = [];
     $references = [];
+    $invoked = $arguments = $registry = $dispatch = [];
     $errors = [];
     foreach ($snapshot['files'] as $path => $hash) {
         if ($hash === null && !file_exists($root . '/' . $path)) {
@@ -309,6 +311,15 @@ function build(string $root, array $snapshot): array
             $analyzer = new Analyzer($path, $source);
             $analyzer->analyze($traverser->traverse($parser->parse($source) ?? []));
             $symbols += $analyzer->symbols;
+            $base = count($references);
+            $invoked += $analyzer->invokedParameters;
+            $registry += $analyzer->registryValues;
+            foreach ($analyzer->callableArguments as $offset => $values) {
+                $arguments[$base + $offset] = $values;
+            }
+            foreach ($analyzer->registryDispatch as $offset => $producer) {
+                $dispatch[$base + $offset] = $producer;
+            }
             array_push($references, ...$analyzer->references);
         } catch (\PhpParser\Error | RuntimeException $exception) {
             $errors[$path] = $exception->getMessage();
@@ -342,7 +353,8 @@ function build(string $root, array $snapshot): array
         }
     }
     $counts = ['resolved' => 0, 'unresolved' => 0, 'external' => 0];
-    foreach ($references as &$edge) {
+    for ($offset = 0; $offset < count($references); $offset++) {
+        $edge = &$references[$offset];
         $targets = [];
         foreach ($edge['names'] as $name) {
             $key = match ($edge['space']) {
@@ -376,6 +388,27 @@ function build(string $root, array $snapshot): array
         $edge['candidates'] = count($targets) > 1 ? $targets : [];
         unset($edge['space']);
         $counts[$edge['status']]++;
+        foreach ($arguments[$offset] ?? [] as $position => $argument) {
+            foreach ($invoked[$edge['target']][$position] ?? [] as $site) {
+                // Keep the edge at the supplying call site so unrelated callers
+                // of the same invoker cannot reach this specific argument.
+                $references[] = $argument + [
+                    'caller' => $edge['caller'], 'path' => $edge['path'], 'line' => $edge['line'],
+                    'byte_offset' => $edge['byte_offset'], 'kind' => 'callable_registration', 'reason' => null,
+                    'invocation' => $site,
+                    'evidence' => 'Argument invoked by ' . $symbols[$edge['target']]['name']
+                        . ' at ' . $site['path'] . ':' . $site['line'],
+                ];
+            }
+        }
+        foreach ($registry[$dispatch[$offset] ?? ''] ?? [] as $entry) {
+            $references[] = [
+                'caller' => $edge['caller'], 'path' => $edge['path'], 'line' => $edge['line'],
+                'byte_offset' => $edge['byte_offset'], 'kind' => 'callable_registration', 'reason' => null,
+                'names' => $entry['names'], 'space' => $entry['space'],
+                'evidence' => 'Maintenance Center registry executor at app/services/maintenance_center/registry.php:' . $entry['line'],
+            ];
+        }
     }
     unset($edge);
     $rootInfo = roots($root, $lookup, $symbols);
@@ -398,6 +431,7 @@ function build(string $root, array $snapshot): array
             'files' => count($byFile), 'entry_points' => array_count_values(array_column($rootInfo['roots'], 'context')),
             'reachability' => array_count_values(array_column($symbols, 'reachability')),
             'uncertain' => count(array_filter($symbols, static fn (array $symbol): bool => $symbol['uncertain'])),
+            'uncertainty' => $graph['uncertainty'],
             'symbols' => array_count_values(array_column($symbols, 'kind')), 'references' => $counts,
         ],
         'limitations' => [

@@ -27,6 +27,27 @@ final class Analyzer
     /** @var list<array<string,mixed>> Reference evidence in source order. */
     public array $references = [];
 
+    /** @var array<string,array<int,list<array{path:string,line:int,byte_offset:int}>>> Invoked parameter positions by declaration occurrence. */
+    public array $invokedParameters = [];
+
+    /** @var array<int,array<int,array{names:list<string>,space:string}>> Callable arguments by reference offset and parameter position. */
+    public array $callableArguments = [];
+
+    /** @var array<string,list<array{names:list<string>,space:string,line:int}>> Reviewed registry callable values by qualified producer. */
+    public array $registryValues = [];
+
+    /** @var array<int,string> Registry producer names by invocation reference offset. */
+    public array $registryDispatch = [];
+
+    /** @var array<string,Node\FunctionLike> Lexical owners containing dynamic calls. */
+    private array $functionNodes = [];
+
+    /** @var array<string,list<Node\Expr\Assign>> Assignments by lexical owner. */
+    private array $assignments = [];
+
+    /** @var array<string,array<string,list<int>>> Invocation offsets by lexical owner and variable. */
+    private array $variableCalls = [];
+
     /** Manage the source and ownership of one syntax tree.
      * @param string $path Repository-relative file.
      * @param string $source File bytes.
@@ -146,6 +167,19 @@ final class Analyzer
      */
     private function callable(string $owner, Node\Expr $expression, ?string $type, ?string $parent): void
     {
+        $target = $this->callableTarget($expression, $type, $parent);
+        $this->reference($owner, $expression, 'callable_registration', $target['names'] ?? [],
+            $target['space'] ?? 'function', $target === null ? 'runtime_callback' : null);
+    }
+
+    /** Read a statically identifiable callable without assuming execution.
+     * @param Node\Expr $expression Callable syntax.
+     * @param string|null $type Lexical class.
+     * @param string|null $parent Lexical parent.
+     * @return array{names:list<string>,space:string}|null Static target or unknown.
+     */
+    private function callableTarget(Node\Expr $expression, ?string $type, ?string $parent): ?array
+    {
         $name = null;
         if ($expression instanceof Node\Scalar\String_) {
             $name = ltrim($expression->value, '\\');
@@ -164,10 +198,175 @@ final class Analyzer
             $name = $expression->name->toString();
         }
         if ($expression instanceof Node\Expr\Closure || $expression instanceof Node\Expr\ArrowFunction) {
-            $this->reference($owner, $expression, 'callable_registration', [(string) $expression->getStartFilePos()], 'closure');
-        } else {
-            $this->reference($owner, $expression, 'callable_registration', $name === null ? [] : [$name],
-                $name !== null && str_contains($name, '::') ? 'method' : 'function', $name === null ? 'runtime_callback' : null);
+            return ['names' => [(string) $expression->getStartFilePos()], 'space' => 'closure'];
+        }
+        return $name === null || $name === '' ? null : [
+            'names' => [$name],
+            'space' => str_contains($name, '::') ? 'method' : 'function',
+        ];
+    }
+
+    /** Find invocation sites for stable parameters or single straight-line callable assignments.
+     * @return void
+     */
+    private function analyzeDynamicCalls(): void
+    {
+        $finder = new \PhpParser\NodeFinder();
+        foreach ($this->variableCalls as $owner => $variables) {
+            $function = $this->functionNodes[$owner] ?? null;
+            if ($function === null) {
+                continue;
+            }
+            $uses = [];
+            foreach ($finder->findInstanceOf($function, Node\Expr\Variable::class) as $variable) {
+                if (!is_string($variable->name)) {
+                    continue 2;
+                }
+                $uses[$variable->name] = ($uses[$variable->name] ?? 0) + 1;
+            }
+            if ($finder->findFirstInstanceOf($function, Node\Expr\Eval_::class) !== null
+                || $finder->findFirstInstanceOf($function, Node\Stmt\Global_::class) !== null
+                || $finder->findFirstInstanceOf($function, Node\Expr\Include_::class) !== null
+                || $finder->findFirstInstanceOf($function, Node\Stmt\Goto_::class) !== null) {
+                continue;
+            }
+            foreach ($function->getParams() as $position => $param) {
+                $name = $param->var->name;
+                $offsets = $variables[$name] ?? [];
+                if (!$offsets || $param->byRef || $param->variadic || $uses[$name] !== count($offsets) + 1) {
+                    continue;
+                }
+                foreach ($offsets as $offset) {
+                    $edge = $this->references[$offset];
+                    $this->invokedParameters[$owner][$position][] = array_intersect_key(
+                        $edge, array_flip(['path', 'line', 'byte_offset'])
+                    );
+                }
+            }
+            foreach ($function->getStmts() ?? [] as $statement) {
+                $assign = $statement instanceof Node\Stmt\Expression ? $statement->expr : null;
+                if (!$assign instanceof Node\Expr\Assign || !$assign->var instanceof Node\Expr\Variable
+                    || !is_string($assign->var->name)) {
+                    continue;
+                }
+                $name = $assign->var->name;
+                $offsets = $variables[$name] ?? [];
+                if (!$offsets || $uses[$name] !== count($offsets) + 1) {
+                    continue;
+                }
+                $target = $this->callableTarget($assign->expr, null, null);
+                if ($target === null) {
+                    continue;
+                }
+                foreach ($offsets as $offset) {
+                    if ($this->references[$offset]['byte_offset'] > $assign->getEndFilePos()) {
+                        $this->references[$offset] = array_replace($this->references[$offset], $target, [
+                            'reason' => null, 'evidence' => 'Single local assignment at line ' . $assign->getStartLine(),
+                        ]);
+                    }
+                }
+            }
+            $this->retainCallableAlternatives($owner, $variables);
+            $this->maintenanceDispatch($owner, $function, $variables, $finder);
+        }
+    }
+
+    /** Preserve visible assignments as evidence when an invocation remains dynamic.
+     * @param string $owner Lexical declaration occurrence.
+     * @param array<string,list<int>> $variables Invocation offsets by variable name.
+     * @return void
+     */
+    private function retainCallableAlternatives(string $owner, array $variables): void
+    {
+        $alternatives = [];
+        foreach ($this->assignments[$owner] ?? [] as $assign) {
+            if (!$assign->var instanceof Node\Expr\Variable || !is_string($assign->var->name)
+                || !isset($variables[$assign->var->name])) {
+                continue;
+            }
+            $target = $this->callableTarget($assign->expr, null, null);
+            if ($target !== null) {
+                $alternatives[$assign->var->name][] = $target + ['line' => $assign->getStartLine()];
+            }
+        }
+        foreach ($alternatives as $name => $assignments) {
+            foreach ($variables[$name] as $offset) {
+                if ($this->references[$offset]['reason'] !== null) {
+                    $this->references[$offset]['visible_callable_assignments'] = $assignments;
+                }
+            }
+        }
+    }
+
+    /** Recognize the reviewed Maintenance Center registry projection and executor invocation.
+     * @param string $owner Lexical caller occurrence.
+     * @param Node\FunctionLike $function Dispatch declaration.
+     * @param array<string,list<int>> $variables Invocation offsets by variable name.
+     * @param \PhpParser\NodeFinder $finder AST node search.
+     * @return void
+     */
+    private function maintenanceDispatch(string $owner, Node\FunctionLike $function, array $variables, \PhpParser\NodeFinder $finder): void
+    {
+        if ($this->path !== 'app/services/maintenance_center/execution.php'
+            || $this->symbols[$owner]['name'] !== 'Gallery\\Services\\maintenance_center_execution_step_unlocked') {
+            return;
+        }
+        $writes = $finder->find($function, static fn (Node $node): bool =>
+            ($node instanceof Node\Expr\Assign || $node instanceof Node\Expr\AssignRef || $node instanceof Node\Expr\AssignOp)
+                && $node->var instanceof Node\Expr\Variable
+                && in_array($node->var->name, ['registry', 'task', 'executor'], true)
+        );
+        // Retain the dynamic edge whenever the reviewed projection changes.
+        $required = [
+            '$registry = maintenance_center_task_registry()',
+            '$task = $registry[$key] ?? null',
+            <<<'SOURCE'
+            $executor = (string) ($task['executor'] ?? '')
+            SOURCE,
+        ];
+        if (array_map(fn (Node $write): string => $this->spelling($write), $writes) !== $required) {
+            return;
+        }
+        foreach ($variables['executor'] ?? [] as $offset) {
+            if ($this->references[$offset]['byte_offset'] > end($writes)->getEndFilePos()) {
+                $this->registryDispatch[$offset] = 'Gallery\\Services\\maintenance_center_task_registry';
+            }
+        }
+    }
+
+    /** Read static executor fields from the authoritative registry's literal return.
+     * @param Node\Stmt\Function_ $function Registry declaration.
+     * @param string $namespace Registry namespace.
+     * @return void
+     */
+    private function readMaintenanceRegistry(Node\Stmt\Function_ $function, string $namespace): void
+    {
+        $return = count($function->stmts) === 1 ? $function->stmts[0] : null;
+        if (!$return instanceof Node\Stmt\Return_ || !$return->expr instanceof Node\Expr\Array_) {
+            return;
+        }
+        $name = $function->namespacedName->toString();
+        foreach ($return->expr->items as $task) {
+            if (!$task?->value instanceof Node\Expr\Array_) {
+                continue;
+            }
+            foreach ($task->value->items as $field) {
+                if (!$field?->key instanceof Node\Scalar\String_ || $field->key->value !== 'executor') {
+                    continue;
+                }
+                $value = $field->value;
+                if ($value instanceof Node\Expr\BinaryOp\Concat
+                    && $value->left instanceof Node\Scalar\MagicConst\Namespace_
+                    && $value->right instanceof Node\Scalar\String_) {
+                    $this->registryValues[$name][] = [
+                        'names' => [$namespace . $value->right->value], 'space' => 'function', 'line' => $field->getStartLine(),
+                    ];
+                } elseif ($value instanceof Node\Scalar\String_) {
+                    $this->registryValues[$name][] = [
+                        'names' => [ltrim($value->value, '\\')], 'space' => 'function', 'line' => $field->getStartLine(),
+                    ];
+                }
+            }
         }
     }
 
@@ -205,6 +404,7 @@ final class Analyzer
         foreach ($nodes as $node) {
             $this->walk($node, $owner, '', null, null, [], false);
         }
+        $this->analyzeDynamicCalls();
     }
 
     /** Walk a node and its children while tracking declaration ownership.
@@ -250,6 +450,11 @@ final class Analyzer
                 $kind = 'closure';
             }
             $owner = $this->declareSymbol($kind, $name, $namespace, $kind === 'function' ? null : $type, $node, $conditional);
+            $this->functionNodes[$owner] = $node;
+            if ($node instanceof Node\Stmt\Function_ && $name === 'Gallery\\Services\\maintenance_center_task_registry'
+                && $this->path === 'app/services/maintenance_center/registry.php') {
+                $this->readMaintenanceRegistry($node, $namespace);
+            }
             $parameters = [];
             foreach ($node->getParams() as $parameter) {
                 $hint = $parameter->type instanceof Node\NullableType ? $parameter->type->type : $parameter->type;
@@ -284,6 +489,9 @@ final class Analyzer
 
         }
 
+        if ($node instanceof Node\Expr\Assign && isset($this->functionNodes[$owner])) {
+            $this->assignments[$owner][] = $node;
+        }
         $this->inspectReference($node, $owner, $type, $parent, $parameters);
         foreach ($node->getSubNodeNames() as $property) {
             $children = $node->$property;
@@ -333,7 +541,28 @@ final class Analyzer
                 }
             }
             $kind = $node->isFirstClassCallable() ? 'callable_reference' : 'executable_call';
+            $offset = count($this->references);
             $this->reference($owner, $node, $kind, $names, 'function', $names ? null : 'variable_function');
+            if (!$node->isFirstClassCallable() && $node->name instanceof Node\Expr\Variable
+                && is_string($node->name->name)) {
+                $this->variableCalls[$owner][$node->name->name][] = $offset;
+            }
+            if (!$node->isFirstClassCallable() && $names) {
+                $arguments = [];
+                foreach ($node->args as $position => $argument) {
+                    if (!$argument instanceof Node\Arg || $argument->unpack || $argument->name !== null) {
+                        $arguments = [];
+                        break;
+                    }
+                    $target = $this->callableTarget($argument->value, $type, $parent);
+                    if ($target !== null) {
+                        $arguments[$position] = $target;
+                    }
+                }
+                if ($arguments) {
+                    $this->callableArguments[$offset] = $arguments;
+                }
+            }
             if (!$node->isFirstClassCallable() && $names) {
                 $callback = match (strtolower(end($names))) {
                     'array_map', 'call_user_func', 'call_user_func_array', 'register_shutdown_function',
