@@ -1,5 +1,27 @@
 # Patch notes
 
+## Version 1.16.8
+
+This maintenance release removed unused internal flat ZIP producers for physical and Smart Galleries.
+
+### Highlights
+
+- Removed duplicate flat ZIP staging and publication code for unreachable download paths. ([#423](https://github.com/klusik/PHP_gallery/issues/423), [#667](https://github.com/klusik/PHP_gallery/pull/667))
+
+### Technical Details
+
+#### Backend
+
+- Preserved the managed archive builder and reclamation of historical flat ZIPs and partial files.
+
+#### Tests
+
+- Updated Smart Gallery contract checks to cover the active managed legacy download path.
+
+### User Impact
+
+- Visitors and administrators continue to use the existing download flows.
+
 ## Version 1.16.7
 
 The standalone installer and runtime updater now share the database migration
