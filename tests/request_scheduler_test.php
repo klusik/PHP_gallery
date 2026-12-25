@@ -314,10 +314,50 @@ namespace {
         scheduler_check($run['outcome'] === 'completed' && $GLOBALS['scheduler_audit_runs'] === 1,
             'An explicit Configuration Audit did not execute exactly once through the scheduler.');
         echo "PASS central scheduler passive state, fair admission, cadence, locks, tickets, retries, direct after-response execution and hosting token lifecycle\n";
+        $GLOBALS['scheduler_settings']['application_autoupdate_enabled'] = '0';
+        $disabled = \Gallery\Services\request_scheduler_observe_task('updates', $now);
+        scheduler_check(!$disabled['enabled'] && $disabled['next_at'] === null,
+            'Disabled discovery must not schedule an absent job.');
+        $GLOBALS['scheduler_settings']['application_autoupdate_enabled'] = '1';
+        $GLOBALS['scheduler_settings']['application_autoupdate_last_checked_at'] = (string) $now;
+        $waiting = \Gallery\Services\request_scheduler_observe_task('updates', $now);
+        scheduler_check($waiting['next_at'] > $now
+            && \Gallery\Services\request_scheduler_observe_task('updates', $waiting['next_at'])['next_at']
+                === $waiting['next_at'],
+            'Discovery changed its persisted cadence threshold when it became due.');
         $jobId = '20300101000000-abcdef123456';
         mkdir($directory . '/cache/updates/jobs/' . $jobId, 0700, true);
         file_put_contents($directory . '/cache/updates/active-job.json',
             json_encode(['job_id' => $jobId], JSON_THROW_ON_ERROR));
+        $jobPath = $directory . '/cache/updates/jobs/' . $jobId . '/job.json';
+        $chainPath = $directory . '/cache/updates/background-chain.json';
+        $job = ['id' => $jobId, 'status' => 'paused', 'stage' => 'download', 'trigger' => 'admin'];
+        $jobReceipt = json_encode($job, JSON_THROW_ON_ERROR);
+        file_put_contents($jobPath, $jobReceipt);
+        $writesBefore = $GLOBALS['scheduler_setting_writes'];
+        $includesBefore = get_included_files();
+        $paused = \Gallery\Services\request_scheduler_observe_task('updates', $now);
+        scheduler_check($paused['state'] === 'paused' && $paused['next_at'] === null
+            && file_get_contents($jobPath) === $jobReceipt && !file_exists($chainPath)
+            && $GLOBALS['scheduler_setting_writes'] === $writesBefore
+            && get_included_files() === $includesBefore,
+            'Passive manual job observation modified receipts, settings or loaded a worker.');
+        $job['status'] = 'running';
+        $job['slice_open'] = true;
+        $job['slice_recovery_at'] = $now + 30;
+        file_put_contents($jobPath, json_encode($job, JSON_THROW_ON_ERROR));
+        $open = \Gallery\Services\request_scheduler_observe_task('updates', $now);
+        $expired = \Gallery\Services\request_scheduler_observe_task('updates', $now + 31);
+        scheduler_check($open['state'] === 'running' && $open['next_at'] === $now + 30
+            && $expired['next_at'] === $now + 31,
+            'An open manual slice must wait for its recovery deadline.');
+        $job['trigger'] = 'background';
+        file_put_contents($jobPath, json_encode($job, JSON_THROW_ON_ERROR));
+        file_put_contents($chainPath, json_encode(['queued_until' => $now + 20], JSON_THROW_ON_ERROR));
+        $queued = \Gallery\Services\request_scheduler_observe_task('updates', $now);
+        $missed = \Gallery\Services\request_scheduler_observe_task('updates', $now + 21);
+        scheduler_check($queued['next_at'] === $now + 20 && $missed['next_at'] === $now + 21,
+            'An expired background handoff must restore scheduling eligibility.');
         $failure = ['id' => $jobId, 'status' => 'failed', 'stage' => 'migrate',
             'trigger' => 'admin', 'recovery_not_before' => $now + 60];
         file_put_contents($directory . '/cache/updates/jobs/' . $jobId . '/job.json',

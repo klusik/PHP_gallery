@@ -1,5 +1,35 @@
 # Patch notes
 
+## Version 1.16.6
+
+Moved the automatic updater's maintenance status calculation into the updater's
+request service.
+
+### Highlights
+
+- Centralized the updater's passive schedule calculation for task selection and
+  the Admin Cron Overview.
+
+### Technical Details
+
+#### Backend
+
+- Moved interpretation of active jobs, handoff deadlines and recovery state to
+  `app/services/updates_request.php`. The scheduler continued to supply bounded
+  receipt reads, and the worker retained its existing admission and safety
+  checks.
+
+#### Tests
+
+- Extended `tests/request_scheduler_test.php` to cover disabled discovery,
+  scheduling deadlines, paused jobs, expired slices, missed handoffs and passive
+  reads without worker loading or state changes.
+
+### User Impact
+
+- Visitor and administrator behavior stayed the same, including automatic
+  updates and the status shown in the Admin Cron Overview.
+
 ## Version 1.16.5
 
 This maintenance release reduces the size of the PHP Gallery download.

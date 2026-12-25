@@ -186,6 +186,8 @@ function runtime_dynamic_dependency_reviewed_sites(): array
     Gallery\Services\application_update_cache_blocking_job_diagnostic|variable_callable|$read()
     Gallery\Services\application_update_job_finalize|dynamic_function_exists|function_exists(dynamic)
     Gallery\Services\application_update_job_finalize|variable_callable|$callback()
+    Gallery\Services\application_update_request_schedule|variable_callable|$readReceipt()
+    Gallery\Services\application_update_request_schedule|variable_callable|$timestamp()
     Gallery\Services\application_update_release_files|variable_callable|$priority()
     Gallery\Services\browser_thumbnail_rebuild_stream_file_payload|variable_callable|$emit()
     Gallery\Services\browser_thumbnail_rebuild_stream_source_zip|variable_callable|$emit()
@@ -293,6 +295,10 @@ function runtime_dynamic_dependency_reviewed_sites(): array
                 => 'runtime-class:PDO-driver-from-config',
             str_contains($signature, 'cms_route_from_request|')
                 => 'injected-module-loader:routing-paths',
+            // The scheduler supplies named bounded receipt and timestamp readers.
+            // Neither callback loads modules or accepts a request-selected target.
+            str_starts_with($signature, 'Gallery\\Services\\application_update_request_schedule|')
+                => 'scheduler:passive-receipt-and-clock-no-module-edge',
             str_contains($signature, 'application_autoupdate_maybe_run|'),
             // Scheduler loaders accept only literal reviewed lifecycle IDs;
             // explicit roots retain the passive and execution entrypoints.

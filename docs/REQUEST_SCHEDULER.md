@@ -24,6 +24,12 @@ The central scheduler admits one existing background task per tick.
 | `configuration_audit` | `configuration_audit.php`, singleton `configuration_audit_state` and per-account acknowledgement rows | 60-second eligibility threshold, shared visitor/optional hosting admission and one bounded evaluation under a nonblocking database lock. Freshness and last successful evaluation come from the audit owner; a failed or superseded pass preserves the last published snapshot. |
 | `attachments` | `gallery_attachment_usage.php`, `gallery_attachment_usage.background_state` | One-shot initial reconciliation, not an invented periodic inventory. Completion is terminal; tickets, owner exclusion and failure retry preserve resumption. No files are scanned to render status. |
 
+The Updates request owner projects its persisted job, handoff and recovery
+evidence through `application_update_request_schedule()`. The scheduler
+supplies bounded receipt reads and uses the returned schedule for selection and
+Admin presentation. Worker admission rechecks current ownership and safety
+after handoff.
+
 The telemetry owner reads retention and its checkpoints under its database lock.
 An unchanged provisional daily archive performs no replacement. An interrupted
 replacement can replay before the hourly purge uses the durable checkpoint.
