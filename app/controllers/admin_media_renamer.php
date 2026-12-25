@@ -795,31 +795,6 @@ function render_admin_media_renamer_execution_details(array $details, string $re
 }
 
 /**
- * Return image ids that are planned for physical rename.
- *
- * @param list<array{items:list<array{image_id:int,status:string,can_rename:bool}>}> $plans Plans containing candidate image outcomes.
- * @return array<int> Structured result data for the caller.
- */
-function admin_media_renamer_candidate_image_ids_from_plans(array $plans): array
-{
-    $ids = [];
-    foreach ($plans as $plan) {
-        foreach ((array) ($plan['items'] ?? []) as $item) {
-            if (
-                !empty($item['can_rename'])
-                && (string) ($item['status'] ?? '') === 'rename'
-            ) {
-                $ids[] = (int) ($item['image_id'] ?? 0);
-            }
-        }
-    }
-    return array_values(array_unique(array_filter(
-        $ids,
-        static fn(int $id): bool => $id > 0,
-    )));
-}
-
-/**
  * Admit the next plan-owned physical batch for an authorized Admin request.
  *
  * @param string $pattern Normalized pattern for this confirmation.

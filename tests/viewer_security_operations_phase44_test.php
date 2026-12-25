@@ -924,7 +924,7 @@ namespace {
     $GLOBALS['viewer_phase44_db']->failEventQuery = false;
 
     ob_start();
-    \Gallery\Controllers\viewer_render_admin_security_operations($snapshot);
+    \Gallery\Views\view_render_admin_viewer_security_operations($snapshot);
     $operationsHtml = (string) ob_get_clean();
     viewer_phase44_assert(
         str_contains($operationsHtml, 'Viewer security status')

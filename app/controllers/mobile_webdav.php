@@ -317,59 +317,6 @@ function admin_mobile_uploads_available_view_model(
 }
 
 /**
- * Render credentials for a newly created token.
- *
- * @param array{id:int,label:string,username:string,password:string,path_token:string,gallery:array<string,mixed>,url:string} $created Authorized one-time credential result returned by token creation.
- * @return void Renders the password and connection URL once for copying.
- */
-function render_mobile_webdav_created_credentials(array $created): void
-{
-    \Gallery\Views\view_render_mobile_webdav_created_credentials($created);
-}
-
-/**
- * Render the form used to create a scoped mobile connection.
- *
- * @return void Emits the creation form with its action, CSRF field and gallery choices.
- */
-function render_mobile_webdav_create_form(): void
-{
-    \Gallery\Views\view_render_mobile_webdav_create_form([
-        'action_url' => url_for('admin_mobile_uploads'),
-        'csrf_html' => csrf_field(),
-        'gallery_options_html' => gallery_options_for_select(0),
-    ]);
-}
-
-/**
- * Render existing mobile WebDAV tokens.
- *
- * @param list<array{id:int,path_token:string,label?:string,last_used_at?:string,created_at?:string,absolute_url?:string}> $tokens Active connection tokens with their path token and display data.
- * @return void Render the active mobile WebDAV token list and its management form.
- */
-function render_mobile_webdav_token_list(array $tokens): void
-{
-    foreach ($tokens as &$tokenRow) {
-        $tokenRow['absolute_url'] = mobile_webdav_absolute_url(
-            (string) $tokenRow['path_token'],
-        );
-    }
-    unset($tokenRow);
-    $confirmMessage = t(
-        'mobile_webdav.confirm_delete',
-        'Delete this mobile upload connection?',
-    );
-    \Gallery\Views\view_render_mobile_webdav_token_list($tokens, [
-        'action_url' => url_for('admin_mobile_uploads'),
-        'csrf_html' => csrf_field(),
-        'confirm_json' => json_encode(
-            $confirmMessage,
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-        ) ?: '""',
-    ]);
-}
-
-/**
  * Handle a minimal shared-hosting WebDAV endpoint for mobile upload clients.
  *
  * @return void Emits the authenticated protocol response; opens and closes only the transport input stream.

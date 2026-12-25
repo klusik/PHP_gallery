@@ -93,11 +93,9 @@ use function Gallery\Services\gallery_effective_description_layout;
 use function Gallery\Services\gallery_description_layout_normalize;
 use function Gallery\Services\gallery_effective_grid_settings;
 use function Gallery\Services\gallery_effective_lightbox_browsing_mode;
-use function Gallery\Services\gallery_count_dated_rows;
 use function Gallery\Services\gallery_effective_visibility;
 use function Gallery\Services\gallery_has_map_payload;
 use function Gallery\Services\gallery_lightbox_browsing_mode_normalize;
-use function Gallery\Services\gallery_sort_row_has_start_date;
 use function Gallery\Services\gallery_sort_rows_by_date_preserving_undated_positions
 ;
 use function Gallery\Services\gallery_lightbox_excludes_restricted_nsfw;
@@ -176,28 +174,6 @@ function public_subgallery_date_sort_mode(): string
         (string) ($_GET[PUBLIC_SUBGALLERY_DATE_SORT_PARAM] ?? ''),
     ));
     return in_array($mode, ['asc', 'desc'], true) ? $mode : '';
-}
-
-/**
- * Return whether a gallery row has a filled start date for date sorting.
- *
- * @param array{gallery_date?:scalar|null,...} $gallery Gallery row; the date field determines sorting eligibility.
- * @return bool True when the gallery has a usable start date.
- */
-function public_subgallery_has_start_date(array $gallery): bool
-{
-    return gallery_sort_row_has_start_date($gallery);
-}
-
-/**
- * Count direct child galleries that have a filled start date.
- *
- * @param array<array-key,array{gallery_date?:scalar|null,...}> $children Direct child gallery rows.
- * @return int Number of child galleries that can participate in date sorting.
- */
-function public_count_dated_subgalleries(array $children): int
-{
-    return gallery_count_dated_rows($children);
 }
 
 /**

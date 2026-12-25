@@ -1,0 +1,580 @@
+<!doctype html>
+<!--
+Project: PHP Gallery
+Repository: https://github.com/klusik/PHP_gallery
+File: tools/symbol-catalogue/explorer.html
+Module Type: Development Tool
+Purpose: Browse an offline PHP symbol snapshot.
+Responsibilities: Search declarations, traverse references and display snapshot coverage.
+Author: Rudolf Klusal
+License: MIT License (see LICENSE file in repository)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>PHP Gallery Symbol Explorer</title>
+<style>
+:root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; --accent: light-dark(#174985, #9cc9ff); --line: light-dark(#cbd4df, #455061); --surface: light-dark(#f2f5f9, #202732); }
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+body { margin: 0; background: Canvas; color: CanvasText; overflow-wrap: anywhere; }
+header { background: var(--surface); padding: 1rem 1.4rem; border-bottom: 1px solid var(--line); }
+h1, h2, h3 { margin: 0 0 .55rem; }
+h1 { font-size: 1.35rem; }
+h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
+h3 { font-size: 1rem; }
+.layout { display: grid; grid-template-columns: minmax(20rem, 42%) minmax(0, 1fr); min-height: 75vh; }
+aside, main { padding: 1.2rem; min-width: 0; }
+aside { border-right: 1px solid var(--line); background: var(--surface); }
+.controls { display: flex; flex-wrap: wrap; gap: .55rem; align-items: end; margin: .7rem 0; }
+label { display: grid; gap: .2rem; }
+input, select, button { font: inherit; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: .25rem; }
+input[type="search"] { width: 100%; box-sizing: border-box; }
+button { cursor: pointer; }
+button.jump { color: var(--accent); background: transparent; padding: .1rem .25rem; border-color: transparent; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+button.jump:hover, button.jump[aria-current="true"] { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+ul { padding-left: 1.2rem; }
+#matches { padding: 0; list-style: none; }
+#matches li { margin: .3rem 0; }
+small, .muted { display: block; opacity: .8; overflow-wrap: anywhere; }
+code, pre { font-family: ui-monospace, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+pre { background: var(--surface); padding: .8rem; border-radius: .25rem; }
+section { margin-bottom: 1.2rem; }
+summary { cursor: pointer; }
+nav { display: flex; padding: .65rem 1.4rem; gap: .45rem; border-bottom: 1px solid var(--line); }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+#presets { align-items: stretch; }
+#presets button { text-align: left; }
+#orphan-summary { padding: .5rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+#matches > li { padding: .35rem 0; border-top: 1px solid var(--line); }
+[hidden] { display: none !important; }
+@media (max-width: 720px) { .layout { grid-template-columns: minmax(0,1fr); } aside { border-right: 0; border-bottom: 1px solid var(--line); } #matches { max-height: 16rem; overflow: auto; } }
+</style>
+</head>
+<body>
+<header>
+<h1>PHP Gallery Symbol Explorer</h1>
+<div id="revision"></div>
+<details><summary>Coverage and snapshot freshness</summary>
+<div id="coverage"></div>
+<p>This offline snapshot cannot verify the current checkout.</p>
+<code>php -d memory_limit=2G tools/symbol-catalogue/cli.php status
+php -d memory_limit=2G tools/symbol-catalogue/cli.php generate
+php -d memory_limit=2G tools/symbol-catalogue/cli.php html</code>
+<ul id="limitations"></ul>
+</details>
+<label class="controls">Theme <select id="theme"><option value="">System</option><option>light</option><option>dark</option></select></label>
+</header>
+<nav aria-label="Explorer views">
+<button id="all-symbols" aria-pressed="true">All symbols</button>
+<button id="potential-orphans" aria-pressed="false">Potential orphans</button>
+</nav>
+<div class="layout">
+<aside aria-label="Symbol filters">
+<label>Search name, kind, namespace or path <input type="search" id="search" autofocus></label>
+<section id="orphan-review" hidden aria-label="Orphan review">
+<p id="scope"></p>
+<div id="presets" class="controls" aria-label="Review presets">
+<button data-preset="all">All candidates</button>
+<button data-preset="isolated">No known incoming calls</button>
+<button data-preset="disconnected">Disconnected groups</button>
+<button data-preset="cycles">Cycles</button>
+<button data-preset="test">Test-only paths</button>
+</div>
+<p id="orphan-summary"></p>
+<label>Group candidates <select id="group">
+<option value="directory">Directory</option><option value="file">File</option>
+<option value="component">Disconnected component</option><option value="">None</option>
+</select></label>
+</section>
+<details id="advanced"><summary>Advanced filters</summary>
+<div class="controls">
+<label id="scope-control" hidden>Review scope <select id="scope-mode"><option value="">Application</option><option value="production">All production source</option><option value="all">All source contexts</option></select></label>
+<label>Kind <select id="kind"><option value="">All</option></select></label>
+<label>Source context <select id="context"><option value="">All</option></select></label>
+<label>Runtime context <select id="runtime"><option value="">All</option><option value="test-only">Test only</option></select></label>
+<label>Incoming reference context <select id="reference-context"><option value="">All</option></select></label>
+<label>Path contains <input id="path" type="text"></label>
+<label>Incoming calls <select id="incoming"><option value="">All</option><option value="none">None</option><option value="known">Known</option></select></label>
+<label>Reachability <select id="reach"><option value="">All</option><option value="production">Production</option><option value="non_production_only">Non-production roots only</option><option value="no_production_path">No resolved path</option><option value="uncertain">Uncertain</option></select></label>
+<label>References <select id="unresolved"><option value="">All</option><option value="unresolved">Has unresolved</option></select></label>
+<button id="reset">Reset filters</button>
+</div></details>
+<p id="match-count" role="status"></p><ul id="matches"></ul>
+<button id="more" hidden>Show more symbols</button>
+</aside>
+<main id="detail" aria-label="Selected symbol">
+<p>Select a symbol to view its declaration and references.</p>
+</main>
+</div>
+<script id="snapshot" type="application/json"><!-- SNAPSHOT --></script>
+<!-- REFERENCE BLOCKS -->
+<script>
+'use strict';
+const data = JSON.parse(document.getElementById('snapshot').textContent);
+const byId = (id) => document.getElementById(id);
+const symbols = Object.values(data.symbols);
+const pageSize = 35;
+const pageMaximum = 350;
+const edgeLimit = 45;
+const pathLimit = 15;
+const depthMaximum = 20;
+let listingLimit = pageSize;
+let selected = null;
+let orphanMode = false;
+let preset = 'all';
+const filters = ['reference-context', 'search', 'kind', 'context', 'runtime', 'path', 'incoming', 'reach', 'unresolved', 'scope-mode'];
+const presets = [...document.querySelectorAll('[data-preset]')];
+const disconnected = new Map();
+for (const [index, members] of data.components.disconnected.entries()) {
+    if (members.length > 1) for (const id of members) disconnected.set(id, index);
+}
+const cachedBlocks = new Map();
+const blockCacheLimit = 12;
+
+/**
+ * Decode one bounded part of the call graph on demand.
+ * @param {number} offset Reference offset in the canonical index.
+ * @returns {{caller:string,target:string|null,path:string,line:number,kind:string,status:string,reason:string|null,names:string[],evidence:string|null}} Indexed edge.
+ */
+function referenceAt(offset) {
+    const key = Math.floor(offset / data.edge_block_size);
+    let block = cachedBlocks.get(key);
+    if (!block) {
+        block = JSON.parse(byId('edge-block-' + key).textContent);
+        if (cachedBlocks.size === blockCacheLimit) cachedBlocks.delete(cachedBlocks.keys().next().value);
+        cachedBlocks.set(key, block);
+    }
+    return block[offset % data.edge_block_size];
+}
+
+const reachLabels = {
+    production: 'Reachable from known production roots',
+    non_production_only: 'Reachable from non-production roots only',
+    no_production_path: 'No resolved path from known production roots'
+};
+
+/**
+ * Append an element using text-only source rendering.
+ * @param {HTMLElement} parent Destination element.
+ * @param {string} tag Local element name.
+ * @param {string} [value] Literal text.
+ * @returns {HTMLElement} Attached element.
+ */
+function add(parent, tag, value) {
+    const node = document.createElement(tag);
+    if (value !== undefined) node.textContent = value;
+    parent.append(node);
+    return node;
+}
+
+/**
+ * Append a native button for an indexed declaration.
+ * @param {HTMLElement} parent Destination element.
+ * @param {string} id Symbol occurrence identity.
+ * @returns {void}
+ */
+function link(parent, id) {
+    const button = add(parent, 'button', data.symbols[id].name);
+    button.className = 'jump';
+    if (id === selected) button.setAttribute('aria-current', 'true');
+    button.addEventListener('click', () => select(id));
+}
+
+/**
+ * Show the snapshot revision, source coverage and analysis limitations.
+ * @returns {void}
+ */
+function metadata() {
+    const rev = data.revision;
+    byId('revision').textContent = `Commit ${rev.commit} · ${rev.dirty ? 'dirty' : 'clean'} · SHA-256 ${rev.fingerprint}`;
+    const coverage = data.coverage;
+    byId('coverage').textContent = `${coverage.files} files · ${symbols.length} symbols · ${coverage.complete ? 'Source parse complete' : 'Source parse incomplete'} · ${coverage.root_gaps.length} known root gaps`;
+    for (const note of [...data.limitations, ...coverage.root_gaps]) add(byId('limitations'), 'li', note);
+    const uncertainty = coverage.uncertainty;
+    add(byId('limitations'), 'li', `${uncertainty.production_unresolved_executable} unresolved executable references at production-reached sites.`);
+    for (const site of uncertainty.production_unresolved_examples) {
+        add(byId('limitations'), 'li', `${site.path}:${site.line} · ${site.reason} · ${site.evidence || ''}`);
+    }
+}
+
+/**
+ * Render a bounded list matching the current search and filters.
+ * @returns {void}
+ */
+function list() {
+    const term = byId('search').value.toLowerCase().trim();
+    const context = byId('context').value;
+    const runtime = byId('runtime').value;
+    const referenceContext = byId('reference-context').value;
+    const reach = byId('reach').value;
+    const kind = byId('kind').value;
+    const unresolved = byId('unresolved').value;
+    const incoming = byId('incoming').value;
+    const scope = byId('scope-mode').value;
+    const path = byId('path').value;
+    const grouping = byId('group').value;
+    const target = byId('matches');
+    target.replaceChildren();
+    const relevant = symbols.filter(symbol => {
+        if (orphanMode && scope !== 'all' && !symbol.source_contexts.includes('production')) return false;
+        if (orphanMode && !scope && !symbol.path.startsWith('app/')) return false;
+        return (!term || [symbol.name, symbol.kind, symbol.namespace, symbol.path].some(value => value.toLowerCase().includes(term)))
+            && (!kind || kind === symbol.kind) && (!context || symbol.source_contexts.includes(context))
+            && (!runtime || (runtime === 'test-only' ? testOnly(symbol) : symbol.runtime_contexts.includes(runtime)))
+            && (!incoming || (incoming === 'none') === (symbol.incoming_executable === 0))
+            && (!reach || (reach === 'uncertain' ? symbol.uncertain : reach === symbol.reachability))
+            && (!unresolved || symbol.has_unresolved) && (!path || symbol.path.includes(path))
+            && (!referenceContext || (data.reverse[symbol.id] || []).some(offset => {
+                const edge = referenceAt(offset);
+                return execution(edge) && edge.contexts.includes(referenceContext);
+            }));
+    });
+    let groups = new Map();
+    if (orphanMode) {
+        const candidates = relevant.filter(symbol => symbol.reachability !== 'production');
+        const isolated = candidates.filter(symbol => symbol.incoming_executable === 0);
+        const tests = candidates.filter(testOnly);
+        const entries = new Map(candidates.map(symbol => [symbol.id, symbol]));
+        const chains = matchingComponents(data.components.disconnected, entries, true);
+        const cycles = matchingComponents(data.components.cycles, entries, false);
+        const counts = [candidates.length, isolated.length, chains.size, cycles.size, tests.length];
+        for (const [index, button] of presets.entries()) {
+            const caption = button.dataset.caption ?? button.textContent;
+            button.dataset.caption = caption;
+            button.textContent = `${caption} · ${counts[index]} ${index === 2 || index === 3 ? 'groups' : 'symbols'}`;
+            button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
+        }
+        const scopeName = scope === 'all' ? 'All source contexts' : scope === 'production' ? 'Production source' : 'Application source · production';
+        byId('scope').textContent = `${scopeName} · ${kind || 'all kinds'}. Candidates have no known production path.`;
+        const ratio = relevant.length ? `${(100 * candidates.length / relevant.length).toFixed(1)}%` : '—';
+        byId('orphan-summary').textContent = `${candidates.length} of ${relevant.length} matching declarations (${ratio}) · ${isolated.filter(symbol => symbol.kind === 'function').length} isolated functions · ${chains.size} disconnected groups · ${tests.length} test-only symbols. Views overlap. ${candidates.filter(symbol => symbol.uncertain).length} uncertain.`;
+        if (preset === 'disconnected' || preset === 'cycles') {
+            groups = preset === 'cycles' ? cycles : chains;
+        } else {
+            const matches = preset === 'isolated' ? isolated : preset === 'test' ? tests : candidates;
+            for (const symbol of matches) {
+                const component = disconnected.get(symbol.id);
+                const key = grouping === 'directory' ? symbol.path.split('/').slice(0, -1).join('/') || '.'
+                    : grouping === 'file' ? symbol.path
+                    : grouping === 'component' ? (component === undefined ? 'No multi-symbol component' : `Component ${component + 1}`)
+                    : '';
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(symbol);
+            }
+        }
+    } else {
+        groups.set('', relevant);
+    }
+    const grouped = !groups.has('');
+    const count = grouped ? groups.size : groups.get('').length;
+    if (grouped) {
+        for (const [label, rows] of [...groups].slice(0, listingLimit)) {
+            const detail = add(add(target, 'li'), 'details');
+            const testCount = rows.filter(testOnly).length;
+            add(detail, 'summary', `${label} · ${rows.length} matching · ${testCount} test-only`);
+            detail.addEventListener('toggle', () => {
+                if (!detail.open) {
+                    while (detail.children.length > 1) detail.lastElementChild.remove();
+                    return;
+                }
+                if (detail.children.length > 1) return;
+                const host = add(detail, 'ul');
+                let shown = 0;
+                const more = add(detail, 'button', 'Show more members');
+                const append = () => {
+                    for (const symbol of rows.slice(shown, shown + pageSize)) candidateRow(host, symbol);
+                    shown += pageSize;
+                    more.hidden = shown >= rows.length;
+                };
+                more.addEventListener('click', append);
+                append();
+            });
+        }
+    } else {
+        for (const symbol of (groups.get('') || []).slice(0, listingLimit)) candidateRow(target, symbol);
+    }
+    const unit = grouped ? 'groups' : 'symbols';
+    byId('match-count').textContent = count > listingLimit ? `Showing ${listingLimit} of ${count} ${unit}` : `${count} ${unit}`;
+    byId('more').textContent = `Show more ${unit}`;
+    byId('more').hidden = count <= listingLimit || listingLimit >= pageMaximum;
+}
+
+/** Check whether tests are the only known runtime context.
+ * @param {{runtime_contexts:string[]}} symbol Indexed declaration.
+ * @returns {boolean} Whether only test roots reach the symbol.
+ */
+function testOnly(symbol) {
+    return symbol.runtime_contexts.length === 1 && symbol.runtime_contexts[0] === 'test';
+}
+
+/** Project existing components onto the scoped candidates.
+ * @param {string[][]} components Canonical member occurrence IDs.
+ * @param {Map<string,object>} candidates Current candidate declarations by occurrence.
+ * @param {boolean} skipSingletons Whether disconnected singleton groups are omitted.
+ * @returns {Map<string,object[]>} Labels with total membership and scoped members.
+ */
+function matchingComponents(components, candidates, skipSingletons) {
+    const groups = new Map();
+    for (const [index, members] of components.entries()) {
+        if (skipSingletons && members.length === 1) continue;
+        const matching = members.filter(id => candidates.has(id)).map(id => candidates.get(id));
+        if (matching.length) {
+            groups.set(`${skipSingletons ? 'Component' : 'Cycle'} ${index + 1} · ${members.length} total`, matching);
+        }
+    }
+    return groups;
+}
+
+/** Append a compact candidate row with its source and reachability evidence.
+ * @param {HTMLElement} target Destination list.
+ * @param {{id:string,kind:string,path:string,line:number,incoming_executable:number,reachability:string,uncertain:boolean}} symbol Indexed declaration.
+ * @returns {void}
+ */
+function candidateRow(target, symbol) {
+    const row = add(target, 'li');
+    link(row, symbol.id);
+    add(row, 'small', `${symbol.kind} · ${symbol.path}:${symbol.line}`);
+    if (orphanMode) {
+        const component = disconnected.get(symbol.id);
+        add(row, 'small', `${symbol.incoming_executable} incoming · ${reachLabels[symbol.reachability]}${symbol.uncertain ? ' · uncertain' : ''}${component === undefined ? '' : ` · component ${component + 1}`}`);
+    }
+}
+
+/**
+ * Identify edges that contribute possible execution.
+ * @param {{kind:string}} edge Indexed reference.
+ * @returns {boolean} Whether the edge is executable reachability evidence.
+ */
+function execution(edge) {
+    return ['executable_call', 'include', 'callable_registration'].includes(edge.kind);
+}
+
+/**
+ * Append a reference with its location and resolution evidence.
+ * @param {HTMLElement} parent Reference list.
+ * @param {{path:string,line:number,kind:string,status:string,reason:string|null,names:string[],evidence:string|null}} edge Indexed reference.
+ * @param {string|null} target Occurrence that can be opened.
+ * @returns {HTMLElement} Reference list item.
+ */
+function edgeRow(parent, edge, target) {
+    const row = add(parent, 'li');
+    if (target) link(row, target);
+    else add(row, 'span', edge.names.join(', ') || edge.evidence || edge.reason);
+    add(row, 'small', `${edge.kind} · ${edge.status}${edge.reason ? ' · ' + edge.reason : ''} · ${edge.path}:${edge.line}`);
+    if (edge.evidence && target) add(row, 'small', edge.evidence);
+    for (const assignment of edge.visible_callable_assignments || []) {
+        add(row, 'small', `Visible assignment at line ${assignment.line} · ${assignment.names.join(', ')}`);
+    }
+    return row;
+}
+
+/**
+ * Render bounded direct references or a dependency tree.
+ * @param {HTMLElement} parent Destination element.
+ * @param {string} id Selected occurrence.
+ * @param {string} direction Forward or reverse.
+ * @param {number} depth Maximum displayed distance.
+ * @returns {void}
+ */
+function relationships(parent, id, direction, depth) {
+    let count = 0;
+    let truncated = false;
+    const reverse = direction === 'reverse';
+    const tree = add(parent, 'ul');
+    /**
+     * Render one branch with its own cycle boundary.
+     * @param {HTMLElement} host Parent reference list.
+     * @param {string} current Symbol occurrence.
+     * @param {number} remaining Remaining edges in this branch.
+     * @param {Set<string>} branch Occurrences already displayed on this branch.
+     * @returns {void}
+     */
+    function expand(host, current, remaining, branch) {
+        for (const offset of data[direction][current] || []) {
+            const edge = referenceAt(offset);
+            const target = reverse ? edge.caller : edge.target;
+            if (count >= edgeLimit || remaining === 0) {
+                truncated = true;
+                return;
+            }
+            count++;
+            const row = edgeRow(host, edge, target);
+            if (target && branch.has(target)) {
+                add(row, 'small', 'Cycle on this path');
+            } else if (target && execution(edge) && data[direction][target]?.length) {
+                if (remaining > 1) expand(add(row, 'ul'), target, remaining - 1, new Set([...branch, target]));
+                else if (depth > 1) truncated = true;
+            }
+        }
+    }
+    expand(tree, id, depth, new Set([id]));
+    if (truncated) add(parent, 'p', 'Results truncated at the depth or result limit.');
+    if (!count) add(parent, 'p', 'No indexed references in this direction.');
+}
+
+/**
+ * Display a shortest resolved execution path from each bounded production root.
+ * @param {HTMLElement} parent Destination element.
+ * @param {string} id Destination occurrence.
+ * @param {number} maxDepth Maximum number of edges in a path.
+ * @returns {void}
+ */
+function paths(parent, id, maxDepth) {
+    const queue = [[id, 0]];
+    const next = new Map([[id, null]]);
+    let truncated = false;
+    for (const [current, depth] of queue) {
+        for (const offset of data.reverse[current] || []) {
+            const edge = referenceAt(offset);
+            if (!execution(edge) || next.has(edge.caller)) continue;
+            if (depth >= maxDepth) {
+                truncated = true;
+                continue;
+            }
+            next.set(edge.caller, edge);
+            queue.push([edge.caller, depth + 1]);
+        }
+    }
+    let count = 0;
+    for (const root of data.roots) {
+        if (root.context !== 'production' || !next.has(root.id)) continue;
+        if (count >= pathLimit) {
+            truncated = true;
+            break;
+        }
+        count++;
+        add(parent, 'h3', root.evidence);
+        link(parent, root.id);
+        const chain = add(parent, 'ul');
+        let edge = next.get(root.id);
+        while (edge) {
+            edgeRow(chain, edge, edge.target);
+            edge = next.get(edge.target);
+        }
+    }
+    if (!count) add(parent, 'p', 'No resolved production path within this depth.');
+    if (truncated) add(parent, 'p', 'Some paths lie beyond the depth or result limit.');
+}
+
+/**
+ * Open a declaration and update reference views and keyboard focus.
+ * @param {string} id Symbol occurrence to open.
+ * @returns {void}
+ */
+function select(id) {
+    selected = id;
+    const symbol = data.symbols[id];
+    const main = byId('detail');
+    main.replaceChildren();
+    const title = add(main, 'h2', symbol.name);
+    title.tabIndex = -1;
+    title.focus();
+    add(main, 'p', `${symbol.kind} · ${symbol.path}:${symbol.line}–${symbol.end_line}`);
+    add(main, 'p', `${reachLabels[symbol.reachability]}${symbol.uncertain ? ' · Uncertain reachability' : ''} · ${symbol.contexts.join(', ')}`);
+    add(main, 'p', `Source: ${symbol.source_contexts.join(', ')} · Runtime roots: ${symbol.runtime_contexts.join(', ') || 'none found'} · ${symbol.incoming_executable} incoming executable references`);
+    if (symbol.uncertain) {
+        const uncertainty = data.coverage.uncertainty;
+        if (uncertainty.root_coverage_incomplete) add(main, 'p', 'Known entry-point coverage is incomplete. See snapshot coverage.');
+        if (uncertainty.production_unresolved_executable) add(main, 'p', `${uncertainty.production_unresolved_executable} unresolved executable references at production-reached sites affect global certainty. Local evidence appears below.`);
+    }
+    add(main, 'small', 'External consumers may be absent from this snapshot.');
+    if (symbol.signature) add(main, 'pre', symbol.signature);
+    if (symbol.phpdoc) add(main, 'pre', symbol.phpdoc);
+    if (symbol.has_unresolved) {
+        const panel = add(main, 'details');
+        add(panel, 'summary', 'Local unresolved references');
+        panel.addEventListener('toggle', () => {
+            if (!panel.open || panel.children.length > 1) return;
+            const offsets = (data.forward[id] || []).filter(offset => referenceAt(offset).status === 'unresolved');
+            const host = add(panel, 'ul');
+            for (const offset of offsets.slice(0, edgeLimit)) edgeRow(host, referenceAt(offset), null);
+            if (offsets.length > edgeLimit) add(panel, 'small', `Showing ${edgeLimit} of ${offsets.length} references.`);
+        });
+    }
+    if (Object.keys(symbol.relationships).length) add(main, 'pre', JSON.stringify(symbol.relationships, null, 2));
+    for (const [direction, caption] of [['reverse', 'Direct callers and incoming references'], ['forward', 'Direct callees and outgoing references']]) {
+        const section = add(main, 'section');
+        add(section, 'h3', caption);
+        relationships(section, id, direction, 1);
+    }
+    const panel = add(main, 'section');
+    add(panel, 'h3', 'Dependency traversal');
+    const controls = add(panel, 'div');
+    controls.className = 'controls';
+    const direction = add(add(controls, 'label', 'Direction'), 'select');
+    for (const [value, caption] of [['forward', 'Dependencies'], ['reverse', 'Dependents']]) add(direction, 'option', caption).value = value;
+    const depth = add(add(controls, 'label', 'Depth'), 'input');
+    Object.assign(depth, {type: 'number', min: 1, max: depthMaximum, value: 3});
+    const result = add(panel, 'div');
+    const rootPanel = add(main, 'details');
+    add(rootPanel, 'summary', 'Paths from production entry points');
+    const pathResults = add(rootPanel, 'div');
+    /**
+     * Refresh the selected traversal and any open production path view.
+     * @returns {void}
+     */
+    function render() {
+        const bound = Math.max(1, Math.min(depthMaximum, Math.floor(Number(depth.value)) || 1));
+        result.replaceChildren();
+        relationships(result, id, direction.value, bound);
+        pathResults.replaceChildren();
+        if (rootPanel.open) paths(pathResults, id, bound);
+    }
+    direction.addEventListener('change', render);
+    depth.addEventListener('change', render);
+    rootPanel.addEventListener('toggle', render);
+    render();
+}
+
+/** Reset the filters and list window for the selected mode.
+ * @returns {void}
+ */
+function resetFilters() {
+    for (const id of filters) byId(id).value = '';
+    if (orphanMode) byId('kind').value = 'function';
+    byId('group').value = 'directory';
+    preset = 'all';
+    listingLimit = pageSize;
+    list();
+}
+
+/** Open the all-symbol or orphan-review mode with its initial scope.
+ * @param {boolean} review Whether to open orphan review.
+ * @returns {void}
+ */
+function mode(review) {
+    orphanMode = review;
+    byId('all-symbols').setAttribute('aria-pressed', String(!review));
+    byId('potential-orphans').setAttribute('aria-pressed', String(review));
+    byId('orphan-review').hidden = !review;
+    byId('scope-control').hidden = !review;
+    byId('advanced').open = false;
+    resetFilters();
+}
+
+metadata();
+for (const kind of [...new Set(symbols.map(symbol => symbol.kind))].sort()) add(byId('kind'), 'option', kind);
+for (const context of [...new Set(symbols.flatMap(symbol => symbol.contexts))].sort()) {
+    add(byId('context'), 'option', context);
+    add(byId('runtime'), 'option', context);
+    add(byId('reference-context'), 'option', context);
+}
+for (const id of [...filters, 'group']) {
+    byId(id).addEventListener('input', () => { listingLimit = pageSize; list(); });
+}
+for (const button of presets) {
+    button.addEventListener('click', () => { preset = button.dataset.preset; listingLimit = pageSize; list(); });
+}
+byId('all-symbols').addEventListener('click', () => mode(false));
+byId('potential-orphans').addEventListener('click', () => mode(true));
+byId('reset').addEventListener('click', resetFilters);
+byId('more').addEventListener('click', () => { listingLimit = Math.min(pageMaximum, listingLimit + pageSize); list(); });
+byId('theme').addEventListener('change', (event) => { document.documentElement.dataset.theme = event.target.value; });
+list();
+</script>
+</body>
+</html>

@@ -170,17 +170,6 @@ function admin_gallery_report_enrich_database_table_rows(
 }
 
 /**
- * Quote a database identifier for report-only exact count queries.
- *
- * @param string $identifier Identifier value.
- * @return string Quoted identifier.
- */
-function admin_gallery_report_quote_identifier(string $identifier): string
-{
-    return '`' . str_replace('`', '``', $identifier) . '`';
-}
-
-/**
  * Return row counts for known application tables.
  *
  * @return array<int, array<string, mixed>> Table count rows.

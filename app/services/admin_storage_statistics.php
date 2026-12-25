@@ -146,34 +146,6 @@ const ADMIN_STORAGE_STATISTICS_DEFAULT_GROUP_ROW_LIMIT = 8;
 require_once __DIR__ . '/admin_storage_statistics/jobs.php';
 
 /**
- * Return detailed storage statistics for dashboard rendering.
- *
- * Source-file sizes come from the images table. Generated thumbnail and DNG
- * display-master sizes come from bounded filesystem checks against expected
- * derivative paths only, so random cache files are not counted as photos.
- *
- * @param bool $forceRefresh Force refresh value.
- * @return array<string,mixed> Detailed storage model, or an empty array when a non-forced refresh has no matching cached snapshot.
- */
-function admin_storage_statistics(bool $forceRefresh = false): array
-{
-    $fingerprint = admin_storage_statistics_fingerprint();
-    if (!$forceRefresh) {
-        $cached = admin_storage_statistics_cache_read($fingerprint);
-        if ($cached !== null) {
-            $cached['cache_hit'] = true;
-            return $cached;
-        }
-        return [];
-    }
-
-    $statistics = admin_storage_statistics_build($fingerprint);
-    admin_storage_statistics_cache_write($statistics);
-    $statistics['cache_hit'] = false;
-    return $statistics;
-}
-
-/**
  * Return the most recent cached storage statistics without rebuilding them.
  *
  * @param bool $allowStale Allow stale flag.
@@ -231,39 +203,6 @@ function admin_storage_statistics_fingerprint(): string
         (string) ($galleryRow['newest_gallery_update'] ?? ''),
         (string) app_setting('gallery_attachment_storage_revision', ''),
     ]));
-}
-
-/**
- * Read cached storage statistics when they match the current fingerprint.
- *
- * @param string $fingerprint Fingerprint value.
- * @return array<string,mixed>|null Matching cached statistics, or null when the fingerprint/storage data is unavailable.
- */
-function admin_storage_statistics_cache_read(string $fingerprint): ?array
-{
-    if (
-        $fingerprint === ''
-        || !function_exists('Gallery\\Services\\app_setting')
-    ) {
-        return null;
-    }
-
-    $raw = app_setting(ADMIN_STORAGE_STATISTICS_CACHE_KEY, '');
-    if (!is_string($raw) || trim($raw) === '') {
-        return null;
-    }
-
-    $decoded = json_decode($raw, true);
-    if (!is_array($decoded)) {
-        return null;
-    }
-
-    if ((string) ($decoded['fingerprint'] ?? '') !== $fingerprint) {
-        return null;
-    }
-
-    $decoded['cache_stale'] = false;
-    return $decoded;
 }
 
 /**
@@ -349,22 +288,6 @@ function admin_storage_statistics_image_rows_after_id(
         $hasDerivativeVersion,
         $displayMastersOnly,
     );
-}
-
-/**
- * Return the SQL expression for the thumbnail derivative version image column.
- *
- * @return string SQL expression.
- */
-function admin_storage_statistics_image_derivative_version_select(): string
-{
-    if (
-        function_exists('Gallery\Services\db_column_exists')
-        && db_column_exists('images', 'thumbnail_derivative_version')
-    ) {
-        return 'COALESCE(i.thumbnail_derivative_version, 1)';
-    }
-    return '1';
 }
 
 /**
@@ -540,33 +463,6 @@ function admin_storage_statistics_compact_source_summary(array $source): array
             'bytes',
         ),
     ];
-}
-
-/**
- * Aggregate generated thumbnail and display-master statistics from expected paths.
- *
- * @param array<int,array<string,mixed>> $rows Image rows used to locate generated thumbnails and DNG display masters.
- * @return array<string,mixed> Generated-media byte/count totals, scan errors, and type groups.
- */
-function admin_storage_statistics_generated_media_summary(array $rows): array
-{
-    $summary = admin_storage_statistics_initial_generated_summary();
-    $thumbnailMetadataUsed =
-        admin_storage_statistics_thumbnail_metadata_available();
-    foreach ($rows as $row) {
-        if ($thumbnailMetadataUsed) {
-            admin_storage_statistics_accumulate_display_master_media_row(
-                $summary,
-                $row,
-            );
-        } else {
-            admin_storage_statistics_accumulate_generated_media_row(
-                $summary,
-                $row,
-            );
-        }
-    }
-    return $summary;
 }
 
 /**

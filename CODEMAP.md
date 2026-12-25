@@ -27,6 +27,14 @@ ownership.
 | Cache or maintenance | `app/services/cache_lifecycle.php`, `app/services/cache_lifecycle_storage.php`, `app/services/maintenance_center.php` | [Cache maintenance](docs/CACHE_MAINTENANCE.md), [request scheduler](docs/REQUEST_SCHEDULER.md) | Registered maintenance, cache, and bounded scheduler regressions |
 | Galleries or operations | Controllers/services under `app/` | [Gallery workflows](docs/GALLERY_WORKFLOWS.md), [consistency](docs/GALLERY_CONSISTENCY.md), [concurrency](docs/GALLERY_EDIT_CONCURRENCY.md) | Registered functional, admission and concurrency regressions |
 
+## PHP source navigation
+
+For unfamiliar PHP or dependency analysis, consider the [symbol catalogue](tools/symbol-catalogue/README.md).
+Run CLI `status` first and generate only when missing or stale. Use bounded `search`, `symbol`,
+`callers`, `callees` and `impact` queries before editing a shared symbol. Verify decisive behavior
+in source. Unresolved references remain possible dependencies, and absence of a known root path
+is review evidence only. Refresh after source changes before relying on the index again.
+
 ## WinApp source ownership
 
 | Task | Owner | Contract |

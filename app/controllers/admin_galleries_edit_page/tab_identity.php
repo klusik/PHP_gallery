@@ -50,7 +50,6 @@ use function Gallery\Services\t;
 use function Gallery\Services\tag_names_for_entity;
 use function Gallery\Views\view_render_admin_gallery_date_range_fields;
 use function Gallery\Views\view_render_admin_gallery_identity_tab;
-use function Gallery\Views\view_render_admin_gallery_smart_attachments;
 use function Gallery\Views\view_render_admin_openai_text_assist_tool;
 use function Gallery\Views\view_render_content_localization_fields;
 
@@ -372,19 +371,4 @@ function admin_edit_gallery_smart_gallery_attachments_view_model(array $gallery)
             ),
         ],
     ];
-}
-
-/**
- * Render the Smart Gallery attachment card inside the Identity tab.
- *
- * @param array<string, mixed> $gallery Gallery row being edited.
- * @return void Renders the attachment card when its view model is available.
- */
-function admin_edit_gallery_render_smart_gallery_attachments(array $gallery): void
-{
-    $viewModel =
-        admin_edit_gallery_smart_gallery_attachments_view_model($gallery);
-    if ($viewModel !== null) {
-        view_render_admin_gallery_smart_attachments($viewModel);
-    }
 }

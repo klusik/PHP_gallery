@@ -487,14 +487,3 @@ function admin_test_run_cache_control_analysis(array $headers): array
         'reasons' => array_values(array_unique($reasons)),
     ];
 }
-
-/**
- * Return true when response headers contain contradictory cache directives.
- *
- * @param array<mixed> $headers Header lines or name/value map.
- * @return bool True when contradictory freshness or storage directives exist.
- */
-function admin_test_run_cache_control_conflict(array $headers): bool
-{
-    return !empty(admin_test_run_cache_control_analysis($headers)['conflict']);
-}

@@ -964,31 +964,6 @@ function thumbnail_readonly_existing_response_file(
 }
 
 /**
- * Return true when a generated thumbnail file has valid geometry.
- *
- * @param array<string,mixed> $image Persisted source image row.
- * @param array<string,mixed> $gallery Owning gallery row used to resolve the source path.
- * @param int $size Size value.
- * @param string $path Filesystem path.
- * @return bool True when the condition matches.
- */
-function thumbnail_response_file_has_valid_geometry(
-    array $image,
-    array $gallery,
-    int $size,
-    string $path,
-): bool {
-    // $status stores the reusable geometry decision for callers that still need a boolean.
-    $status = thumbnail_response_file_geometry_status(
-        $image,
-        $gallery,
-        $size,
-        $path,
-    );
-    return !empty($status['valid']);
-}
-
-/**
  * Resolve, validate, repair, and record one concrete thumbnail response file.
  *
  * This is the single direct-view resolver used by public thumbnail streaming. The

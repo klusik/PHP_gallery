@@ -38,7 +38,6 @@ namespace Gallery\Core;
 
 use PDO;
 use RuntimeException;
-use function Gallery\Controllers\shared_layout_branding_model;
 use function Gallery\Controllers\shared_layout_browser_i18n_asset_url;
 use function Gallery\Controllers\shared_layout_browser_i18n_model;
 use function Gallery\Controllers\shared_layout_footer_model;
@@ -55,15 +54,12 @@ use function Gallery\Services\dng_conversion_supported;
 use function Gallery\Services\favicon_asset_url;
 use function Gallery\Services\feature_flag_enabled;
 use function Gallery\Services\find_gallery;
-use function Gallery\Services\gallery_branding_asset_url;
-use function Gallery\Services\gallery_branding_schema_ready;
 use function Gallery\Services\gallery_cover_collage_images;
 use function Gallery\Services\gallery_cover_image;
 use function Gallery\Services\gallery_nsfw_requirement;
 use function Gallery\Services\heic_conversion_supported;
 use function Gallery\Services\image_nsfw_restricted;
 use function Gallery\Services\public_gallery_metadata;
-use function Gallery\Services\public_gallery_sitemap_entries;
 use function Gallery\Services\public_render_profile_count;
 use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
 use function Gallery\Services\public_sitemap_entries;
@@ -71,7 +67,6 @@ use function Gallery\Services\public_sitemap_image_last_modified;
 use function Gallery\Services\public_sitemap_lastmod;
 use function Gallery\Services\site_name;
 use function Gallery\Services\t;
-use function Gallery\Services\theme_branding_asset_url;
 use function Gallery\Services\theme_favorite_gallery_navigation_items;
 use function Gallery\Services\theme_page_width_mode;
 use function Gallery\Services\theme_settings;
@@ -113,102 +108,6 @@ use function Gallery\Views\view_render_public_seo_tags;
 require_once __DIR__ . '/request_data.php';
 
 /**
- * Return optional artwork for the shared public header.
- *
- * @param string $siteName Original site name supplied by the header caller.
- * @param ?array<string,mixed> $currentGallery Current gallery row, or null outside a gallery page.
- * @param bool $publicOnly Whether branding assets must follow public visibility policy.
- * @param string $bodyClass Body class that determines whether public branding is shown.
- * @return array{banner_url:string,logo_url:string,separator_url:string} Prepared public header artwork URLs.
- */
-function public_header_branding_model(
-    string $siteName,
-    ?array $currentGallery = null,
-    bool $publicOnly = true,
-    string $bodyClass = 'public-page',
-): array {
-    if (function_exists('Gallery\Controllers\shared_layout_branding_model')) {
-        return shared_layout_branding_model(
-            $currentGallery,
-            $publicOnly,
-            $bodyClass,
-        );
-    }
-    // $model stores URLs used by render_header without forcing callers to know the branding precedence.
-    $model = [
-        'banner_url' => '',
-        'logo_url' => '',
-        'separator_url' => '',
-    ];
-    if ($bodyClass !== 'public-page') {
-        return $model;
-    }
-    if (
-        $currentGallery !== null
-        && function_exists('Gallery\\Services\\gallery_branding_schema_ready')
-        && gallery_branding_schema_ready()
-    ) {
-        // Per-gallery artwork overrides Theme fallback artwork on that gallery page.
-        $model['banner_url'] = gallery_branding_asset_url(
-            $currentGallery,
-            'banner',
-            $publicOnly,
-        );
-        $model['logo_url'] = gallery_branding_asset_url(
-            $currentGallery,
-            'logo',
-            $publicOnly,
-        );
-        $model['separator_url'] = gallery_branding_asset_url(
-            $currentGallery,
-            'separator',
-            $publicOnly,
-        );
-    }
-    if (
-        $model['banner_url'] === ''
-        && function_exists('Gallery\\Services\\theme_branding_asset_url')
-    ) {
-        $model['banner_url'] = theme_branding_asset_url('banner');
-    }
-    if (
-        $model['separator_url'] === ''
-        && function_exists('Gallery\\Services\\theme_branding_asset_url')
-    ) {
-        $model['separator_url'] = theme_branding_asset_url('separator');
-    }
-    return $model;
-}
-
-/**
- * Render configured favorite gallery shortcut links for fallback header rendering.
- *
- * @param array<int, array<string, mixed>> $items Resolved favorite gallery navigation items.
- * @return string Favorite gallery anchor markup, or an empty string when none are configured.
- */
-function favorite_gallery_nav_html(array $items): string
-{
-    // $html stores the compact anchor list inserted into the shared header nav.
-    $html = '';
-    foreach ($items as $item) {
-        // $url stores the final public gallery URL for one configured shortcut.
-        $url = trim((string) ($item['url'] ?? ''));
-        // $title stores the button label, normally the gallery title.
-        $title = trim((string) ($item['title'] ?? ''));
-        if ($url === '' || $title === '') {
-            continue;
-        }
-        $html .=
-            '<a class="nav-favorite-gallery" href="'
-            . e($url)
-            . '">'
-            . e($title)
-            . '</a>';
-    }
-    return $html;
-}
-
-/**
  * Prepare request-aware shared header data and render the document header.
  *
  * @param string $title Page title passed to the shared presentation view.
@@ -242,17 +141,6 @@ function render_header(
         $headExtras,
     );
     view_render_header($title, $model, $requestUri, $page);
-}
-
-/**
- * Replace buffered head markup for the next rendered page.
- *
- * @param string $html Trusted server-generated markup to emit in the next head.
- * @return void Replace any head markup previously buffered for this request.
- */
-function set_cms_head_extras(string $html): void
-{
-    $GLOBALS['cms_head_extras'] = $html;
 }
 
 /**

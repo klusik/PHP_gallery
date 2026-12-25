@@ -577,35 +577,6 @@ function view_render_admin_subtab_panel(
 }
 
 /**
- * Handle view render admin feature flag.
- *
- * Used by server-rendered view helpers.
- *
- * @param bool $enabled Enabled flag.
- * @param string $symbolHtml Symbol html HTML markup.
- * @param string $label Label value.
- * @return string Text result for the caller.
- */
-function view_render_admin_feature_flag(
-    bool $enabled,
-    string $symbolHtml,
-    string $label,
-): string {
-    if (!$enabled) {
-        return '';
-    }
-    return (
-        '<span class="admin-flag is-enabled" title="'
-            . e($label)
-            . '" aria-label="'
-            . e($label)
-            . '">'
-            . $symbolHtml
-            . '</span>'
-    );
-}
-
-/**
  * Render the thumbnail maintenance notice when repairs are needed.
  *
  * Used by server-rendered view helpers.

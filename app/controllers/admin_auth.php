@@ -309,16 +309,6 @@ function cms_save_password_reset_settings(array $input): array
 }
 
 /**
- * Return true when the password reset token table exists.
- *
- * @return bool True when the condition matches.
- */
-function cms_password_reset_schema_ready(): bool
-{
-    return schema_inspection_is_available(auth_password_reset_schema_status());
-}
-
-/**
  * Remove expired or already used password reset rows so the table stays small.
  *
  * @return void No value; expired and used reset tokens are removed when schema is available.
@@ -393,110 +383,6 @@ function cms_password_reset_url(string $selector, string $token): string
         'selector' => $selector,
         'token' => $token,
     ]));
-}
-
-/**
- * Return a privacy-safe masked email string for diagnostic logs.
- *
- * @param string $email Email value.
- * @return string Text result for the caller.
- */
-function cms_mask_email_for_log(string $email): string
-{
-    return \Gallery\Services\cms_mask_email_for_log($email);
-}
-
-/**
- * Sanitize a mail header value so user-controlled newlines cannot inject extra headers.
- *
- * @param string $value Value to process.
- * @return string Text result for the caller.
- */
-function cms_mail_header_value(string $value): string
-{
-    return \Gallery\Services\cms_mail_header_value($value);
-}
-
-/**
- * Read one SMTP response and return its numeric code plus raw lines for diagnostics.
- *
- * @param resource $socket Connected SMTP stream used to read the server response.
- * @return array<string,mixed> Configured settings or bounded delivery metadata for the caller.
- */
-function cms_smtp_read_response(mixed $socket): array
-{
-    return \Gallery\Services\cms_smtp_read_response($socket);
-}
-
-/**
- * Send an SMTP command and validate the response code.
- *
- * @param resource $socket Connected SMTP stream used to read the server response. PHP 8.1 has no native
- *     stream-resource type, so the signature uses `mixed` without narrowing
- *     the existing accepted input type.
- * @param string $command SMTP command line sent to the connected server.
- * @param list<int> $expectedCodes SMTP response codes accepted for this command.
- * @param array{
- *     sent:bool,
- *     transport:string,
- *     enabled:bool,
- *     reason:string,
- *     recipient_masked:string,
- *     from_email_masked:string,
- *     expires_at:string,
- *     smtp_host?:string,
- *     smtp_port?:int,
- *     smtp_encryption?:string,
- *     smtp_username_set?:bool,
- *     smtp_password_set?:bool,
- *     smtp_stage?:string,
- *     smtp_last_code?:int,
- *     smtp_last_response?:list<string>,
- *     smtp_errno?:int
- * } $details Delivery diagnostics updated with this command's response.
- * @param string $stage Bounded SMTP operation label recorded in delivery diagnostics.
- * @return bool True when the SMTP response code is in the accepted code list.
- */
-function cms_smtp_command(
-    mixed $socket,
-    string $command,
-    array $expectedCodes,
-    array &$details,
-    string $stage,
-): bool {
-    return \Gallery\Services\cms_smtp_command(
-        $socket,
-        $command,
-        $expectedCodes,
-        $details,
-        $stage,
-    );
-}
-
-/**
- * Send a plain text message through an explicitly configured SMTP server.
- *
- * @param array<string,mixed> $settings Settings used by this workflow.
- * @param string $recipient Recipient value.
- * @param string $subject Subject value.
- * @param string $body Body value.
- * @param array<string,mixed> $details Details value.
- * @return bool True when the condition matches.
- */
-function cms_send_smtp_email(
-    array $settings,
-    string $recipient,
-    string $subject,
-    string $body,
-    array &$details,
-): bool {
-    return \Gallery\Services\cms_send_smtp_email(
-        $settings,
-        $recipient,
-        $subject,
-        $body,
-        $details,
-    );
 }
 
 /**

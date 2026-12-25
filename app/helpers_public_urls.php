@@ -38,8 +38,6 @@ namespace Gallery\Core;
 
 use PDO;
 use RuntimeException;
-use function Gallery\Controllers\public_gallery_json_ld_view_model;
-use function Gallery\Controllers\public_seo_tags_view_model;
 use function Gallery\Services\app_setting;
 use function Gallery\Services\application_update_nav_label;
 use function Gallery\Services\application_update_pending;
@@ -60,10 +58,8 @@ use function Gallery\Services\heic_conversion_supported;
 use function Gallery\Services\image_nsfw_restricted;
 use function Gallery\Services\public_gallery_metadata;
 use function Gallery\Services\gallery_description_metadata_text;
-use function Gallery\Services\public_gallery_sitemap_entries;
 use function Gallery\Services\public_render_profile_count;
 use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
-use function Gallery\Services\public_sitemap_entries;
 use function Gallery\Core\public_visual_preview_url;
 use function Gallery\Services\public_sitemap_image_last_modified;
 use function Gallery\Services\public_sitemap_lastmod;
@@ -95,23 +91,8 @@ use function Gallery\Views\view_render_admin_tab_panel;
 use function Gallery\Views\view_render_admin_tabs;
 use function Gallery\Views\view_render_browser_i18n_script;
 use function Gallery\Views\view_render_footer;
-use function Gallery\Views\view_render_gallery_json_ld;
 use function Gallery\Views\view_render_header;
-use function Gallery\Views\view_render_link_tag;
-use function Gallery\Views\view_render_meta_tag;
 use function Gallery\Views\view_render_missing_admin_email_notice;
-use function Gallery\Views\view_render_public_seo_tags;
-
-/**
- * Encode one relative gallery path for clean public URLs while preserving slashes.
- *
- * @param string $folderPath Folder path filesystem path.
- * @return string Encoded public route segment with slash hierarchy preserved.
- */
-function gallery_public_path_segment(string $folderPath): string
-{
-    return public_path_segment($folderPath);
-}
 
 /**
  * Build a compact presentation destination in the installation's route mode.
@@ -468,20 +449,6 @@ function gallery_seo_title(array $gallery): string
 }
 
 /**
- * Return the best public description for one gallery page.
- *
- * @param array{folder_path?:string,title?:string,description?:string,_content_localization?:array{title?:string,description?:string}} $gallery Gallery metadata fields used for the localized public description.
- * @return string Plain-text public gallery description with the resolved title as its final fallback.
- */
-function gallery_seo_description(array $gallery): string
-{
-    // $metadata stores an intermediate value used by the surrounding gallery workflow.
-    $metadata = public_gallery_metadata($gallery);
-    $description = gallery_description_metadata_text($metadata['description']);
-    return $description !== '' ? $description : $metadata['title'];
-}
-
-/**
  * Build safe alt text for one gallery image.
  *
  * @param array{description?:string|null,title?:string|null,filename?:string|null} $image Caption, authored title and filename-comparison fields.
@@ -742,116 +709,4 @@ function social_preview_cache_busted_url(string $url, string $filePath): string
     unset($filePath);
 
     return $url;
-}
-
-/**
- * Emit one meta tag followed by a newline so crawler diagnostics are readable.
- *
- * @param string $attributeName Raw HTML meta attribute name inserted by the view.
- * @param string $attributeValue Raw value escaped by the SEO view for its attribute.
- * @param string $content Raw content escaped by the SEO view for the meta tag.
- * @return void Delegate rendering; the view escapes attribute value and content.
- * @throws RuntimeException If the SEO view function has not been loaded.
- */
-function render_meta_tag(
-    string $attributeName,
-    string $attributeValue,
-    string $content,
-): void {
-    if (!function_exists('Gallery\Views\view_render_meta_tag')) {
-        throw new RuntimeException(
-            'SEO meta-tag view is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    view_render_meta_tag($attributeName, $attributeValue, $content);
-}
-
-/**
- * Emit one link tag followed by a newline so crawler diagnostics are readable.
- *
- * @param string $rel Raw link relation escaped by the SEO view.
- * @param string $href Raw destination escaped by the SEO view for the `href`.
- * @return void Delegate rendering; the view escapes the relation and destination.
- * @throws RuntimeException If the SEO view function has not been loaded.
- */
-function render_link_tag(string $rel, string $href): void
-{
-    if (!function_exists('Gallery\Views\view_render_link_tag')) {
-        throw new RuntimeException(
-            'SEO link-tag view is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    view_render_link_tag($rel, $href);
-}
-
-/**
- * Render SEO tags for a gallery page.
- *
- * @param array{id?:int|string|null,parent_id?:int|string|null,nsfw_enabled?:int|string|null,title?:string|null,description?:string|null,slug?:string|null,url_path?:string|null,folder_path?:string|null} $gallery Gallery identity, public route, inherited NSFW, title, and description fields used by metadata preparation.
- * @param array<int,array{id?:int|string|null,gallery_id?:int|string|null,nsfw_enabled?:int|string|null,url_slug?:string|null,filename?:string|null,description?:string|null,title?:string|null,relative_path?:string|null,visibility?:string|null,checksum_sha256?:string|null,modified_at?:string|null,file_size?:int|string|null,relative_path_hash?:string|null,thumbnail_derivative_version?:int|string|null,width?:int|string|null,height?:int|string|null}> $images Public image rows considered for the social preview image.
- * @return void Prepare and render the public SEO metadata tags.
- * @throws RuntimeException If the SEO view function has not been loaded.
- */
-function render_public_seo_tags(array $gallery, array $images = []): void
-{
-    if (!function_exists('Gallery\Views\view_render_public_seo_tags')) {
-        throw new RuntimeException(
-            'Public SEO view is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    view_render_public_seo_tags(public_seo_tags_view_model($gallery, $images));
-}
-
-/**
- * Render JSON-LD for one gallery page.
- *
- * The caller intentionally passes only the images rendered on the current public
- * page. Full-gallery lightbox ordering is handled by hidden source nodes in the
- * body, while crawler metadata stays capped to the visible pagination slice so
- * large galleries do not perform thumbnail resolution for every image during a
- * normal request.
- *
- * @param array{id?:int|string|null,parent_id?:int|string|null,nsfw_enabled?:int|string|null,title?:string|null,description?:string|null,slug?:string|null,url_path?:string|null,folder_path?:string|null} $gallery Gallery identity, public route, inherited NSFW, title, and description fields used by metadata preparation.
- * @param array<int,array{id?:int|string|null,gallery_id?:int|string|null,nsfw_enabled?:int|string|null,url_slug?:string|null,filename?:string|null,description?:string|null,title?:string|null,relative_path?:string|null,visibility?:string|null,checksum_sha256?:string|null,modified_at?:string|null,file_size?:int|string|null,relative_path_hash?:string|null,thumbnail_derivative_version?:int|string|null,width?:int|string|null,height?:int|string|null}> $images Images rendered on the current public page, in display order.
- * @param array<int,array{seo_content_url?:string,seo_thumbnail_url?:string}> $publicMediaManifest Request-local SEO media URLs keyed by image id.
- * @return void Prepare and render JSON-LD for the current gallery page.
- * @throws RuntimeException If the JSON-LD view function has not been loaded.
- */
-function render_gallery_json_ld(
-    array $gallery,
-    array $images = [],
-    array $publicMediaManifest = [],
-): void {
-    if (!function_exists('Gallery\Views\view_render_gallery_json_ld')) {
-        throw new RuntimeException(
-            'Gallery JSON-LD view is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    view_render_gallery_json_ld(public_gallery_json_ld_view_model(
-        $gallery,
-        $images,
-        $publicMediaManifest,
-    ));
-}
-
-/**
- * Prepare public sitemap entries and delegate their XML output to the SEO view.
- *
- * @return void Render the generated sitemap XML response body.
- * @throws RuntimeException If the sitemap view function has not been loaded.
- */
-function output_sitemap_xml(): void
-{
-    if (!function_exists('Gallery\Views\view_render_sitemap_xml')) {
-        throw new RuntimeException(
-            'Sitemap XML view is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    $entries = function_exists('Gallery\Services\public_sitemap_entries')
-        ? public_sitemap_entries()
-        : array_map(static fn(string $url): array => [
-            'loc' => $url,
-            'images' => [],
-        ], public_gallery_sitemap_entries());
-    \Gallery\Views\view_render_sitemap_xml($entries);
 }

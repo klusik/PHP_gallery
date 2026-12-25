@@ -38,7 +38,6 @@ namespace Gallery\Core;
 
 use PDO;
 use RuntimeException;
-use function Gallery\Controllers\shared_layout_admin_chrome_model;
 use function Gallery\Services\app_setting;
 use function Gallery\Services\application_update_nav_label;
 use function Gallery\Services\application_update_pending;
@@ -59,7 +58,6 @@ use function Gallery\Services\gallery_nsfw_requirement;
 use function Gallery\Services\heic_conversion_supported;
 use function Gallery\Services\image_nsfw_restricted;
 use function Gallery\Services\public_gallery_metadata;
-use function Gallery\Services\public_gallery_sitemap_entries;
 use function Gallery\Services\public_render_profile_count;
 use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
 use function Gallery\Services\public_sitemap_entries;
@@ -82,11 +80,8 @@ use function Gallery\Services\translation_active_language;
 use function Gallery\Services\translation_default_language;
 use function Gallery\Services\translation_load_language;
 use function Gallery\Services\url_rewrite_should_emit_clean_urls;
-use function Gallery\Views\view_admin_menu_item_is_active;
-use function Gallery\Views\view_admin_menu_structure;
 use function Gallery\Views\view_cms_browser_i18n_strings;
 use function Gallery\Views\view_public_header_branding_model;
-use function Gallery\Views\view_render_admin_sidebar;
 use function Gallery\Views\view_render_admin_subtab_panel;
 use function Gallery\Views\view_render_admin_subtabs;
 use function Gallery\Views\view_render_admin_tab_panel;
@@ -97,40 +92,7 @@ use function Gallery\Views\view_render_gallery_json_ld;
 use function Gallery\Views\view_render_header;
 use function Gallery\Views\view_render_link_tag;
 use function Gallery\Views\view_render_meta_tag;
-use function Gallery\Views\view_render_missing_admin_email_notice;
 use function Gallery\Views\view_render_public_seo_tags;
-
-/**
- * Return the canonical admin menu model used by the dashboard and admin shell.
- *
- * @return list<array{label:string,items:list<array{label:string,page:string,url:string,icon:string,feature?:string,active?:bool}>}> Ordered menu groups and their navigation items.
- */
-function admin_menu_structure(): array
-{
-    if (!function_exists('Gallery\Views\view_admin_menu_structure')) {
-        throw new RuntimeException(
-            'Admin menu view model is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    return view_admin_menu_structure();
-}
-
-/**
- * Return true when one admin menu item should be marked as active.
- *
- * @param array{page?:string,url?:string,active?:bool} $item Admin navigation item.
- * @param string $currentPage Current route name.
- * @return bool True when the item represents the current route or section.
- */
-function admin_menu_item_is_active(array $item, string $currentPage): bool
-{
-    if (!function_exists('Gallery\Views\view_admin_menu_item_is_active')) {
-        throw new RuntimeException(
-            'Admin menu presentation helper is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    return view_admin_menu_item_is_active($item, $currentPage);
-}
 
 /**
  * Render a reusable admin tab list.
@@ -222,44 +184,4 @@ function render_admin_subtab_panel(
         );
     }
     view_render_admin_subtab_panel($id, $contentHtml, $active);
-}
-
-/**
- * Render the persistent admin sidebar used by all authenticated admin pages.
- *
- * @param string $currentPage Current route name.
- * @return void Renders the sidebar with the shared Admin chrome model.
- */
-function render_admin_sidebar(string $currentPage): void
-{
-    if (!function_exists('Gallery\Views\view_render_admin_sidebar')) {
-        throw new RuntimeException(
-            'Admin sidebar view is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    view_render_admin_sidebar($currentPage, shared_layout_admin_chrome_model());
-}
-
-/**
- * Render the admin notice that asks existing admins to add a recovery email.
- *
- * @param array{id?:int|string,email?:string|null,role?:string,
- *     support_access?:bool}|null $user Current admin account, or no identity.
- * @param string $currentPage Current route used to omit authentication pages.
- * @return void Renders the notice when the admin account has no recovery email.
- */
-function render_missing_admin_email_notice(
-    ?array $user,
-    string $currentPage,
-): void {
-    if (!function_exists(
-        'Gallery\Views\view_render_missing_admin_email_notice',
-    )) {
-        throw new RuntimeException(
-            'Admin account-notice view is unavailable. Ensure app/views.php is loaded before rendering.',
-        );
-    }
-    view_render_missing_admin_email_notice(
-        $user, $currentPage, url_for('admin_account') . '#account-email',
-    );
 }

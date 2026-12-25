@@ -41,28 +41,6 @@ use const Gallery\Core\ADMIN_GALLERY_REPORT_MAX_GROUPS;
 use const Gallery\Core\ADMIN_GALLERY_REPORT_ROW_LIMITS;
 
 /**
- * Build a safe optional SQL column expression.
- *
- * @param string $table Table name.
- * @param string $column Column name.
- * @param string $alias SQL table alias.
- * @param string $fallback Fallback SQL expression.
- * @param string $outputAlias Output alias.
- * @return string SQL expression.
- */
-function admin_gallery_report_column_select(
-    string $table,
-    string $column,
-    string $alias,
-    string $fallback,
-    string $outputAlias,
-): string {
-    throw new \LogicException(
-        'Raw report SQL expressions are model-owned. Pass semantic schema capabilities to the report model instead.',
-    );
-}
-
-/**
  * Return whether a table exists.
  *
  * @param string $table Table name.
@@ -102,54 +80,6 @@ function admin_gallery_report_column_exists(string $table, string $column): bool
     return presentation_schema_render_available(
         $status,
         'admin_gallery_report_column',
-    );
-}
-
-/**
- * Read rows with failure isolation.
- *
- * @param string $sql SQL query.
- * @param array<array-key, mixed> $params Bound query parameters.
- * @return never This retired raw-SQL service entry point always throws.
- */
-function admin_gallery_report_rows(string $sql, array $params = []): never
-{
-    throw new \LogicException(
-        'Raw report SQL execution is no longer available in the service layer.',
-    );
-}
-
-/**
- * Read scalar integer with failure isolation.
- *
- * @param string $sql SQL query.
- * @param array<array-key, mixed> $params Bound query parameters.
- * @param bool $countRows Count result rows instead of reading first column.
- * @return never This retired raw-SQL service entry point always throws.
- */
-function admin_gallery_report_scalar_int(
-    string $sql,
-    array $params = [],
-    bool $countRows = false,
-): never {
-    throw new \LogicException(
-        'Raw report SQL execution is no longer available in the service layer.',
-    );
-}
-
-/**
- * Read grouping rows with standard labels and counts.
- *
- * @param string $sql SQL query.
- * @param array<array-key, mixed> $params Bound query parameters.
- * @return never This retired raw-SQL service entry point always throws.
- */
-function admin_gallery_report_group_query(
-    string $sql,
-    array $params = [],
-): never {
-    throw new \LogicException(
-        'Raw report SQL execution is no longer available in the service layer.',
     );
 }
 

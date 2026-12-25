@@ -1318,19 +1318,6 @@ function admin_settings_has_explicit_value(string $key): bool
 }
 
 /**
- * Return a safe yes/no value for Admin summaries.
- *
- * @param bool $value Boolean value.
- * @return string Translated readable value.
- */
-function admin_settings_bool_label(bool $value): string
-{
-    return $value
-        ? t('admin.common.enabled', 'Enabled')
-        : t('admin.common.disabled', 'Disabled');
-}
-
-/**
  * Return a readable summary of one sensitive setting without exposing its value.
  *
  * @param string $key Canonical setting key.
@@ -2787,21 +2774,6 @@ function admin_settings_entry(
                     true,
                 ),
     ];
-}
-
-/**
- * Return all registry entries belonging to one section.
- *
- * @param string $section Section identifier.
- * @return array<string,array<string,mixed>> Entries keyed by stable id.
- */
-function admin_settings_registry_for_section(string $section): array
-{
-    $section = admin_settings_section_normalize($section);
-    return array_filter(
-        admin_settings_registry(),
-        static fn(array $entry): bool => ($entry['group'] ?? '') === $section,
-    );
 }
 
 /**

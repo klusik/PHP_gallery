@@ -342,80 +342,6 @@
     background: #f8fafc;
 }
 
-.admin-design-spec-panel {
-    display: grid;
-    gap: 8px;
-    margin-bottom: 8px;
-    padding: 10px;
-    border: 1px solid var(--admin-border);
-    border-radius: 10px;
-    background: var(--admin-surface);
-    box-shadow: var(--admin-shadow);
-}
-
-.admin-design-spec-grid {
-    display: grid;
-    grid-template-columns: 1.3fr 0.8fr 1fr;
-    gap: 8px;
-}
-
-.admin-design-spec-card {
-    display: grid;
-    align-content: start;
-    gap: 8px;
-    padding: 10px;
-    border: 1px solid var(--admin-border);
-    border-radius: 8px;
-    background: #f8fafc;
-}
-
-.admin-design-spec-card h3,
-.admin-design-spec-card p {
-    margin: 0;
-}
-
-.admin-palette-list,
-.admin-type-list {
-    display: grid;
-    gap: 6px;
-}
-
-.admin-palette-chip,
-.admin-type-list span {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding: 6px;
-    border: 1px solid var(--admin-border);
-    border-radius: 8px;
-    background: var(--admin-surface);
-}
-
-.admin-palette-chip i {
-    width: 20px;
-    height: 20px;
-    border: 1px solid rgba(15, 23, 42, 0.12);
-    border-radius: 999px;
-    background: var(--admin-palette-chip-color, var(--admin-brand));
-}
-
-.admin-palette-chip small,
-.admin-type-list small {
-    grid-column: 2 / -1;
-    color: var(--admin-muted-text);
-}
-
-.admin-palette-chip code,
-.admin-type-list code {
-    padding: 2px 6px;
-    border-radius: 6px;
-    background: var(--admin-mist);
-    color: var(--admin-ink);
-    font-size: 12px;
-}
-
 .admin-theme-hero {
     align-items: center;
 }
@@ -551,8 +477,7 @@
     box-shadow: var(--admin-shadow);
 }
 
-.admin-side-panel .admin-cinematic-intro,
-.admin-side-panel .admin-design-spec-panel {
+.admin-side-panel .admin-cinematic-intro {
     border-radius: 10px;
 }
 
@@ -583,7 +508,6 @@
         text-align: left;
     }
 
-    .admin-design-spec-grid,
     .theme-tab-card-grid {
         grid-template-columns: 1fr;
     }
@@ -606,8 +530,7 @@
     }
 
     .admin-dashboard-hero.admin-cinematic-hero,
-    .admin-theme-hero.admin-cinematic-hero:where(:not(.ui-surface)),
-    .admin-design-spec-panel {
+    .admin-theme-hero.admin-cinematic-hero:where(:not(.ui-surface)) {
         padding: 10px;
         border-radius: 10px;
     }

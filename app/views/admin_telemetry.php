@@ -125,29 +125,6 @@ function view_render_telemetry_sparkline(
 }
 
 /**
- * Render one telemetry checkbox setting row.
- *
- * @param string $key Setting key.
- * @param string $label Translated setting label.
- * @param bool $checked Whether the setting is enabled.
- * @return void Emit the labeled telemetry setting checkbox.
- */
-function view_render_telemetry_checkbox(
-    string $key,
-    string $label,
-    bool $checked,
-): void {
-    echo
-        '<label class="checkbox-row"><input type="checkbox" name="'
-            . e($key)
-            . '" value="1"'
-            . ($checked ? ' checked' : '')
-            . '> '
-            . e($label)
-            . '</label>';
-}
-
-/**
  * Render a photo telemetry table for one selected metric.
  *
  * @param list<array<string,int|float|string|null>> $rows Photo rows with filename,

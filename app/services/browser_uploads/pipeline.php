@@ -39,6 +39,7 @@ namespace Gallery\Services;
 
 use RuntimeException;
 use Throwable;
+use function Gallery\Models\image_model_existing_ids_for_gallery;
 use function Gallery\Models\image_model_rows_by_ids;
 use function Gallery\Core\cms_config;
 use function Gallery\Core\cms_runtime_limit;
@@ -48,29 +49,6 @@ use function Gallery\Core\is_supported_image_path;
 use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\now_sql;
 use function Gallery\Core\url_for;
-
-/**
- * Return a readable byte count for server-side upload progress events.
- *
- * @param int $bytes Byte count value.
- * @return string Text result for the caller.
- */
-function browser_upload_format_bytes(int $bytes): string
-{
-    $bytes = max(0, $bytes);
-    if ($bytes < 1024) {
-        return $bytes . ' B';
-    }
-    $units = ['KB', 'MB', 'GB', 'TB'];
-    $value = $bytes / 1024;
-    $unitIndex = 0;
-    while ($value >= 1024 && $unitIndex < (count($units) - 1)) {
-        $value /= 1024;
-        $unitIndex++;
-    }
-    $decimals = $value >= 100 || $unitIndex === 0 ? 0 : 1;
-    return number_format($value, $decimals, '.', '') . ' ' . $units[$unitIndex];
-}
 
 /**
  * Build a conversion receipt that binds a prepared manifest to its page payloads.
@@ -173,45 +151,6 @@ function browser_upload_conversion_receipt_matches(
 }
 
 /**
- * Create one upload progress event for the browser mini log.
- *
- * @param float $startedAt Request start timestamp.
- * @param string $message Event message.
- * @param array<string,mixed> $context Optional structured event context.
- * @return array{time:string,elapsed_ms:int,message:string,context:array<string,mixed>} Timestamped progress event for the browser mini log.
- */
-function browser_upload_progress_event(
-    float $startedAt,
-    string $message,
-    array $context = [],
-): array {
-    return [
-        'time' => date('H:i:s'),
-        'elapsed_ms' => (int) round((microtime(true) - $startedAt) * 1000),
-        'message' => $message,
-        'context' => $context,
-    ];
-}
-
-/**
- * Return database image rows keyed by image id.
- *
- * @param array<int,int> $imageIds Requested image identifiers; values are normalized to positive unique integers.
- * @return array<int,array<string,mixed>> Image database rows keyed by image id, or an empty array when no ids remain.
- */
-function browser_upload_image_rows_by_ids(array $imageIds): array
-{
-    $ids = array_values(array_unique(array_filter(
-        array_map('intval', $imageIds),
-        static fn(int $id): bool => $id > 0,
-    )));
-    if (!$ids) {
-        return [];
-    }
-    return image_model_rows_by_ids($ids);
-}
-
-/**
  * Store one browser-prepared ZIP package in a target gallery.
  *
  * @param int $galleryId Gallery identifier.
@@ -269,7 +208,7 @@ function browser_upload_store_prepared_zip_batch_owned(
     bool $preservePreparedNames = false,
 ): array {
     $startedAt = microtime(true);
-    $events = [browser_upload_progress_event(
+    $events = [gallery_upload_progress_event(
         $startedAt,
         'PHP received prepared ZIP request for batch '
             . ($batchIndex + 1)
@@ -343,7 +282,7 @@ function browser_upload_store_prepared_zip_batch_owned(
         $cached['cached'] = true;
         $cached['upload_events'] = array_merge(
             $events,
-            [browser_upload_progress_event(
+            [gallery_upload_progress_event(
                 $startedAt,
                 'Reused cached result for this already accepted ZIP batch.',
             )],
@@ -395,10 +334,10 @@ function browser_upload_store_prepared_zip_batch_owned(
         ));
     }
     $zipSize = (int) ($uploadedZip['size'] ?? (@filesize($tmpName) ?: 0));
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Uploaded ZIP is available in PHP temp storage, '
-            . browser_upload_format_bytes($zipSize)
+            . gallery_upload_format_bytes($zipSize)
             . '.',
     );
 
@@ -410,7 +349,7 @@ function browser_upload_store_prepared_zip_batch_owned(
     $entries = is_array($conversionEntries)
         ? $conversionEntries
         : browser_upload_parse_store_zip($tmpName, $uploadLimit);
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Parsed store-only ZIP with '
             . count($entries)
@@ -426,7 +365,7 @@ function browser_upload_store_prepared_zip_batch_owned(
         $sessionId,
         $batchIndex,
     );
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Validated ZIP manifest for batch ' . ($batchIndex + 1) . '.',
     );
@@ -435,17 +374,17 @@ function browser_upload_store_prepared_zip_batch_owned(
             $manifest,
             $entries,
         );
-        $events[] = browser_upload_progress_event(
+        $events[] = gallery_upload_progress_event(
             $startedAt,
             'Verified complete browser-prepared thumbnail coverage before storing originals.',
         );
     }
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Preserving browser source order for accepted images.',
     );
     $sortBase = browser_upload_session_sort_base($galleryId, $sessionId);
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Reserved deterministic upload order base '
             . $sortBase
@@ -559,7 +498,7 @@ function browser_upload_store_prepared_zip_batch_owned(
                 $originalContext,
             );
             if ($validatedPreparedName !== $preparedName) {
-                $events[] = browser_upload_progress_event(
+                $events[] = gallery_upload_progress_event(
                     $startedAt,
                     'Corrected original filename extension from '
                         . $preparedName
@@ -652,12 +591,12 @@ function browser_upload_store_prepared_zip_batch_owned(
             ? (int) (@filesize($path) ?: 0)
             : 0;
     }
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Stored or reused '
             . $uploadedCount
             . ' original image file(s), '
-            . browser_upload_format_bytes($storedOriginalBytes)
+            . gallery_upload_format_bytes($storedOriginalBytes)
             . '.',
     );
     $sourceMetadataByFilename = [];
@@ -700,7 +639,7 @@ function browser_upload_store_prepared_zip_batch_owned(
             $sourceMetadataByFilename,
         )
         : 0;
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Indexed uploaded originals in the database, changed rows: '
             . $changed
@@ -716,7 +655,7 @@ function browser_upload_store_prepared_zip_batch_owned(
             $sortBase,
         );
     if ($orderedRows > 0) {
-        $events[] = browser_upload_progress_event(
+        $events[] = gallery_upload_progress_event(
             $startedAt,
             'Applied deterministic source order to '
                 . $orderedRows
@@ -724,7 +663,7 @@ function browser_upload_store_prepared_zip_batch_owned(
         );
     }
     if ($clientExifCount > 0 || $clientGpsCount > 0) {
-        $events[] = browser_upload_progress_event(
+        $events[] = gallery_upload_progress_event(
             $startedAt,
             'Stored client-side EXIF metadata for '
                 . $clientExifCount
@@ -774,7 +713,7 @@ function browser_upload_store_prepared_zip_batch_owned(
         && admin_upload_auto_rename_enabled()
         && $imageIds
     ) {
-        $events[] = browser_upload_progress_event(
+        $events[] = gallery_upload_progress_event(
             $startedAt,
             'Auto-renaming uploaded image rows.',
         );
@@ -782,15 +721,15 @@ function browser_upload_store_prepared_zip_batch_owned(
             $galleryId,
             $imageIds,
         );
-        $imageIds = uploaded_gallery_existing_image_ids($galleryId, $imageIds);
-        $events[] = browser_upload_progress_event(
+        $imageIds = image_model_existing_ids_for_gallery($galleryId, $imageIds);
+        $events[] = gallery_upload_progress_event(
             $startedAt,
             'Auto-renaming finished, renamed rows: '
                 . (int) ($renameResult['renamed'] ?? 0)
                 . '.',
         );
     }
-    $rowsById = browser_upload_image_rows_by_ids($imageIds);
+    $rowsById = image_model_rows_by_ids($imageIds);
     $finalFilenames = uploaded_gallery_filenames_for_image_ids(
         $galleryId,
         $imageIds,
@@ -828,7 +767,7 @@ function browser_upload_store_prepared_zip_batch_owned(
         gallery_thumbs_dir($gallery, true);
     }
 
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Writing prepared thumbnail files for accepted images.',
     );
@@ -951,7 +890,7 @@ function browser_upload_store_prepared_zip_batch_owned(
         }
     }
 
-    $events[] = browser_upload_progress_event(
+    $events[] = gallery_upload_progress_event(
         $startedAt,
         'Registered prepared thumbnails, created '
             . $thumbsCreated

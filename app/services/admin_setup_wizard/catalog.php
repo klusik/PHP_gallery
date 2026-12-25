@@ -724,24 +724,6 @@ function admin_setup_wizard_editable_entries(array $steps): array
 }
 
 /**
- * Normalize one setting through its canonical registry or Theme adapter.
- *
- * @param string $id Stable setting id.
- * @param scalar|array<array-key,mixed>|object|null $value Submitted transport value, including invalid types to reject.
- * @return scalar|array<array-key,mixed>|null Canonical normalized value.
- */
-function admin_setup_wizard_normalize_change(string $id, mixed $value): mixed
-{
-    $entries = admin_setup_wizard_editable_entries(admin_setup_wizard_steps());
-    if (!isset($entries[$id])) {
-        throw new InvalidArgumentException(
-            'Setting is unavailable in the Setup Wizard.',
-        );
-    }
-    return admin_setup_wizard_normalize_entry($entries[$id], $value);
-}
-
-/**
  * Normalize one value using a preloaded entry without re-reading the registry.
  *
  * @param array{id?:string,wizard_adapter?:string,central_editable?:bool,unavailable?:bool,current?:mixed} $entry Trusted wizard entry.

@@ -58,12 +58,23 @@ foreach ([
     'view_render_admin_tab_panel',
     'view_render_admin_subtabs',
     'view_render_admin_subtab_panel',
-    'view_render_admin_sidebar',
-    'view_render_missing_admin_email_notice',
 ] as $viewFunction) {
     if (!str_contains($adminRendering, $viewFunction)) {
         $violations[] =
             'Admin rendering adapter does not delegate to ' . $viewFunction;
+    }
+}
+
+$layoutView = (string) file_get_contents($root . '/app/views/layout.php');
+$adminChromeView = (string) file_get_contents($root . '/app/views/admin_chrome.php');
+foreach (['view_render_admin_sidebar', 'view_render_missing_admin_email_notice'] as $viewFunction) {
+    if (
+        !str_contains($layoutView, $viewFunction . '(')
+        || !str_contains($adminChromeView, 'function ' . $viewFunction . '(')
+    ) {
+        $violations[] =
+            'Admin layout does not delegate to the Admin chrome renderer '
+            . $viewFunction;
     }
 }
 
@@ -117,7 +128,6 @@ if (!str_contains($seoView, 'function view_render_sitemap_xml(')) {
 
 $sharedLayoutController = (string) file_get_contents($root
     . '/app/controllers/shared_layout.php');
-$layoutView = (string) file_get_contents($root . '/app/views/layout.php');
 $seoRequestGuard = (string) file_get_contents($root
     . '/app/services/seo_request_guard.php');
 if (

@@ -94,7 +94,6 @@ use function Gallery\Services\thumbnail_image_ids_for_gallery_scope;
 use function Gallery\Services\gallery_subtree_ids;
 use function Gallery\Services\thumbnail_maintenance_summary_cache_clear;
 use function Gallery\Services\thumbnail_metadata_refresh_image;
-use function Gallery\Views\view_render_admin_thumbnail_maintenance_notice;
 use function Gallery\Services\admin_log_event;
 
 /**
@@ -120,17 +119,6 @@ const ADMIN_THUMBNAIL_BATCH_TIME_LIMIT_SECONDS = 120;
  * Rationale: preserve the existing one-hour recovery window for queued repairs.
  */
 const ADMIN_THUMBNAIL_REPAIR_QUEUE_TTL_SECONDS = 3600;
-
-/**
- * Render the prepared thumbnail maintenance summary through its view owner.
- *
- * @param array{images_with_missing:int,missing_variants:int,limited:bool,images_scanned?:int,inventory_fingerprint?:string,webp_skipped?:int} $summary Prepared dry-run thumbnail report values used by the notice.
- * @return void Delegate notice markup rendering to the view.
- */
-function render_admin_thumbnail_maintenance_notice(array $summary): void
-{
-    view_render_admin_thumbnail_maintenance_notice($summary);
-}
 
 /**
  * Store a seven-day dismissal for the current thumbnail maintenance warning.

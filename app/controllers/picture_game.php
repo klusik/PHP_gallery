@@ -60,9 +60,7 @@ use function Gallery\Services\thumbnail_srcset;
 use function Gallery\Services\thumbnail_url;
 use function Gallery\Services\visitor_can_access_gallery;
 use function Gallery\Services\admin_log_event;
-use function Gallery\Views\view_render_picture_game_choice;
 use function Gallery\Views\view_render_picture_game_page;
-use function Gallery\Views\view_render_picture_game_stats;
 use function Gallery\Views\view_render_picture_game_unavailable;
 
 /**
@@ -271,21 +269,6 @@ function picture_game_choice_view_model(array $image, string $side): array
 }
 
 /**
- * Render one selectable picture-game choice.
- *
- * @param array{id?:int|string,title?:string,filename?:string,gallery_show_filenames?:int|string,gallery_title?:string} $image Image row fields used to build the choice.
- * @param string $side Side value.
- * @return void Renders the prepared choice through the picture-game view.
- */
-function render_picture_game_choice(array $image, string $side): void
-{
-    view_render_picture_game_choice(picture_game_choice_view_model(
-        $image,
-        $side,
-    ));
-}
-
-/**
  * Prepare one top-image card for the picture-game stats view.
  *
  * @param array{title?:string,filename?:string,gallery_show_filenames?:int|string,game_wins?:int|string,score?:int|string} $image Image row fields used to build the stats card.
@@ -314,19 +297,4 @@ function picture_game_stats_item_view_model(array $image): array
             'score' => (string) (int) ($image['score'] ?? 0),
         ]),
     ];
-}
-
-/**
- * Render top global picture-game winners for one gallery.
- *
- * @param list<array<string,mixed>> $topImages Image rows with display metadata and game statistics.
- * @return void Renders the prepared statistics cards.
- */
-function render_picture_game_stats(array $topImages): void
-{
-    $items = array_map(
-        'Gallery\\Controllers\\picture_game_stats_item_view_model',
-        $topImages,
-    );
-    view_render_picture_game_stats($items, t('picture_game.top_pictures'));
 }

@@ -317,12 +317,12 @@ namespace Gallery\Services {
         return null;
     }
 
-    /** Test double for picture_manager_normalize_image_ids().
+    /** Test double for picture_manager_normalize_ids().
      *
      * @param list<int|string> $ids Requested image identifiers.
      * @return list<int|string> The unchanged identifiers supplied by the fixture.
      */
-    function picture_manager_normalize_image_ids(array $ids): array
+    function picture_manager_normalize_ids(array $ids): array
     {
         return $ids;
     }

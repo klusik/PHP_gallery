@@ -925,7 +925,6 @@ namespace {
             'legacy import cannot overwrite totals published by a mutation',
         );
         $observations = count($GLOBALS['storage_gallery_limits']);
-        \Gallery\Services\admin_storage_statistics();
         \Gallery\Services\admin_storage_statistics_cached_snapshot();
         assert_admin_storage_same(
             $observations,
