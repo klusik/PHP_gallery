@@ -66,7 +66,6 @@ use function Gallery\Services\gallery_date_save_range;
 use function Gallery\Services\t;
 use function Gallery\Views\view_render_admin_gallery_date_exif_suggestion;
 use function Gallery\Views\view_render_admin_gallery_dates_page;
-use function Gallery\Views\view_render_admin_gallery_dates_row;
 use function Gallery\Services\admin_log_event;
 
 /**
@@ -501,19 +500,6 @@ function admin_gallery_dates_apply_selected(array $post): array
     }
 
     return ['updated' => $updated, 'errors' => $errors];
-}
-
-/**
- * Render one editable EXIF date suggestion row.
- *
- * @param array<string,mixed> $row Gallery suggestion row data.
- * @return void Renders the prepared row through its view.
- */
-function admin_gallery_dates_render_row(array $row): void
-{
-    view_render_admin_gallery_dates_row(admin_gallery_dates_row_view_model(
-        $row,
-    ));
 }
 
 /**

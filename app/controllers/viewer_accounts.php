@@ -758,17 +758,6 @@ function viewer_admin_security_operations_bucket_label(string $bucket): string
 }
 
 /**
- * Render the privacy-safe read-only Phase 4.4 Viewer security operations summary.
- *
- * @param array<string,mixed> $operations Snapshot returned by viewer_security_operations_snapshot().
- * @return void Delegate the prepared operations summary to its view.
- */
-function viewer_render_admin_security_operations(array $operations): void
-{
-    \Gallery\Views\view_render_admin_viewer_security_operations($operations);
-}
-
-/**
  * Render the administrator viewer-account page and handle account/invitation mutations.
  *
  * @return void Processes the request and renders the page or redirects.
