@@ -648,6 +648,15 @@ assert_updater_resumable(
     'Post-activation job must not be cancellable.',
 );
 
+/**
+ * Exercise the archive validator just above its per-member uncompressed limit.
+ * @var int
+ * Units: bytes. Scope: one highly compressible update fixture member.
+ * Consumers: the updater archive validation regression.
+ * Rationale: exceed the current 32 MiB limit by exactly one byte.
+ */
+const UPDATER_OVERSIZED_ARCHIVE_MEMBER_BYTES = 32 * 1024 * 1024 + 1;
+
 if (class_exists(ZipArchive::class)) {
     $jobId = gmdate('YmdHis') . '-' . bin2hex(random_bytes(6));
     $jobDir = dirname(__DIR__) . '/cache/updates/jobs/' . $jobId;
@@ -666,6 +675,35 @@ if (class_exists(ZipArchive::class)) {
         $rejected,
         'Corrupt update archive was not rejected before extraction.',
     );
+
+    $oversizedPath = $jobDir . '/package.zip';
+    mkdir($jobDir, 0775, true);
+    try {
+        $zip = new ZipArchive();
+        assert_updater_resumable(
+            $zip->open($oversizedPath, ZipArchive::CREATE) === true
+                && $zip->addFromString(
+                    'app/oversized.php',
+                    str_repeat(' ', UPDATER_OVERSIZED_ARCHIVE_MEMBER_BYTES),
+                )
+                && $zip->setCompressionName('app/oversized.php', ZipArchive::CM_DEFLATE)
+                && $zip->close(),
+            'Could not create the compressed oversized member fixture.',
+        );
+        $oversizedJob = ['id' => $jobId, 'checkpoints' => []];
+        $oversizedRejected = false;
+        try {
+            application_update_job_validate_archive($oversizedJob);
+        } catch (RuntimeException $exception) {
+            $oversizedRejected = str_contains($exception->getMessage(), 'oversized file');
+        }
+        assert_updater_resumable(
+            $oversizedRejected && empty($oversizedJob['checkpoints']),
+            'A compressed member exceeding the uncompressed limit was accepted.',
+        );
+    } finally {
+        remove_updater_test_tree($jobDir);
+    }
 
     $sliceJobId = gmdate('YmdHis') . '-' . bin2hex(random_bytes(6));
     $sliceJobDir = dirname(__DIR__) . '/cache/updates/jobs/' . $sliceJobId;

@@ -166,6 +166,15 @@ function production_package_junction(
     );
 }
 
+/**
+ * Give libzip a clearly compressible member in the real package fixture.
+ * @var int
+ * Units: repeated spaces. Scope: the app/example.php fixture payload.
+ * Consumers: the production package smoke test.
+ * Rationale: ensure a size reduction and DEFLATE can be asserted for this member.
+ */
+const PRODUCTION_PACKAGE_COMPRESSIBLE_PADDING = 4096;
+
 $started = microtime(true);
 production_package_assert(
     class_exists(ZipArchive::class),
@@ -188,7 +197,8 @@ try {
         'app/.htaccess' => "Require all denied\n",
         'app/bootstrap.php' => "<?php\nconst CMS_VERSION = '1.0.0';\n",
         'app/core-manifest.json' => "{}\n",
-        'app/example.php' => "\xEF\xBB\xBF<?php\r\n// Preserve these exact checkout bytes.\r\n",
+        'app/example.php' => "\xEF\xBB\xBF<?php\r\n// Preserve these exact checkout bytes.\r\n"
+            . str_repeat(' ', PRODUCTION_PACKAGE_COMPRESSIBLE_PADDING),
         'app/production-files.json' => "{}\n",
         'deploy/.htaccess' => "Require all denied\n",
         'docs/manual.pdf' => "%PDF-fixture\x00\xFF\r\n",
@@ -351,6 +361,13 @@ try {
         production_package_assert(
             $zip->numFiles === count($expectedPaths),
             'Real archive contains extra or missing entries.',
+        );
+        $compressed = $zip->statName('app/example.php');
+        production_package_assert(
+            is_array($compressed)
+                && $compressed['comp_method'] === ZipArchive::CM_DEFLATE
+                && $compressed['comp_size'] < $compressed['size'],
+            'The compressible production member must use DEFLATE and shrink.',
         );
         foreach ($expectedPaths as $index => $path) {
             production_package_assert(

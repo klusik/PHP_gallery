@@ -35,7 +35,9 @@ php scripts/package_production.php --root=<source> --directory=<new-directory> -
 Supply either output or both. Use PHP 8.1+, ZipArchive for ZIP output and
 mbstring for Unicode path validation. The release pipeline passes the immutable
 candidate commit epoch; use the same epoch for reproducible metadata. The
-builder reports actual copy, archive and verification timings and complete
+builder writes standard per-member ZIP DEFLATE at explicit level 4. libzip may
+store empty or incompressible members. The builder reports actual copy, archive
+and verification timings and the complete
 archive SHA-256. It preserves file permissions and rejects unsafe output paths
 and existing artifacts.
 
