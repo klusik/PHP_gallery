@@ -1,5 +1,29 @@
 # Patch notes
 
+## Version 1.16.9
+
+This maintenance release simplifies internal Gallery code and adds developer tooling for reviewing PHP dependencies.
+
+### Highlights
+
+- Added a PHP Symbol Catalogue and offline browser for declarations, call paths and potentially unused code. [#668](https://github.com/klusik/PHP_gallery/issues/668) · [#670](https://github.com/klusik/PHP_gallery/pull/670)
+- Improved reachability analysis for callbacks and retired unused Gallery code, including the obsolete Smart Gallery rule summary. [#671](https://github.com/klusik/PHP_gallery/pull/671) · [#672](https://github.com/klusik/PHP_gallery/pull/672)
+
+### Technical Details
+
+#### Backend
+
+- Preserved existing Smart Gallery rule editing and evaluation. Consolidated shared upload progress and selection helpers and reduced scoped image-path reads from two database queries to one.
+- Fixed PHP 8.5 deprecation notices when the catalogue encounters a call without a unique target. The catalogue retains unresolved call evidence and resolves supported Maintenance Center registry callbacks.
+
+#### Tests
+
+- Verified catalogue generation and callback fixtures on supported PHP versions and exercised gallery, upload and authorization workflows against disposable databases and Chromium.
+
+### User Impact
+
+- Existing gallery browsing and administration workflows continue to use their established routes.
+
 ## Version 1.16.8
 
 This maintenance release removed unused internal flat ZIP producers for physical and Smart Galleries.
