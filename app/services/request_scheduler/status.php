@@ -15,9 +15,10 @@ namespace Gallery\Services;
 /**
  * Read a small existing owner receipt without creating paths or repairing pointers.
  * @param string $relative Validated installation-relative private cache path.
+ * @param list<string>|null $fields Explicit owner fields, or the shared maintenance defaults.
  * @return array<string,int|string|bool|null> Allowlisted owner observation fields and a boolean result_ok projection; payloads, tickets, credentials and exception text are excluded.
  */
-function request_scheduler_read_scalars(string $relative): array
+function request_scheduler_read_scalars(string $relative, ?array $fields = null): array
 {
     $root = defined('CACHE_LIFECYCLE_TEST_ROOT')
         ? (string) constant('CACHE_LIFECYCLE_TEST_ROOT')
@@ -42,12 +43,10 @@ function request_scheduler_read_scalars(string $relative): array
     if (!is_array($data)) {
         throw new \RuntimeException('Invalid owner receipt.');
     }
-    $allowed = array_flip([
-        'job_id', 'id', 'status', 'stage', 'queued_until', 'updated_at',
+    $allowed = array_flip($fields ?? [
+        'job_id', 'status', 'queued_until', 'updated_at',
         'started_at', 'finished_at', 'next_run_at', 'last_attempt_at',
         'last_success_at', 'last_progress_at', 'running', 'next_due', 'blocked',
-        'trigger', 'recovery_not_before', 'recovery_blocked', 'slice_open', 'slice_recovery_at',
-        'automatic_repair_continuation', 'preparation_retry_scheduled',
     ]);
     $scalars = array_intersect_key(array_filter($data,
         static fn(mixed $value): bool => is_scalar($value) || $value === null), $allowed);
@@ -111,69 +110,12 @@ function request_scheduler_observe_task(string $id, int $now): array
 {
     $row = ['enabled' => true, 'cadence' => 0, 'next_at' => 0,
         'last_at' => null, 'state' => 'never', 'detail' => ''];
-    $retryScheduled = false;
     $ownerProgressFrom = null;
     switch ($id) {
         case 'updates':
-            $row['enabled'] = feature_capability_effective_enabled(
-                'built_in_update_installer');
-            $row['cadence'] = application_autoupdate_interval_seconds();
-            $last = application_update_discovery_last_attempt_at();
-            $row['last_at'] = $last > 0 ? $last : null;
-            $row['next_at'] = $last > 0 ? $last + $row['cadence'] : 0;
-            $row['enabled'] = $row['enabled'] && application_autoupdate_enabled();
-            $result = (string) app_setting('application_autoupdate_last_result', '');
-            $row['state'] = str_contains($result, 'fail') ? 'failed'
-                : ($last > 0 ? 'idle' : 'never');
-            $pointer = request_scheduler_read_scalars('cache/updates/active-job.json');
-            $jobId = (string) ($pointer['job_id'] ?? '');
-            if ($jobId !== '') {
-                if (preg_match('/^[0-9]{14}-[a-f0-9]{12}$/D', $jobId) !== 1) {
-                    throw new \RuntimeException('Invalid updater observation.');
-                }
-                $job = request_scheduler_read_scalars(
-                    'cache/updates/jobs/' . $jobId . '/job.json');
-                if (($job['id'] ?? '') !== $jobId) {
-                    throw new \RuntimeException('Missing updater observation.');
-                }
-                if (!in_array($job['status'] ?? '', ['completed', 'cancelled'], true)) {
-                    $row['enabled'] = feature_capability_effective_enabled(
-                        'built_in_update_installer');
-                    $row['state'] = ($job['status'] ?? '') === 'running'
-                        ? 'running' : (($job['status'] ?? '') === 'failed' ? 'failed' : 'paused');
-                    $chain = request_scheduler_read_scalars(
-                        'cache/updates/background-chain.json');
-                    $row['next_at'] = max($now,
-                        (int) ($chain['queued_until'] ?? 0));
-                    if (($job['status'] ?? '') === 'failed') {
-                        if (!empty($job['preparation_retry_scheduled']) && empty($job['recovery_blocked'])) {
-                            $row['state'] = 'idle';
-                            $retryScheduled = true;
-                        }
-                        $discoveryAt = application_autoupdate_enabled()
-                            ? ($last > 0 ? $last + application_autoupdate_interval_seconds() : $now)
-                            : null;
-                        $recoveryAt = !empty($job['recovery_blocked']) ? null
-                            : max($now, (int) ($job['recovery_not_before'] ?? $now));
-                        $row['next_at'] = $discoveryAt === null ? $recoveryAt
-                            : ($recoveryAt === null ? $discoveryAt : min($discoveryAt, $recoveryAt));
-                    } elseif (($job['trigger'] ?? '') !== 'background'
-                        && empty($job['automatic_repair_continuation'])) {
-                        // Running manual jobs retain their authenticated UI owner.
-                        $row['next_at'] = !empty($job['slice_open'])
-                            ? max($now, (int) ($job['slice_recovery_at'] ?? PHP_INT_MAX)) : null;
-                    }
-                    $row['detail'] = (string) ($job['stage'] ?? '');
-                    $row['last_at'] = max($row['last_at'] ?? 0,
-                        request_scheduler_timestamp($job['updated_at']
-                            ?? $job['started_at'] ?? null) ?? 0) ?: null;
-                    $row['cadence'] = 0;
-                }
-            }
-            if ($row['next_at'] !== null) {
-                $row['next_at'] = max($row['next_at'],
-                    (int) app_setting('application_autoupdate_lock_until', '0'));
-            }
+            $row = application_update_request_schedule(
+                $now, request_scheduler_read_scalars(...), request_scheduler_timestamp(...),
+            );
             break;
         case 'logs':
             $state = request_scheduler_read_scalars(
@@ -367,7 +309,7 @@ function request_scheduler_observe_task(string $id, int $now): array
         'telemetry' => $ownerProgressFrom !== null,
         default => false,
     };
-    if (!$retryScheduled && $row['state'] === 'idle' && $row['enabled']
+    if ($row['state'] === 'idle' && $row['enabled']
         && in_array($id, ['updates', 'logs', 'cache', 'telemetry'], true)
         && $row['cadence'] > 0 && $row['last_at'] !== null
         && $row['next_at'] !== null && $row['last_at'] < $row['next_at']

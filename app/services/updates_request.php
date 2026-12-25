@@ -186,6 +186,83 @@ function application_autoupdate_discovery_due(
 }
 
 /**
+ * Project existing updater evidence for passive scheduling and presentation.
+ * @param int $now Snapshot epoch in Unix seconds.
+ * @param callable(string,list<string>):array<string,int|string|bool|null> $readReceipt Bounded, read-only scalar receipt transport.
+ * @param callable(int|string|null):?int $timestamp Existing application-clock conversion.
+ * @return array{enabled:bool,cadence:int,next_at:?int,last_at:?int,state:string,detail:string} Advisory schedule; execution still checks live ownership and admission.
+ */
+function application_update_request_schedule(
+    int $now,
+    callable $readReceipt,
+    callable $timestamp,
+): array {
+    $row = ['enabled' => false, 'cadence' => 0, 'next_at' => 0,
+        'last_at' => null, 'state' => 'never', 'detail' => ''];
+    $installerEnabled = feature_capability_effective_enabled(
+        'built_in_update_installer');
+    $row['cadence'] = application_autoupdate_interval_seconds();
+    $last = application_update_discovery_last_attempt_at();
+    $row['last_at'] = $last > 0 ? $last : null;
+    $row['next_at'] = $last > 0 ? $last + $row['cadence'] : 0;
+    $row['enabled'] = $installerEnabled && application_autoupdate_enabled();
+    $result = (string) app_setting('application_autoupdate_last_result', '');
+    $row['state'] = str_contains($result, 'fail') ? 'failed'
+        : ($last > 0 ? 'idle' : 'never');
+    $pointer = $readReceipt('cache/updates/active-job.json', ['job_id']);
+    $jobId = (string) ($pointer['job_id'] ?? '');
+    if ($jobId !== '') {
+        if (preg_match('/^[0-9]{14}-[a-f0-9]{12}$/D', $jobId) !== 1) {
+            throw new \RuntimeException('Invalid updater observation.');
+        }
+        $job = $readReceipt(
+            'cache/updates/jobs/' . $jobId . '/job.json',
+            ['id', 'status', 'stage', 'updated_at', 'started_at', 'trigger',
+                'recovery_not_before', 'recovery_blocked', 'slice_open', 'slice_recovery_at',
+                'automatic_repair_continuation', 'preparation_retry_scheduled'],
+        );
+        if (($job['id'] ?? '') !== $jobId) {
+            throw new \RuntimeException('Missing updater observation.');
+        }
+        if (!in_array($job['status'] ?? '', ['completed', 'cancelled'], true)) {
+            $row['enabled'] = $installerEnabled;
+            $row['state'] = ($job['status'] ?? '') === 'running'
+                ? 'running' : (($job['status'] ?? '') === 'failed' ? 'failed' : 'paused');
+            $chain = $readReceipt(
+                'cache/updates/background-chain.json', ['queued_until']);
+            $row['next_at'] = max($now,
+                (int) ($chain['queued_until'] ?? 0));
+            if (($job['status'] ?? '') === 'failed') {
+                if (!empty($job['preparation_retry_scheduled']) && empty($job['recovery_blocked'])) {
+                    $row['state'] = 'idle';
+                }
+                $discoveryAt = application_autoupdate_enabled()
+                    ? ($last > 0 ? $last + $row['cadence'] : $now) : null;
+                $recoveryAt = !empty($job['recovery_blocked']) ? null
+                    : max($now, (int) ($job['recovery_not_before'] ?? $now));
+                $row['next_at'] = $discoveryAt === null ? $recoveryAt
+                    : ($recoveryAt === null ? $discoveryAt : min($discoveryAt, $recoveryAt));
+            } elseif (($job['trigger'] ?? '') !== 'background'
+                && empty($job['automatic_repair_continuation'])) {
+                // Running manual jobs retain their authenticated UI owner.
+                $row['next_at'] = !empty($job['slice_open'])
+                    ? max($now, (int) ($job['slice_recovery_at'] ?? PHP_INT_MAX)) : null;
+            }
+            $row['detail'] = (string) ($job['stage'] ?? '');
+            $row['last_at'] = max($row['last_at'] ?? 0,
+                $timestamp($job['updated_at']
+                    ?? $job['started_at'] ?? null) ?? 0) ?: null;
+            $row['cadence'] = 0;
+        }
+    }
+    if ($row['next_at'] !== null) {
+        $row['next_at'] = max($row['next_at'],
+            (int) app_setting('application_autoupdate_lock_until', '0'));
+    }
+    return $row;
+}
+
+/**
  * Check and install a stable release automatically when the request-time timer allows it.
  *
  * This routine is intentionally conservative: it runs only on safe browser reads,
