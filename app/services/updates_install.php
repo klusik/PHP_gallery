@@ -685,16 +685,6 @@ function application_autoupdate_run_installing_check_locked(
 }
 
 /**
- * Return the stored beta backup archive path.
- *
- * @return string Text result for the caller.
- */
-function application_update_beta_backup_path(): string
-{
-    return (string) app_setting('application_update_beta_backup_path', '');
-}
-
-/**
  * Install a beta/manual code archive over the current application files.
  *
  * @param string $commitId Commit id identifier.

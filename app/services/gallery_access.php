@@ -929,21 +929,6 @@ function visitor_can_access_nsfw_content_without_admin_bypass(): bool
 }
 
 /**
- * Return whether the gallery's access mode requires password authorization.
- *
- * @param array{access_mode?:string|null} $gallery Gallery access-mode field.
- * @return bool True when the access schema is available and password mode is enabled.
- */
-function gallery_has_password_policy(array $gallery): bool
-{
-    gallery_access_assert_public_policy_available();
-    return (
-        gallery_access_schema_ready()
-            && (string) ($gallery['access_mode'] ?? 'normal') === 'password'
-    );
-}
-
-/**
  * Return the nearest ancestor gallery with password access enabled.
  *
  * @param array{id?:int|string|null,parent_id?:int|string|null,access_mode?:string|null,access_token_hash?:string|null,access_token_expires_at?:string|null,...} $gallery Gallery ancestry row with password mode and authorization fields.
