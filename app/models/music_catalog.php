@@ -284,66 +284,6 @@ function music_repository_model_assets_for_song(int $songId): array
     return $assets;
 }
 
-/** Read assets for one bounded logical-song batch in a single SQL statement.
- * @param list<int> $songIds Distinct positive song IDs, capped at 100.
- * @return array<int,list<array{id:string,song_id:int,filename:string,indexed_title:string,mime:string,byte_size:int,sha256:string,origin_gallery_id:int|null,origin_track_id:string|null}>> Asset rows grouped by song identity.
- */
-function music_repository_model_assets_for_songs(array $songIds): array
-{
-    if ($songIds === []) {
-        return [];
-    }
-    $marks = implode(',', array_fill(0, count($songIds), '?'));
-    $statement = db()->prepare("SELECT id, song_id, filename, indexed_title, mime, byte_size, sha256, origin_gallery_id, origin_track_id FROM music_repository_assets WHERE song_id IN ($marks) ORDER BY song_id, created_at, id");
-    $statement->execute($songIds);
-    $assets = [];
-    foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $songId = (int) $row['song_id'];
-        $assets[$songId][] = [
-            'id' => (string) $row['id'],
-            'song_id' => $songId,
-            'filename' => (string) $row['filename'],
-            'indexed_title' => (string) $row['indexed_title'],
-            'mime' => (string) $row['mime'],
-            'byte_size' => (int) $row['byte_size'],
-            'sha256' => (string) $row['sha256'],
-            'origin_gallery_id' => $row['origin_gallery_id'] === null ? null : (int) $row['origin_gallery_id'],
-            'origin_track_id' => $row['origin_track_id'] === null ? null : (string) $row['origin_track_id'],
-        ];
-    }
-    return $assets;
-}
-
-/** Read assets for a bounded set of independent central asset IDs.
- * @param list<string> $assetIds Distinct lowercase 32-hex asset IDs, capped at 100.
- * @return array<string,array{id:string,song_id:int,filename:string,indexed_title:string,mime:string,byte_size:int,sha256:string,origin_gallery_id:int|null,origin_track_id:string|null}> Existing rows keyed by asset ID.
- */
-function music_repository_model_assets_by_ids(array $assetIds): array
-{
-    if ($assetIds === []) {
-        return [];
-    }
-    $marks = implode(',', array_fill(0, count($assetIds), '?'));
-    $statement = db()->prepare("SELECT id, song_id, filename, indexed_title, mime, byte_size, sha256, origin_gallery_id, origin_track_id FROM music_repository_assets WHERE id IN ($marks)");
-    $statement->execute($assetIds);
-    $assets = [];
-    foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $assetId = (string) $row['id'];
-        $assets[$assetId] = [
-            'id' => $assetId,
-            'song_id' => (int) $row['song_id'],
-            'filename' => (string) $row['filename'],
-            'indexed_title' => (string) $row['indexed_title'],
-            'mime' => (string) $row['mime'],
-            'byte_size' => (int) $row['byte_size'],
-            'sha256' => (string) $row['sha256'],
-            'origin_gallery_id' => $row['origin_gallery_id'] === null ? null : (int) $row['origin_gallery_id'],
-            'origin_track_id' => $row['origin_track_id'] === null ? null : (string) $row['origin_track_id'],
-        ];
-    }
-    return $assets;
-}
-
 /** Read direct and album-member asset metadata together in one bounded query.
  * @param list<string> $assetIds Direct asset IDs requested by the playlist.
  * @param list<int> $songIds Logical song IDs expanded from live album sources.
@@ -772,17 +712,6 @@ function music_catalog_model_song_tracks(int $songId, bool $repositoryReady = fa
     $statement = db()->prepare('SELECT i.gallery_id, i.track_id, i.filename, ' . $assetColumn . ', s.title FROM music_track_instances i JOIN music_songs s ON s.id = i.song_id WHERE s.id = ? AND i.active = 1 AND NOT EXISTS (SELECT 1 FROM music_catalog_dirty_galleries d WHERE d.gallery_id = i.gallery_id) ORDER BY i.gallery_id, i.track_id');
     $statement->execute([$songId]);
     return $statement->fetchAll(PDO::FETCH_ASSOC);
-}
-
-/** Return the ordered song identities in one album.
- * @param int $albumId Stable album identity.
- * @return list<int> Song IDs ordered by membership position.
- */
-function music_catalog_model_album_songs(int $albumId): array
-{
-    $statement = db()->prepare('SELECT song_id FROM music_album_songs WHERE album_id = ? ORDER BY sort_order, song_id');
-    $statement->execute([$albumId]);
-    return array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
 }
 
 /** Check membership before deciding whether a prospective album add grows playlists.

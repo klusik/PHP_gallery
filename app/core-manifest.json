@@ -1,6 +1,6 @@
 {
     "version": "1.16.10",
-    "generated_at": "2026-12-26T14:14:24+00:00",
+    "generated_at": "2026-12-26T14:34:30+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -228,7 +228,7 @@
         "app/models/maintenance_center.php": "sha256:fd285b8c7b8b5436116282ee1d82c159d3a86eec8dec15e412cf83958a4db2e9",
         "app/models/media_renamer.php": "sha256:a9fdd1599ec329576b3acd13c8cb1425fbcca1af8a1ce701d45ddfac496c97bf",
         "app/models/mobile_webdav.php": "sha256:96a848a0d8b98a2f7f8a09a8ace70a4967eb3986a03f1c29fa1b5006519a30e3",
-        "app/models/music_catalog.php": "sha256:6eea50669c988287958c02689b91507bba4c72298b68e507e1b1236d44bb8b5b",
+        "app/models/music_catalog.php": "sha256:4ec1f238906fc57293066df1a60ab8b1b8c26b0581efac3e0ab1c311d9eec1b0",
         "app/models/navigation_data.php": "sha256:a33bc706e390df28e6769758145727b5ef743c493321f5d8c2e967510a795b65",
         "app/models/openai_text_assist.php": "sha256:56706d0f36915d933273092034854486cfa55d712abb6fdac875315527e8ffd5",
         "app/models/photo_upload_operations.php": "sha256:f2510506e29f599942ecbc6eb63a1b7b74ebb843dbe00e55b27b27329dc7a16c",
@@ -242,7 +242,7 @@
         "app/models/public_search_progressive/deferred.php": "sha256:01ae7825c843354be4a6f8ae7405483440c71d00e8a411688f4a1f98c3844471",
         "app/models/schema_inspection.php": "sha256:c36094ea107b203a45d4869d1f003056a887d5d20978c23f197072edf1de422e",
         "app/models/site_maintenance.php": "sha256:b0997bbe2c8f92c70582257a6b69fefcf726093ca5418b7e8b330f811f57026c",
-        "app/models/smart_galleries.php": "sha256:63b1866560f929d1895c08ec7350836ec2600fa9dd1d823170e004976d99fc35",
+        "app/models/smart_galleries.php": "sha256:05620878e3c4ebd4eb782f6d14121d6e7451cf1a2785609c2fea3a09918c8f49",
         "app/models/tags.php": "sha256:975da046bd2c39bfa447477f1c2607c95347fda4be37887b2f4c46b9880674d1",
         "app/models/telemetry.php": "sha256:175ab7fe857b689d9dffbd0e6c6085ac6ab70bd39b05f677c7601aaaffd155f8",
         "app/models/telemetry_diagnostics.php": "sha256:d85eec66b5eb3b303af374fb6890dc7472197f533c3b2d9a1cefece4d79acc65",
