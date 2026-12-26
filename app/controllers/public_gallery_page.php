@@ -132,7 +132,6 @@ use function Gallery\Services\pagination_photo_thumbnail_sizes_attribute;
 use function Gallery\Services\pagination_slice_items;
 use function Gallery\Services\picture_game_available;
 use function Gallery\Services\public_gallery_media_manifest;
-use function Gallery\Services\public_gallery_listing_sql_fragment;
 use function Gallery\Services\public_gallery_metadata;
 use function Gallery\Services\gallery_description_metadata_text;
 use function Gallery\Services\public_image_display_title;

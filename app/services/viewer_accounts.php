@@ -986,21 +986,6 @@ function viewer_password_needs_rehash(string $passwordHash): bool
 }
 
 /**
- * Return the supported viewer account lifecycle values.
- *
- * @return array<int,string> Supported status values.
- */
-function viewer_account_statuses(): array
-{
-    return [
-        VIEWER_ACCOUNT_STATUS_PENDING_VERIFICATION,
-        VIEWER_ACCOUNT_STATUS_ACTIVE,
-        VIEWER_ACCOUNT_STATUS_SUSPENDED,
-        VIEWER_ACCOUNT_STATUS_DISABLED,
-    ];
-}
-
-/**
  * Return true when an account state may establish or retain a normal viewer session.
  *
  * @param array{status?:mixed,email_verified_at?:mixed,password_hash?:mixed,must_change_password?:mixed} $account Viewer account fields used to establish authentication eligibility.

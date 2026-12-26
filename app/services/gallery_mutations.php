@@ -320,33 +320,6 @@ function gallery_delete_database_subtree_rows(array $galleryIds): int
 }
 
 /**
- * Remove database rows for a gallery path whose folder is already absent.
- *
- * @param string $folderPath Gallery folder path.
- * @return int Number of gallery rows removed.
- */
-function delete_missing_gallery_database_subtree_by_folder_path(string $folderPath): int
-{
-    // $folderPath stores the normalized requested gallery path.
-    $folderPath = normalize_relative_path($folderPath);
-    if ($folderPath === '' || is_dir(gallery_abs_path($folderPath))) {
-        return 0;
-    }
-
-    // $ids stores stale gallery ids that can no longer be reached on disk.
-    $ids = gallery_mutation_model_subtree_ids(
-        $folderPath,
-        gallery_folder_path_descendant_like_pattern($folderPath),
-        true,
-    );
-    if (!$ids) {
-        return 0;
-    }
-
-    return gallery_delete_database_subtree_rows($ids);
-}
-
-/**
  * Resolve optional historical dependency availability for gallery cleanup models.
  *
  * Core gallery/image ownership columns are validated separately by the mutation

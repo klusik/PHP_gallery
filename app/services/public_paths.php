@@ -62,7 +62,6 @@ use function Gallery\Models\public_path_model_image_regeneration_rows;
 use function Gallery\Models\public_path_model_public_gallery_max_updated_at;
 use function Gallery\Models\public_path_model_public_gallery_rows;
 use function Gallery\Models\public_path_model_public_images;
-use function Gallery\Models\gallery_model_public_listing_filter_sql;
 
 /**
  * Public URL path and slug helpers.
@@ -659,27 +658,6 @@ function find_image_by_public_slug(int $galleryId, string $slug): ?array
 
     $cache[$cacheKey] = null;
     return null;
-}
-
-/**
- * SQL condition used by public gallery listing queries.
- *
- * @param string $alias Alias value.
- * @return string A hardcoded SQL fragment safe for interpolation — MUST NOT contain any user-derived values.
- * @internal
- */
-function public_gallery_listing_sql_fragment(string $alias = 'g'): string
-{
-    gallery_visibility_assert_public_policy_available();
-    gallery_access_assert_public_policy_available();
-    return ltrim(
-        gallery_model_public_listing_filter_sql(
-            $alias,
-            true,
-            gallery_access_schema_ready(),
-        ),
-        ' AND',
-    );
 }
 
 /**
