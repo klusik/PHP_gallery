@@ -143,7 +143,7 @@ function lookup(array $symbols, string $name): array
 /** Match symbol-scope options before limiting or grouping a result.
  * @param array<string,mixed> $record Indexed declaration.
  * @param array<string,mixed> $index Canonical snapshot with reference adjacency.
- * @param array<string,string> $options Parsed query options.
+ * @param array<string,string|list<string>> $options Parsed query options.
  * @param string $subject Case-insensitive declaration search text.
  * @return bool Whether the declaration matches all supplied options.
  */
@@ -211,7 +211,7 @@ function uncertaintyEvidence(array $index, array $record, int $limit): array
  * @param string $root Checkout directory.
  * @param string $command Query verb.
  * @param string $subject Symbol spelling, search text or path.
- * @param array<string,string> $options Parsed options.
+ * @param array<string,string|list<string>> $options Parsed options.
  * @return array{int,array<string,mixed>} Exit status and response data.
  */
 function query(string $root, string $command, string $subject, array $options): array
@@ -234,6 +234,9 @@ function query(string $root, string $command, string $subject, array $options): 
     }
     if (isset($options['contracts']) && !$componentMode) {
         throw new \InvalidArgumentException('Use --contracts with review --group-by=component.');
+    }
+    if (isset($options['component-id']) && !$componentMode) {
+        throw new \InvalidArgumentException('Use --component-id with review --group-by=component.');
     }
     if ($command === 'generate') {
         $index = build($root, $snapshot);
@@ -336,7 +339,14 @@ function query(string $root, string $command, string $subject, array $options): 
                 $memberLimit = boundedOption($options, 'member-limit', $limit, MAX_LIMIT);
                 return [0, [
                     'status' => 'ok', 'total' => $total,
-                    ...componentReview($index, $eligible, $limit, $memberLimit, isset($options['contracts']) ? $root : null),
+                    ...componentReview(
+                        $index,
+                        $eligible,
+                        $limit,
+                        $memberLimit,
+                        isset($options['contracts']) ? $root : null,
+                        $options['component-id'] ?? [],
+                    ),
                     'uncertainty' => $index['coverage']['uncertainty'], 'root_gaps' => $index['coverage']['root_gaps'],
                 ]];
             }
@@ -551,7 +561,7 @@ Options: --json --depth=N --limit=N --context=CONTEXT --kind=KIND
          --source-context=CONTEXT --runtime-context=CONTEXT|test-only
          --reference-context=CONTEXT --incoming=none|known
          --group-by=directory|file|component --member-limit=N --orphans-only
-         --contracts (review --group-by=component only)
+         --contracts --component-id=ID (review --group-by=component only, ID repeatable)
 Exit: 0 success, 1 no exact match, 2 usage, 3 ambiguity, 4 missing/stale, 5 analysis or I/O error.
 
 HELP;
@@ -567,6 +577,10 @@ try {
         }
         if (in_array($argument, ['--unresolved', '--orphans-only', '--contracts'], true)) {
             $options[substr($argument, 2)] = 'yes';
+            continue;
+        }
+        if (str_starts_with($argument, '--component-id=')) {
+            $options['component-id'][] = substr($argument, strlen('--component-id='));
             continue;
         }
         if (preg_match('/^--(depth|limit|context|kind|namespace|path|reachability|source-context|runtime-context|reference-context|incoming|group-by|member-limit)=(.+)$/D', $argument, $parts)) {

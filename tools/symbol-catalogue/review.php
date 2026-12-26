@@ -23,6 +23,7 @@ namespace Gallery\Tools\SymbolCatalogue;
  * @param int $limit Maximum group rows emitted.
  * @param int $memberLimit Maximum member IDs and contract files shown per group.
  * @param string|null $contractRoot Checkout to search for hints, or null to leave text search off.
+ * @param list<string> $componentIds Exact component IDs to display, or an empty list for all groups.
  * @return array{rows:list<array{
  *     id:string,size:int,members:list<string>,paths:list<string>,
  *     declaration_lines:int,runtime_contexts:list<string>,incoming_executable:int,
@@ -32,7 +33,14 @@ namespace Gallery\Tools\SymbolCatalogue;
  *     truncated:bool
  * }>,group_count:int,truncated:bool} Ranked group page and unbounded group count.
  */
-function componentReview(array $index, array $eligible, int $limit, int $memberLimit, ?string $contractRoot): array
+function componentReview(
+    array $index,
+    array $eligible,
+    int $limit,
+    int $memberLimit,
+    ?string $contractRoot,
+    array $componentIds = [],
+): array
 {
     $forward = $reverse = $undirected = [];
     foreach ($eligible as $caller => $_) {
@@ -102,6 +110,13 @@ function componentReview(array $index, array $eligible, int $limit, int $memberL
         }
         foreach ($possibleGroups as $groupId => $_) {
             $groups[$groupId]['ambiguous_incoming']++;
+        }
+    }
+    if ($componentIds !== []) {
+        $selection = array_fill_keys($componentIds, true);
+        $groups = array_intersect_key($groups, $selection);
+        if (count($groups) !== count($selection)) {
+            throw new \InvalidArgumentException('Unknown component ID. Use IDs from grouped review with the same snapshot and filters.');
         }
     }
     usort($groups, static fn (array $a, array $b): int => [

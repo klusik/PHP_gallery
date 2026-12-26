@@ -542,6 +542,28 @@ try {
         'A Git grep no-match result must be a successful empty contract hint.');
     catalogueAssert(array_sum(array_column($emptyHints['rows'], 'ambiguous_incoming')) === 2,
         'Each ambiguous factory candidate must retain the incoming unresolved site.');
+    $componentScope = $scope + ['group-by' => 'component', 'contracts' => 'yes', 'member-limit' => '2'];
+    $allGroups = query($other, 'review', '', $componentScope)[1];
+    $requested = [$emptyHints['rows'][0]['id'], $zip['rows'][0]['id']];
+    $expectedGroups = array_values(array_filter($allGroups['rows'], static fn (array $row): bool =>
+        in_array($row['id'], $requested, true)));
+    $selectedGroups = query($other, 'review', '', $componentScope + ['component-id' => $requested])[1];
+    catalogueAssert($selectedGroups['rows'] === $expectedGroups && count($expectedGroups) === 2
+        && $selectedGroups['total'] === $allGroups['total'] && $selectedGroups['group_count'] === 2,
+        'Exact batch selection must retain complete groups, ordering and contract evidence.');
+    $selectedPage = query($other, 'review', '', $componentScope + [
+        'component-id' => $requested, 'limit' => '1',
+    ])[1];
+    catalogueAssert($selectedPage['rows'] === array_slice($expectedGroups, 0, 1)
+        && $selectedPage['group_count'] === 2 && $selectedPage['truncated'],
+        'Exact component selection must precede row truncation.');
+    $unknownRejected = false;
+    try {
+        query($other, 'review', '', $componentScope + ['component-id' => [$single['id'] . '-missing']]);
+    } catch (\InvalidArgumentException $exception) {
+        $unknownRejected = str_starts_with($exception->getMessage(), 'Unknown component ID.');
+    }
+    catalogueAssert($unknownRejected, 'An unknown shortlist ID must fail the query.');
     $cycle = query($other, 'components', 'cycles', $scope + ['limit' => '2', 'member-limit' => '1', 'orphans-only' => 'yes'])[1];
     catalogueAssert($cycle['total'] === 1 && $cycle['rows'][0]['size'] === 2 && count($cycle['rows'][0]['members']) === 1
         && $cycle['rows'][0]['truncated'] && !$cycle['truncated'], 'Cycle and member bounds were conflated.');
