@@ -227,25 +227,6 @@ function gallery_migration_manifest_galleries(array $manifest): array
 }
 
 /**
- * Find one source gallery entry in a migration manifest.
- *
- * @param array<string,int|float|string|bool|null|array<array-key,int|float|string|bool|null|array<array-key,int|float|string|bool|null|array<array-key,int|float|string|bool|null|array<array-key,int|float|string|bool|null>>>>> $manifest Tree or legacy root-level migration manifest.
- * @param int $sourceGalleryId Source gallery identifier.
- * @return array<string,int|float|string|bool|null|array<array-key,int|float|string|bool|null|array<array-key,int|float|string|bool|null|array<array-key,int|float|string|bool|null|array<array-key,int|float|string|bool|null>>>>>|null Matching source gallery entry, or null when its source ID is absent.
- */
-function gallery_migration_manifest_gallery(
-    array $manifest,
-    int $sourceGalleryId,
-): ?array {
-    foreach (gallery_migration_manifest_galleries($manifest) as $entry) {
-        if ((int) ($entry['source_id'] ?? 0) === $sourceGalleryId) {
-            return $entry;
-        }
-    }
-    return null;
-}
-
-/**
  * Build a complete migration manifest for one source gallery.
  *
  * @param int $galleryId Gallery identifier.

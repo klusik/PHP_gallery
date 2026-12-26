@@ -122,23 +122,6 @@ function gallery_migration_compatibility_result(
 }
 
 /**
- * Return true when a source version can migrate into a target version.
- *
- * @param string $sourceVersion Source version value.
- * @param string $targetVersion Target version value.
- * @return bool True when the condition matches.
- */
-function gallery_migration_versions_compatible(
-    string $sourceVersion,
-    string $targetVersion,
-): bool {
-    return gallery_migration_compatibility_result(
-        $sourceVersion,
-        $targetVersion,
-    )['ok'];
-}
-
-/**
  * Return the app version sent in migration manifests and API responses.
  *
  * @return string Text result for the caller.

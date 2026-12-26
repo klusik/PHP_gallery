@@ -1,6 +1,6 @@
 {
     "version": "1.16.11",
-    "generated_at": "2026-12-26T20:52:37+00:00",
+    "generated_at": "2026-12-26T21:14:13+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -475,13 +475,13 @@
         "app/services/gallery_migration/http.php": "sha256:58d6e2ce12710f9594d4dac3bacb5ce2d4cfc3ebf378e35f43ce5bcd22b2fc27",
         "app/services/gallery_migration/install.php": "sha256:9e66920dc92dd701c65d82b55b97815aa53b1b086c42d808f19c427c4f44a000",
         "app/services/gallery_migration/jobs.php": "sha256:ab5cf0d45d17b076fdf48fd9e80949a0c2e48391266aa6323f8593a164987181",
-        "app/services/gallery_migration/manifest.php": "sha256:64cec1f709c298c1eb6074ae7f7e9d427c2c9bcc5912bf76cbb414fb53765746",
+        "app/services/gallery_migration/manifest.php": "sha256:8585309d3af88306914e2f224db8dbc14d100f171bd9a59da1039dcf524fc7f8",
         "app/services/gallery_migration/metadata.php": "sha256:02d2a254399a49be8ad0ea655447af4ff66395577ee05a69f43a7bc9a2880396",
         "app/services/gallery_migration/packages.php": "sha256:61c2a8c2043d619dc8ed6f2a2ed27a933311bf03e248cbf657af0b32c03902eb",
         "app/services/gallery_migration/recovery.php": "sha256:92b96a04fa6d879fea9ed48a09e86e67657be2c37ad955db0a9e1903b368508a",
         "app/services/gallery_migration/target_setup.php": "sha256:303f62ca39b87b7f30228e75c0632cbed79ab3d15821167f35035e2eb633257e",
         "app/services/gallery_migration/temporary_files.php": "sha256:a6bda50961f107ebde0dab291051449ab17bf62ef05ac6af69c5e364d7dd9f8a",
-        "app/services/gallery_migration/versions.php": "sha256:a62040477bc48e875bd9b0c4a0429e28d49b19ec51f70d7242c67e9e0f69db78",
+        "app/services/gallery_migration/versions.php": "sha256:1fe5121e6868896e8e48eb621a12adbdb92f82fa4f684a3292836605e9be277b",
         "app/services/gallery_music.php": "sha256:75d1287716af9a887e667d8b1df78a0df3d035a597f35efe2ef0e55f382be9c3",
         "app/services/gallery_music/projection.php": "sha256:1e01aaa8103e2a913cd6de2d22d722b76d831a90dab6dc5fe67149b71d8ffee1",
         "app/services/gallery_music/repository.php": "sha256:f97c7b297360982e33d8cf45afe3bdd68de7823867cd08146b3496bda42efdd6",
