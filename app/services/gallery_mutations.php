@@ -50,10 +50,7 @@ use function Gallery\Services\gallery_cover_selection_schema_state;
 use function Gallery\Services\gallery_cover_selection_storage_valid;
 use function Gallery\Models\gallery_mutation_model_delete_images;
 use function Gallery\Models\gallery_mutation_model_delete_subtree;
-use function Gallery\Models\gallery_mutation_model_delete_subtree_in_transaction
-;
 use function Gallery\Models\gallery_mutation_model_hierarchy_rows;
-use function Gallery\Models\gallery_mutation_model_image_ids_for_galleries;
 use function Gallery\Models\gallery_mutation_model_max_image_sort_order;
 use function Gallery\Models\gallery_mutation_model_move_images;
 use function Gallery\Models\gallery_mutation_model_subtree_ids;
@@ -323,34 +320,6 @@ function gallery_delete_database_subtree_rows(array $galleryIds): int
 }
 
 /**
- * Delete gallery database rows inside an already-open transaction.
- *
- * This transaction-neutral primitive lets compound mutations, notably the
- * gallery trash bin, commit dependent-row deletion and their lifecycle state
- * transition atomically. Callers must verify schema before use and must own an
- * active transaction on the shared PDO connection.
- *
- * @param array<int> $galleryIds Gallery row ids to remove.
- * @return int Number of gallery rows deleted.
- */
-function gallery_delete_database_subtree_rows_in_transaction(array $galleryIds): int
-{
-    // $galleryIds stores unique positive gallery ids accepted by cleanup.
-    $galleryIds = array_values(array_unique(array_filter(
-        array_map('intval', $galleryIds),
-        static fn(int $galleryId): bool => $galleryId > 0,
-    )));
-    if (!$galleryIds) {
-        return 0;
-    }
-
-    return gallery_mutation_model_delete_subtree_in_transaction(
-        $galleryIds,
-        gallery_mutation_delete_dependency_availability(),
-    );
-}
-
-/**
  * Remove database rows for a gallery path whose folder is already absent.
  *
  * @param string $folderPath Gallery folder path.
@@ -375,35 +344,6 @@ function delete_missing_gallery_database_subtree_by_folder_path(string $folderPa
     }
 
     return gallery_delete_database_subtree_rows($ids);
-}
-
-/**
- * Fetch image ids owned by a group of galleries.
- *
- * @param array<int> $galleryIds Gallery ids used as image owners.
- * @return array<int> Image ids.
- */
-function gallery_image_ids_for_gallery_ids(array $galleryIds): array
-{
-    // $galleryIds stores unique positive ids accepted by the image lookup.
-    $galleryIds = array_values(array_unique(array_filter(
-        array_map('intval', $galleryIds),
-        static fn(int $galleryId): bool => $galleryId > 0,
-    )));
-    if (!$galleryIds) {
-        return [];
-    }
-    mutation_schema_assert_available(
-        mutation_schema_tables_status('mutation.gallery_delete_image_lookup', ['images' => [
-            'gallery_id',
-            'id',
-        ]]),
-        'gallery.delete_image_lookup',
-        'Gallery image ownership schema is incomplete. Run pending migrations first.',
-        'Gallery image ownership schema could not be verified. The deletion was not started.',
-    );
-
-    return gallery_mutation_model_image_ids_for_galleries($galleryIds);
 }
 
 /**
@@ -462,20 +402,6 @@ function gallery_mutation_delete_dependency_availability(): array
         );
     }
     return $availability;
-}
-
-/**
- * Validate a SQL identifier used by fixed internal cleanup statements.
- *
- * @param string $identifier Table or column identifier.
- * @return string Safe SQL identifier.
- */
-function gallery_mutation_sql_identifier(string $identifier): string
-{
-    if (preg_match('/^[A-Za-z0-9_]+$/', $identifier) !== 1) {
-        throw new RuntimeException('Unsafe database identifier.');
-    }
-    return $identifier;
 }
 
 /**
@@ -1718,27 +1644,6 @@ function gallery_image_derivative_move_paths(
     }
 
     return $paths;
-}
-
-/**
- * Move already-renamed files back to their original locations after a failed operation.
- *
- * @param array<int,array{from:string,to:string,kind:string}> $movedFiles File moves completed before failure.
- * @return void Reverses completed moves in reverse order when the destination exists and source is absent.
- */
-function gallery_rollback_image_file_moves(array $movedFiles): void
-{
-    for ($index = count($movedFiles) - 1; $index >= 0; $index--) {
-        // $entry stores one file that should be restored to the source path.
-        $entry = $movedFiles[$index];
-        if (
-            is_file((string) $entry['to'])
-            && !is_file((string) $entry['from'])
-        ) {
-            @mkdir(dirname((string) $entry['from']), 0775, true);
-            @rename((string) $entry['to'], (string) $entry['from']);
-        }
-    }
 }
 
 /**

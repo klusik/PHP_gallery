@@ -1,6 +1,6 @@
 {
     "version": "1.16.10",
-    "generated_at": "2026-12-26T15:59:32+00:00",
+    "generated_at": "2026-12-26T16:57:05+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -485,7 +485,7 @@
         "app/services/gallery_music.php": "sha256:75d1287716af9a887e667d8b1df78a0df3d035a597f35efe2ef0e55f382be9c3",
         "app/services/gallery_music/projection.php": "sha256:1e01aaa8103e2a913cd6de2d22d722b76d831a90dab6dc5fe67149b71d8ffee1",
         "app/services/gallery_music/repository.php": "sha256:f97c7b297360982e33d8cf45afe3bdd68de7823867cd08146b3496bda42efdd6",
-        "app/services/gallery_mutations.php": "sha256:3df16590cb461128c1e539c4915498c714a3381db0ad45122188ad2d01552c12",
+        "app/services/gallery_mutations.php": "sha256:23bcb4e17d2e58af56b66ed04d476f910967f625c47d3c6cee213f2b8c210a53",
         "app/services/gallery_paths.php": "sha256:99137980ea2cacd11906f34b8d5905958736e8fe7e6f7e311f9e95a00c7d09b5",
         "app/services/gallery_pdf_conversion.php": "sha256:2004a6ec2b5a39ba8729b61ed12d782c0dc95e15d60ac3a6571e7c62af53e8d8",
         "app/services/gallery_pdf_documents.php": "sha256:f19780b3c4f2b8373726be52605865f0ed6a165d586af707c1abaf973a363fe6",
