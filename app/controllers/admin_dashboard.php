@@ -72,7 +72,6 @@ use function Gallery\Services\admin_storage_refresh_error_payload;
 use function Gallery\Services\exif_gps_default_enabled;
 use function Gallery\Services\exif_gps_override_schema_ready;
 use function Gallery\Services\dev_mode_enabled;
-use function Gallery\Services\url_rewrite_compatibility;
 use function Gallery\Services\url_rewrite_enabled;
 use function Gallery\Services\presentation_schema_log_degraded;
 use function Gallery\Services\schema_inspection_is_unknown;
@@ -109,8 +108,6 @@ use function Gallery\Views\view_render_admin_migration_notice;
 use function Gallery\Views\view_render_admin_navdata_maintenance_card;
 use function Gallery\Views\view_render_admin_storage_statistics_page;
 use function Gallery\Views\view_render_admin_storage_statistics_panel;
-use function Gallery\Views\view_render_admin_url_rewrite_card;
-use function Gallery\Views\view_render_admin_url_rewrite_warning;
 use function Gallery\Services\admin_log_event;
 
 /**
@@ -692,32 +689,6 @@ function admin_storage_statistics_json_response(array $payload): void
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store, private, max-age=0');
     echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-}
-
-/**
- * Backward-compatible wrapper for older controller/view code.
- *
- * @return void Emits the URL rewrite warning markup through the view helper.
- */
-function render_admin_url_rewrite_warning(): void
-{
-    view_render_admin_url_rewrite_warning([
-        'url_rewrite_compatibility' => url_rewrite_compatibility(),
-    ]);
-}
-
-/**
- * Backward-compatible wrapper for older controller/view code.
- *
- * @param string $className Class name value.
- * @return void Emits the URL rewrite card markup through the view helper.
- */
-function render_admin_url_rewrite_card(string $className): void
-{
-    view_render_admin_url_rewrite_card($className, [
-        'url_rewrite_enabled' => url_rewrite_enabled(),
-        'url_rewrite_compatibility' => url_rewrite_compatibility(),
-    ]);
 }
 
 /**

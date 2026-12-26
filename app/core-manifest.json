@@ -1,6 +1,6 @@
 {
     "version": "1.16.10",
-    "generated_at": "2026-12-26T12:31:22+00:00",
+    "generated_at": "2026-12-26T12:52:41+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -27,7 +27,7 @@
         "app/controllers/admin_cooperative_galleries.php": "sha256:3e2c0848cb1c42f452f3b9777a45e586936e695bb6670faf462f815d47eb21f2",
         "app/controllers/admin_cooperative_proposals.php": "sha256:3bfbf5b85790d4cd35903de93e1e11f3368cfcc058758a545a89e25affd860bc",
         "app/controllers/admin_cron.php": "sha256:a6f048f61d8c8b174fb7a8eb44041568c5b29ded5e7fd7272403069b9f7c6247",
-        "app/controllers/admin_dashboard.php": "sha256:8741d8e3890fff08c1686757174497c99098677f6c63c4bb63024331df450fd3",
+        "app/controllers/admin_dashboard.php": "sha256:3386833a9241b8f20cac45d48cdcf62ef3ec44b4d89056f4d8950d72e6175467",
         "app/controllers/admin_database_maintenance.php": "sha256:402b2a82e6e2ac64fb080c8468c4077bb970a5717d98085a935324c626f27564",
         "app/controllers/admin_diagnostics.php": "sha256:7db10237b1006f79eedfde216d01e9e79936d7582c038580e28413b9f5efa36b",
         "app/controllers/admin_duplicate_photos.php": "sha256:30da5725fb213259e0c0dd972c5b6cd9a2f7ffd78474246c0a656548cec38a61",
@@ -422,7 +422,7 @@
         "app/services/custom_css/visual_background_save.php": "sha256:9c76f33a51fc4413189644f27392f77189e52d7e18fbc0b91109204e12184219",
         "app/services/database_helpers.php": "sha256:9277c4369edc04eb0cbb38d0563a47b954a996914c2f9c72717c625cfb247228",
         "app/services/database_maintenance.php": "sha256:63a5b4092876123679a9f082c86369175731aa325e51e7fb2b60dde223a8ea2d",
-        "app/services/database_observer.php": "sha256:66c1dea52dde9e7cc31d28a64f296f4adfb9992dcdfe90a85f6b9db1530db47e",
+        "app/services/database_observer.php": "sha256:6a0be011bd205f6695d8b3f38d5ceb9d86550b22deb68a6186ad4a5d96fbaf85",
         "app/services/dng_derivatives.php": "sha256:40bf3f17b02812ec2c6d0dc36120755c71887c4bc4a00cea9f11c7ec62e9dc16",
         "app/services/download_artifact_cache.php": "sha256:5d429be0ca45f32fa2665dcf04a5200a183740b95b10a8e9845948275aed24a8",
         "app/services/download_capabilities.php": "sha256:36a1fb4faceed573aee83048d41c124c929b65ee9753d1b9a83b4d8ed5d9e291",
