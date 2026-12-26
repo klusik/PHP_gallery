@@ -44,7 +44,6 @@ use function Gallery\Core\is_dng_image_path;
 use function Gallery\Core\is_supported_image_path;
 use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\now_sql;
-use function Gallery\Models\gallery_model_ids_by_folder_path;
 use function Gallery\Models\image_model_delete_thumbnail_variants;
 use function Gallery\Models\image_model_find_by_path_hash;
 use function Gallery\Models\image_model_increment_thumbnail_derivative_version;
@@ -1191,28 +1190,4 @@ function scan_gallery_selected_uploaded_images_owned(
 function next_gallery_image_sort_order(int $galleryId): int
 {
     return image_model_next_sort_order($galleryId);
-}
-
-/**
- * Handle scan all imported gallery images.
- *
- * Part of the related application service.
- *
- * @return array{galleries:int,images:int} Number of gallery scans attempted and images reported changed.
- */
-function scan_all_imported_gallery_images(): array
-{
-    // $scanned stores an intermediate value used by the surrounding gallery workflow.
-    $scanned = 0;
-    // $changed stores an intermediate value used by the surrounding gallery workflow.
-    $changed = 0;
-    // $galleryIds stores an intermediate value used by the surrounding gallery workflow.
-    $galleryIds = gallery_model_ids_by_folder_path();
-    foreach ($galleryIds as $galleryId) {
-        // $current stores an intermediate value used by the surrounding gallery workflow.
-        $current = scan_gallery_images((int) $galleryId);
-        $scanned++;
-        $changed += $current;
-    }
-    return ['galleries' => $scanned, 'images' => $changed];
 }

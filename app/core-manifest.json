@@ -1,6 +1,6 @@
 {
     "version": "1.16.11",
-    "generated_at": "2026-12-26T21:14:13+00:00",
+    "generated_at": "2026-12-26T21:35:28+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -502,7 +502,7 @@
         "app/services/image_decode_policy.php": "sha256:3cc354f1df3fb09c6ebc9f864b026ae782bfcdacf4a56d1ff17762ec459d86a9",
         "app/services/image_editor_mutations.php": "sha256:390d2ccf19f609efa6fa1cf97f1186deb83f7de8755b1e670ce8224548ac2fc9",
         "app/services/image_order.php": "sha256:fed99774ad60952c777a6fa645cc4857d8cc3a45f7169f550f472d5499bff969",
-        "app/services/image_scanning.php": "sha256:269b4b0f9180f71244da05b08c7b10dca58b4704ab915240fd4403ee7480a7b7",
+        "app/services/image_scanning.php": "sha256:67cc31212f6ca79b2fa5d10ede946e2a408ff7b15689a8ff810fc8c303564f54",
         "app/services/lightbox_metadata.php": "sha256:7cd4e7b370be73e2f76f466bc0a29f924aaf823659aea49ad3a4ea168b68685b",
         "app/services/link_favicons.php": "sha256:401bb6ef485a3ad8fffcb788f6f4d175b94132b4ad5ae991b8edcd841a866c93",
         "app/services/log_incidents.php": "sha256:00f203f6bf68f6fc4ae159e5e6e0149f62f9cb1ab7f863155d54247a674a96ed",
@@ -529,7 +529,7 @@
         "app/services/presentation_schema_policy.php": "sha256:a0dbc94df2b5a5dbaa429888de4a8105fd65dde608555083a4950db919c4ac71",
         "app/services/public_content_widgets.php": "sha256:a91f430e5834bd2580395a537c7bbb35a2f3d4bda22414f4c443c6872e11e4d9",
         "app/services/public_gallery_media_manifest.php": "sha256:fbc7b148613d8e64a14ca294d15640984fa7ca656ad17ad755db5b1b9351688b",
-        "app/services/public_paths.php": "sha256:50a57294602069d327f91ac598b74b8d1237acda39e8839285c3dad0184ce80d",
+        "app/services/public_paths.php": "sha256:0cf6c569d914f235123d0fb2081cec71463269ca5b52b91390d4784b2763455a",
         "app/services/public_render_profiler.php": "sha256:b486e4a6991ab49156dd546c93feb331d3344c26a6aad5e7fe9fa0f9d180389e",
         "app/services/public_search.php": "sha256:83a743e54c4ce8803d319cbd58e7d421f49b8827bcf229d12ba2f9d2dae37af9",
         "app/services/public_search_diagnostics.php": "sha256:4dec0e814c53022d84550a9a0740abfcb707edb2bd78e08b93d7362c5bc1e973",
