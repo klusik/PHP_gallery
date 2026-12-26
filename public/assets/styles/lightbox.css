@@ -941,6 +941,7 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
     transform-origin: left center;
     will-change: transform;
 }
+.lightbox.is-quality-loading .lightbox-quality-progress-fill.is-indeterminate,
 .lightbox.is-navigation-loading:not(.is-quality-loading) .lightbox-quality-progress-fill {
     width: 34%;
     transform: translateX(-125%);
@@ -956,6 +957,7 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .lightbox.is-quality-loading .lightbox-quality-progress-fill.is-indeterminate,
     .lightbox.is-navigation-loading:not(.is-quality-loading) .lightbox-quality-progress-fill {
         width: 45%;
         transform: translateX(0);

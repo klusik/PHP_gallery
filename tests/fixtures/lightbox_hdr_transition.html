@@ -67,6 +67,8 @@ License: MIT License (see LICENSE file in repository)
     const caseId = query.get('case') || '';
     result.dataset.hdrCase = caseId;
     const progressive = ['progressive', 'preview-failure'].includes(mode);
+    const nativeProgress = mode === 'native-progress';
+    const qualityProgress = () => box.querySelector('.lightbox-quality-progress');
     const zoomSurface = box.querySelector('[data-lightbox-zoom-surface]');
     const photoOpenEvents = [];
     window.PHPGalleryTelemetryPhotoOpened = (...args) => photoOpenEvents.push(args);
@@ -239,6 +241,28 @@ License: MIT License (see LICENSE file in repository)
         check(zoomSurface.style.transform !== initial, 'The enlarged preview must allow panning');
     }
 
+    /** Verify the shared indicator is rendered inside the clipped stage during a held original.
+     * @returns {void} Throws with the observed DOM and cascade when progress is invisible.
+     */
+    function checkOriginalProgress() {
+        const progress = qualityProgress();
+        const stage = box.querySelector('[data-lightbox-stage]');
+        const rect = progress.getBoundingClientRect();
+        const stageRect = stage.getBoundingClientRect();
+        const style = getComputedStyle(progress);
+        check(progress.checkVisibility({opacityProperty: true, visibilityProperty: true})
+            && rect.width > 0 && rect.height > 0
+            && rect.left >= Math.max(0, stageRect.left) && rect.right <= Math.min(innerWidth, stageRect.right)
+            && rect.top >= Math.max(0, stageRect.top) && rect.bottom <= Math.min(innerHeight, stageRect.bottom)
+            && stage.contains(progress) && style.pointerEvents === 'none'
+            && progress.querySelector('.lightbox-quality-progress-percent').textContent === '...'
+            && stage.getAttribute('aria-busy') === 'true',
+        `Held original must show non-interactive progress: ${JSON.stringify({
+            hidden: progress.hidden, display: style.display, rect, stageRect,
+            classes: box.className, nativeFullscreen: document.fullscreenElement === box,
+        })}`);
+    }
+
     /** Verify prepared preview, same-size HDR upgrade, and shared mode preparation.
      * @param {HTMLAnchorElement} target Photo with paired same-size SDR and Ultra HDR representations.
      * @param {HTMLAnchorElement} zoomTarget Photo enlarged and panned while its original is held.
@@ -253,15 +277,14 @@ License: MIT License (see LICENSE file in repository)
         click('next');
         await waitForPreviewWithHeldFull(target);
         const preview = snapshot(liveImage());
-        check(box.querySelector('.lightbox-quality-progress').hidden,
-            'Passive original preparation must leave the quality indicator hidden');
+        checkOriginalProgress();
 
         const context = photoContext();
         const transitionStarts = lifecycle().events.filter(event => event.type === 'transition_start').length;
         const hudVisible = box.classList.contains('is-ui-visible');
         await mediaGate('release-hdr', target.dataset.fullSrc);
-        await waitFor(() => shows(target, target.dataset.fullSrc), 'same-size HDR original promotion');
-        await frame();
+        await waitFor(() => shows(target, target.dataset.fullSrc) && qualityProgress().hidden,
+            'same-size HDR original promotion and progress cleanup');
         const full = snapshot(liveImage());
         check(full.width === preview.width && full.height === preview.height,
             'The original must promote even when the preview has identical dimensions');
@@ -279,6 +302,8 @@ License: MIT License (see LICENSE file in repository)
             'Quality promotion must leave the photo-open event count at one');
         click('next');
         await waitForPreviewWithHeldFull(zoomTarget);
+        await waitFor(() => !box.classList.contains('is-ui-visible'), 'fullscreen HUD auto-hide');
+        checkOriginalProgress();
         const zoomPreview = liveImage();
         const fullUrl = new URL(zoomTarget.dataset.fullSrc, location.href).href;
         await zoomAndPan();
@@ -309,7 +334,7 @@ License: MIT License (see LICENSE file in repository)
         await mediaGate('release-hdr', modeTarget.dataset.fullSrc);
         await waitFor(heldDecode.entered, 'slideshow joins manual in-flight native decode');
         check(!transitionImage() && shows(modeTarget, modeTarget.dataset.previewSrc)
-            && box.querySelector('.lightbox-quality-progress').hidden,
+            && getComputedStyle(qualityProgress()).display === 'none',
         'The mode switch must keep the current photograph available without a loading overlay');
         click('slideshow');
         check(!box.classList.contains('is-slideshow')
@@ -330,20 +355,23 @@ License: MIT License (see LICENSE file in repository)
         click('next');
         await waitForPreviewWithHeldFull(failed);
         const kept = liveImage();
+        checkOriginalProgress();
         await mediaGate('release-hdr', failed.dataset.fullSrc, true);
         const failedPath = new URL(failed.dataset.fullSrc, location.href).pathname;
         await waitFor(() => lifecycle().events.some(event =>
             event.type === 'image_load_error' && event.source === failedPath),
         'original-quality failure for the displayed preview');
-        await frame();
+        await waitFor(() => qualityProgress().hidden, 'indicator clearing after original failure');
         check(shows(failed, failed.dataset.previewSrc) && kept === liveImage()
             && !box.classList.contains('is-navigation-error'),
         'A failed original must leave the successful preview and its navigation intact');
 
         click('next');
         await waitForPreviewWithHeldFull(following);
+        checkOriginalProgress();
         document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', cancelable: true}));
-        check(!box.classList.contains('is-fullscreen') && shows(following, following.dataset.previewSrc),
+        check(qualityProgress().hidden && !box.classList.contains('is-fullscreen')
+            && shows(following, following.dataset.previewSrc),
             'Exiting fullscreen during download must keep the displayed preview');
         const lateOriginal = holdDecodedSource(following.dataset.fullSrc);
         click('fullscreen');
@@ -367,8 +395,8 @@ License: MIT License (see LICENSE file in repository)
             click('previous');
         }
         click('next');
-        await waitFor(() => shows(first, first.dataset.fullSrc)
-            && photoOpenEvents.length > start, 'newest frame after the direction changed repeatedly');
+        await waitFor(() => shows(first, first.dataset.fullSrc) && qualityProgress().hidden
+            && photoOpenEvents.length > start, 'newest frame and cleared progress after repeated reversals');
         check(photoOpenEvents.slice(start).every(event => String(event[0]) === first.dataset.imageId),
             'Each committed event through the burst must belong to the newest intent');
 
@@ -408,7 +436,7 @@ License: MIT License (see LICENSE file in repository)
             const isTarget = index !== startIndex;
             const sameSizePreview = progressive && index === 1
                 || mode === 'preview-failure' && index === 2;
-            const holdFull = mode === 'progressive'
+            const holdFull = mode === 'progressive' || nativeProgress && !isTarget
                 || isTarget && ['cold', 'preview-failure'].includes(mode);
             const fullSrc = source(kind) + (index > 1 ? `&photo=${index + 1}` : '')
                 + (holdFull ? '&hold' : '');
@@ -443,6 +471,33 @@ License: MIT License (see LICENSE file in repository)
             && liveImage().naturalWidth === 120, 'initial preview-first source');
         const ordinary = snapshot(liveImage());
         const openingEventsBeforeNavigation = photoOpenEvents.map(event => [...event]);
+        if (nativeProgress) {
+            const first = cards[startIndex];
+            result.dataset.hdrInput = 'fullscreen';
+            await waitFor(async () => document.fullscreenElement === box
+                && (await mediaGate('hdr-pending', first.dataset.fullSrc)).pending === 1,
+            'native fullscreen with the original held');
+            checkOriginalProgress();
+            await document.exitFullscreen();
+            await waitFor(() => !box.classList.contains('is-fullscreen'), 'native fullscreenchange after exit');
+            check(qualityProgress().hidden && shows(first, first.dataset.previewSrc),
+                'Native exit must clear the cancelled progress and retain the preview');
+            click('close');
+            result.textContent = 'BROWSER PASS: native fullscreen original progress and cancellation.';
+        } else {
+            await verifyFullscreenScenario(cards, ordinary, openingEventsBeforeNavigation);
+        }
+    } catch (error) {
+        result.textContent = `BROWSER FAIL: ${error.stack || error}`;
+    }
+
+    /** Exercise CSS fullscreen source selection, navigation and playback with real media responses.
+     * @param {HTMLAnchorElement[]} cards Ordered authorized fixture photos.
+     * @param {{source:string,id:string,width:number,height:number,rect:number[],ready:boolean,opacity:number,blend:string,willChange:string,clip:string,transform:string}} ordinary Initial preview snapshot.
+     * @param {Array<Array<number|string>>} openingEventsBeforeNavigation Opening telemetry arguments before manual navigation.
+     * @returns {Promise<void>} Writes the terminal result after the selected CSS fullscreen scenario.
+     */
+    async function verifyFullscreenScenario(cards, ordinary, openingEventsBeforeNavigation) {
         box.requestFullscreen = () => Promise.reject(new Error('Use production CSS fullscreen fallback'));
         click('fullscreen');
         if (mode === 'progressive') {
@@ -452,10 +507,11 @@ License: MIT License (see LICENSE file in repository)
             'windowed-to-fullscreen original download');
             check(shows(first, first.dataset.previewSrc) && !transitionImage(),
                 'Entering fullscreen must retain the decoded windowed preview');
+            checkOriginalProgress();
             await mediaGate('release-hdr', first.dataset.fullSrc);
         }
         await waitFor(() => box.classList.contains('is-css-fullscreen')
-            && shows(cards[startIndex], cards[startIndex].dataset.fullSrc),
+            && shows(cards[startIndex], cards[startIndex].dataset.fullSrc) && qualityProgress().hidden,
         'fullscreen full-source promotion');
         const manualControl = box.querySelector('[data-lightbox-manual-transition]');
         await waitFor(() => manualControl && !manualControl.hidden,
@@ -496,8 +552,6 @@ License: MIT License (see LICENSE file in repository)
             await verifyFullTransition(cards, ordinary, openingEventsBeforeNavigation,
                 manualOptions, manualDurationIndex);
         }
-    } catch (error) {
-        result.textContent = `BROWSER FAIL: ${error.stack || error}`;
     }
 
     /** Verify manual fullscreen when only the original can win the source decision.
