@@ -80,18 +80,6 @@ namespace Gallery\Models {
             ['updated_at' => $now],
         );
     }
-
-    /**
-     * Report whether the fixture gallery schema includes uploaded cover assets.
-     *
-     * @return bool Whether cover_image_path is available.
-     */
-    function gallery_model_cover_image_path_column_exists(): bool
-    {
-        return (bool) (
-            $GLOBALS['cover_transfer_fixture']['asset_schema'] ?? true
-        );
-    }
 }
 
 namespace Gallery\Services {

@@ -41,7 +41,6 @@ use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\path_inside;
 use function Gallery\Core\now_sql;
 use function Gallery\Core\url_for;
-use function Gallery\Models\gallery_model_cover_image_path_column_exists;
 use function Gallery\Models\gallery_model_set_cover_image_id;
 use function Gallery\Models\gallery_model_set_cover_image_path;
 use function Gallery\Models\image_model_first_direct_cover_candidate;

@@ -2145,26 +2145,6 @@ function gallery_model_prepend_sort_order(int $parentGalleryId): int
 }
 
 /**
- * Return whether the galleries table exposes the custom cover-image path column.
- *
- * Legacy observation only: missing metadata and any inspection exception both
- * become false. Do not use this as a three-state mutation authorization check.
- *
- * @return bool True for a returned column row; false for absence or unknown inspection failure.
- */
-function gallery_model_cover_image_path_column_exists(): bool
-{
-    try {
-        $stmt = db()->query(
-            "SHOW COLUMNS FROM galleries LIKE 'cover_image_path'",
-        );
-        return (bool) $stmt->fetch();
-    } catch (\Throwable) {
-        return false;
-    }
-}
-
-/**
  * Persist the selected gallery cover image identifier.
  *
  * Updates only the row's linked cover and timestamp. Does not verify image
@@ -2206,26 +2186,6 @@ function gallery_model_set_cover_image_path(
         'UPDATE galleries SET cover_image_path = ?, updated_at = ?, edit_revision = edit_revision + 1 WHERE id = ?',
     );
     $stmt->execute([$relativePath, $now, $galleryId]);
-}
-
-/**
- * Return whether the galleries table exposes the per-gallery background source column.
- *
- * Legacy observation only: false conflates confirmed absence and inspection
- * failure, so it must not authorize security-sensitive or destructive changes.
- *
- * @return bool True for a returned column row; false for absence or any inspection exception.
- */
-function gallery_model_background_source_column_exists(): bool
-{
-    try {
-        $stmt = db()->query(
-            "SHOW COLUMNS FROM galleries LIKE 'background_source'",
-        );
-        return (bool) $stmt->fetch();
-    } catch (\Throwable) {
-        return false;
-    }
 }
 
 /**
