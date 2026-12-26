@@ -60,7 +60,6 @@ use function Gallery\Models\admin_log_model_grouped_count;
 use function Gallery\Models\admin_log_model_grouped_list;
 use function Gallery\Models\admin_log_model_insert_available;
 use function Gallery\Models\admin_log_model_list;
-use function Gallery\Models\admin_log_model_recent;
 use function Gallery\Models\admin_log_model_schema_ready;
 use function Gallery\Models\admin_log_model_time_sort;
 use function Gallery\Models\admin_log_model_update_group_status;
@@ -78,15 +77,6 @@ use const Gallery\Core\ADMIN_LOG_MIN_RETENTION_DAYS;
 use const Gallery\Core\ADMIN_LOG_MAX_RETENTION_DAYS;
 use const Gallery\Core\ADMIN_LOG_RETENTION_DELETE_BATCH_SIZE;
 use const Gallery\Core\ADMIN_LOG_RETENTION_MAX_DELETE_PER_RUN;
-
-/**
- * Bound rows returned by the compatibility recent-log service call.
- * Type: integer. Units: log rows per result.
- * Scope: admin_log_recent() when callers omit a limit.
- * Consumers: recent-log model query default.
- * Rationale: preserve the existing twelve-row result for lightweight log summaries.
- */
-const ADMIN_LOG_RECENT_DEFAULT_LIMIT = 12;
 
 /**
  * Bound the default rows returned by the ungrouped Admin log listing.
@@ -479,20 +469,6 @@ function admin_log_status_label(string $status): string
     // $statuses stores an intermediate value used by the surrounding gallery workflow.
     $statuses = admin_log_status_options();
     return $statuses[$status] ?? $status;
-}
-
-/**
- * Return the most recent Admin log rows for a compact summary.
- *
- * @param int $limit Maximum rows returned; defaults to 12.
- * @return list<array{id?:int|string|null,created_at?:string|null,level?:string|null,severity?:string|null,category?:string|null,event_key?:string|null,message?:string|null,user_id?:int|string|null,username?:string|null,...}> Recent rows joined with usernames, or an empty list when log storage is unavailable.
- */
-function admin_log_recent(int $limit = ADMIN_LOG_RECENT_DEFAULT_LIMIT): array
-{
-    if (!admin_log_schema_ready()) {
-        return [];
-    }
-    return admin_log_model_recent($limit);
 }
 
 /**

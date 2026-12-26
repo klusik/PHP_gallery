@@ -894,32 +894,6 @@ function telemetry_model_cache_mix(
 }
 
 /**
- * Return a telemetry table row count from the constrained report allowlist.
-
- * @param string $tableName Table name from the model-owned report allowlist.
- * @return int Number of matching telemetry rows.
- */
-function telemetry_model_report_table_count(string $tableName): int
-{
-    $allowedTables = [
-        'telemetry_events',
-        'telemetry_sessions',
-        'telemetry_hourly_metrics',
-        'telemetry_daily_metrics',
-        'telemetry_db_query_metrics',
-        'telemetry_job_runs',
-    ];
-    if (!in_array($tableName, $allowedTables, true)) {
-        throw new InvalidArgumentException(
-            'Unsupported telemetry report table.',
-        );
-    }
-    return (int) db()
-        ->query('SELECT COUNT(*) FROM ' . $tableName)
-        ->fetchColumn();
-}
-
-/**
  * Return bounded storage/growth diagnostics for the persisted telemetry tables.
  *
  * Table and timestamp identifiers are owned by this model and never come from

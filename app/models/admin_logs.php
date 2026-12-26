@@ -377,22 +377,6 @@ function admin_log_model_filter_sql(
 }
 
 /**
- * Return recent Admin log rows with usernames.
- * @param int $limit Maximum recent rows to return before the model safety clamp.
- * @return list<array<string,int|string|null>> Recent log rows joined with usernames.
- */
-function admin_log_model_recent(int $limit): array
-{
-    $safeLimit = max(1, min(50, $limit));
-    $stmt = db()->prepare(
-        'SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id = l.user_id ORDER BY l.created_at DESC, l.id DESC LIMIT '
-            . $safeLimit,
-    );
-    $stmt->execute();
-    return $stmt->fetchAll();
-}
-
-/**
  * Return filtered Admin log rows.
  * @param ?string $status Optional workflow status filter.
  * @param int $limit Maximum rows to return before the model safety clamp.
