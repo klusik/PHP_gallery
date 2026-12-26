@@ -42,7 +42,6 @@ use RuntimeException;
 use ZipArchive;
 use function Gallery\Core\current_user;
 use function Gallery\Core\now_sql;
-use function Gallery\Models\admin_log_model_column_exists;
 use function Gallery\Models\admin_log_model_count;
 use function Gallery\Models\admin_log_model_ensure_status_schema;
 use function Gallery\Models\admin_log_model_export_row_batch;
@@ -50,9 +49,7 @@ use function Gallery\Models\admin_log_model_export_rows;
 use function Gallery\Models\admin_log_model_filtered_export_batch;
 use function Gallery\Models\admin_log_model_find;
 use function Gallery\Models\admin_log_model_group_columns;
-use function Gallery\Models\admin_log_model_group_hash_sql;
 use function Gallery\Models\admin_log_model_group_member_export_batch;
-use function Gallery\Models\admin_log_model_group_member_filter;
 use function Gallery\Models\admin_log_model_group_member_page;
 use function Gallery\Models\admin_log_model_group_member_summary;
 use function Gallery\Models\admin_log_model_grouped_count;
@@ -60,7 +57,6 @@ use function Gallery\Models\admin_log_model_grouped_list;
 use function Gallery\Models\admin_log_model_insert_available;
 use function Gallery\Models\admin_log_model_list;
 use function Gallery\Models\admin_log_model_schema_ready;
-use function Gallery\Models\admin_log_model_time_sort;
 use function Gallery\Models\admin_log_model_update_group_status;
 use function Gallery\Models\admin_log_model_update_status;
 use function Gallery\Services\translation_interpolate;
@@ -173,17 +169,6 @@ if (!function_exists('admin_log_english_t')) {
 function admin_log_schema_ready(): bool
 {
     return admin_log_model_schema_ready();
-}
-
-/**
- * Return whether an optional admin log column is available.
- *
- * @param string $columnName Column name value.
- * @return bool True when the condition matches.
- */
-function admin_log_column_exists(string $columnName): bool
-{
-    return admin_log_model_column_exists($columnName);
 }
 
 /**
@@ -471,17 +456,6 @@ function admin_log_status_label(string $status): string
 }
 
 /**
- * Return the normalized SQL sort direction for admin log time ordering.
- *
- * @param array{time_sort?:string,...} $filters Validated time-sort filter and any other list filters.
- * @return 'ASC'|'DESC' SQL ordering direction.
- */
-function admin_log_time_sort_sql(array $filters): string
-{
-    return admin_log_model_time_sort($filters);
-}
-
-/**
  * Return columns used for default grouped admin log rows.
  *
  * @return list<string> Grouping column names available in the current Admin log schema.
@@ -489,17 +463,6 @@ function admin_log_time_sort_sql(array $filters): string
 function admin_log_group_columns(): array
 {
     return admin_log_model_group_columns();
-}
-
-/**
- * Return the SQL expression used to identify one grouped admin log bucket.
- *
- * @param string $tableAlias Table alias value.
- * @return string Text result for the caller.
- */
-function admin_log_group_hash_sql(string $tableAlias = 'l'): string
-{
-    return admin_log_model_group_hash_sql($tableAlias);
 }
 
 /**
@@ -612,27 +575,13 @@ function admin_log_grouped_count(
  */
 function admin_log_group_hash_for_entry(array $entry): string
 {
-    // $parts mirrors admin_log_group_hash_sql() so lazy group requests can validate
+    // $parts mirrors admin_log_model_group_hash_sql() so lazy group requests can validate
     // their representative row without scanning the complete log table first.
     $parts = [];
     foreach (admin_log_group_columns() as $column) {
         $parts[] = isset($entry[$column]) ? (string) $entry[$column] : '';
     }
     return hash('sha256', implode('|', $parts));
-}
-
-/**
- * Return an indexed WHERE clause matching the group represented by one log row.
- *
- * @param array<string,int|string|null> $entry Representative admin-log row defining the group.
- * @param string $tableAlias Table alias value.
- * @return array{where_sql:string,params:list<string>} Group-member predicate and bound grouping values.
- */
-function admin_log_group_member_filter(
-    array $entry,
-    string $tableAlias = 'l',
-): array {
-    return admin_log_model_group_member_filter($entry, $tableAlias);
 }
 
 /**

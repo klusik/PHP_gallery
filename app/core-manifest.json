@@ -1,6 +1,6 @@
 {
     "version": "1.16.10",
-    "generated_at": "2026-12-26T15:35:49+00:00",
+    "generated_at": "2026-12-26T15:59:32+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -506,7 +506,7 @@
         "app/services/lightbox_metadata.php": "sha256:7cd4e7b370be73e2f76f466bc0a29f924aaf823659aea49ad3a4ea168b68685b",
         "app/services/link_favicons.php": "sha256:401bb6ef485a3ad8fffcb788f6f4d175b94132b4ad5ae991b8edcd841a866c93",
         "app/services/log_incidents.php": "sha256:00f203f6bf68f6fc4ae159e5e6e0149f62f9cb1ab7f863155d54247a674a96ed",
-        "app/services/logs.php": "sha256:8554179975c5e0ad91117ced5ea9c63ff68ef21af36ce59aa701ed9c811c751e",
+        "app/services/logs.php": "sha256:a7e71f5531b0b2e8c0dfaaac852d6269c7c189fedfe882282c01bb7f492ec271",
         "app/services/maintenance_center.php": "sha256:8e180d106304111cac7861f5b517191adb5fc0eafd360d0f51bd1b0e4ef26715",
         "app/services/maintenance_center/analysis.php": "sha256:9f35b07c8863af53316867b799a5b839a110e9a8c74af02b794053bb0af5e68a",
         "app/services/maintenance_center/execution.php": "sha256:769b49c030882409a14fcb1a99c0929b9eba5f105d081cb20b10c0cf5e1da37d",
