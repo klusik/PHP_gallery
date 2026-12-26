@@ -45,6 +45,12 @@ final class Analyzer
     /** @var array<int,array{names:list<string>,method:string,nullsafe:bool,scope:?string}> Direct factory receivers by method reference offset. */
     public array $factoryReceivers = [];
 
+    /** @var array<string,array<string,list<array{type:?array{class:string,nullable:bool},private:bool,line:int}>>> Property declarations by class occurrence and case-sensitive name. */
+    public array $properties = [];
+
+    /** @var array<int,array{property:string,method:string,nullsafe:bool,scope:string}> Direct property receivers by method reference offset. */
+    public array $propertyReceivers = [];
+
     /** @var array<string,Node\FunctionLike> Lexical owners containing dynamic calls. */
     private array $functionNodes = [];
 
@@ -406,6 +412,68 @@ final class Analyzer
         return null;
     }
 
+    /** Read a native named object type in the declaration's lexical scope.
+     * @param Node|null $hint Native type syntax.
+     * @param string|null $type Declaring class.
+     * @param string|null $parent Declaring class's parent.
+     * @return array{class:string,nullable:bool}|null Named object type or unproved type.
+     */
+    private function nativeObjectType(?Node $hint, ?string $type = null, ?string $parent = null): ?array
+    {
+        $nullable = $hint instanceof Node\NullableType;
+        $class = $nullable ? $hint->type : $hint;
+        if ($hint instanceof Node\UnionType && count($hint->types) === 2) {
+            [$first, $second] = $hint->types;
+            if ($first instanceof Node\Identifier && strtolower($first->name) === 'null') {
+                $class = $second;
+                $nullable = true;
+            } elseif ($second instanceof Node\Identifier && strtolower($second->name) === 'null') {
+                $class = $first;
+                $nullable = true;
+            }
+        }
+        if (!$class instanceof Node\Name) {
+            return null;
+        }
+        $resolved = $this->receiver($class, $type, $parent, []);
+        return $resolved === null ? null : ['class' => $resolved, 'nullable' => $nullable];
+    }
+
+    /** Index declared and promoted properties, including declarations that block inference.
+     * @param Node\Stmt\Class_ $class Declaring class syntax.
+     * @param string $owner Class occurrence.
+     * @param string $type Lexical class name.
+     * @param string|null $parent Lexical parent name.
+     * @return void
+     */
+    private function indexProperties(Node\Stmt\Class_ $class, string $owner, string $type, ?string $parent): void
+    {
+        foreach ($class->getProperties() as $declaration) {
+            $hint = $declaration->isStatic() || $declaration->hooks
+                ? null : $this->nativeObjectType($declaration->type, $type, $parent);
+            foreach ($declaration->props as $property) {
+                $this->properties[$owner][$property->name->name][] = [
+                    'type' => $hint, 'private' => $declaration->isPrivate(), 'line' => $property->getStartLine(),
+                ];
+            }
+        }
+        foreach ($class->getMethods() as $method) {
+            if (strtolower($method->name->name) !== '__construct') {
+                continue;
+            }
+            foreach ($method->params as $parameter) {
+                if (!$parameter->isPromoted() || !is_string($parameter->var->name)) {
+                    continue;
+                }
+                $this->properties[$owner][$parameter->var->name][] = [
+                    'type' => $parameter->hooks ? null : $this->nativeObjectType($parameter->type, $type, $parent),
+                    'private' => (bool) ($parameter->flags & \PhpParser\Modifiers::PRIVATE),
+                    'line' => $parameter->getStartLine(),
+                ];
+            }
+        }
+    }
+
     /** Return function names in PHP namespace fallback order.
      * @param Node\Expr\FuncCall $call Function call syntax.
      * @return list<string> Candidate names, or an empty list for dynamic syntax.
@@ -453,6 +521,9 @@ final class Analyzer
             $parent = $node instanceof Node\Stmt\Class_ ? $node->extends?->toString() : null;
             $kind = strtolower(substr($node->getType(), strlen('Stmt_')));
             $owner = $this->declareSymbol(rtrim($kind, '_'), $type, $namespace, null, $node, $conditional);
+            if ($node instanceof Node\Stmt\Class_) {
+                $this->indexProperties($node, $owner, $type, $parent);
+            }
             foreach (['extends', 'implements'] as $relation) {
                 $targets = $node->$relation ?? [];
                 foreach (is_array($targets) ? $targets : [$targets] as $target) {
@@ -479,21 +550,9 @@ final class Analyzer
             $owner = $this->declareSymbol($kind, $name, $namespace, $kind === 'function' ? null : $type, $node, $conditional);
             $this->functionNodes[$owner] = $node;
             if ($node instanceof Node\Stmt\Function_) {
-                $hint = $node->getReturnType();
-                $nullable = $hint instanceof Node\NullableType;
-                $class = $nullable ? $hint->type : $hint;
-                if ($hint instanceof Node\UnionType && count($hint->types) === 2) {
-                    [$first, $second] = $hint->types;
-                    if ($first instanceof Node\Identifier && strtolower($first->name) === 'null') {
-                        $class = $second;
-                        $nullable = true;
-                    } elseif ($second instanceof Node\Identifier && strtolower($second->name) === 'null') {
-                        $class = $first;
-                        $nullable = true;
-                    }
-                }
-                if ($class instanceof Node\Name\FullyQualified) {
-                    $this->functionReturns[$owner] = ['class' => $class->toString(), 'nullable' => $nullable];
+                $return = $this->nativeObjectType($node->getReturnType());
+                if ($return !== null) {
+                    $this->functionReturns[$owner] = $return;
                 }
             }
             if ($node instanceof Node\Stmt\Function_ && $name === 'Gallery\\Services\\maintenance_center_task_registry'
@@ -648,6 +707,17 @@ final class Analyzer
                 $this->factoryReceivers[count($this->references)] = [
                     'names' => $names, 'method' => $method, 'nullsafe' => $node instanceof Node\Expr\NullsafeMethodCall,
                     'scope' => $type,
+                ];
+            }
+            if (($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall)
+                && $method !== null && $receiver instanceof Node\Expr\PropertyFetch
+                && $receiver->var instanceof Node\Expr\Variable && $receiver->var->name === 'this'
+                && $receiver->name instanceof Node\Identifier && $type !== null
+                && ($this->functionNodes[$owner] ?? null) instanceof Node\Stmt\ClassMethod
+                && !$this->functionNodes[$owner]->isStatic()) {
+                $this->propertyReceivers[count($this->references)] = [
+                    'property' => $receiver->name->name, 'method' => $method,
+                    'nullsafe' => $node instanceof Node\Expr\NullsafeMethodCall, 'scope' => $type,
                 ];
             }
             $this->reference($owner, $node, $kind, $reason === null ? [$class . '::' . $method] : [], 'method', $reason);

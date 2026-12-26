@@ -214,13 +214,71 @@ try {
         }
     }
     SOURCE);
+    file_put_contents($fixture . '/app/property-receivers.php', <<<'SOURCE'
+    <?php
+    namespace Fixture\Properties;
+    use Fixture\Factories\Receiver as Target;
+
+    final class TypeOnly { public function neverCalled(): void {} }
+    final class PropertyTarget {
+        public function fromDeclaration(): void {}
+        public function fromPromotion(): void {}
+        public function fromInheritance(): void {}
+    }
+    class OwnerBase {
+        protected PropertyTarget $inherited;
+        private PropertyTarget $hidden;
+    }
+    final class Owner extends OwnerBase {
+        private PropertyTarget $declared;
+        private TypeOnly $typeOnly;
+        private \Fixture\Factories\Base $openTarget;
+        private Target|TypeOnly $unionTarget;
+        private Target&\Countable $intersectionTarget;
+        /** @var Target */
+        private $documented;
+        public function __construct(private PropertyTarget $promoted, private ?Target $optional) {}
+        public function __get(string $name): Target { return new Target(); }
+        public function calls(string $name): void {
+            $this->declared->fromDeclaration();
+            $this->promoted->fromPromotion();
+            $this->inherited->fromInheritance();
+            $this->optional?->direct();
+            $this->optional->direct();
+            $this->optional->callableOnly(...);
+            $this->openTarget->overridden();
+            $this->unionTarget->direct();
+            $this->intersectionTarget->direct();
+            $this->$name->direct();
+            $this->missing->direct();
+            $this->optional->absent();
+            $this->documented->direct();
+            $this->hidden->fromInheritance();
+        }
+    }
+    if (false) {
+        final class Ambiguous { private Target $value; }
+    } else {
+        final class Ambiguous { private TypeOnly $value; }
+    }
+    final class AmbiguousOwner {
+        public function __construct(private Ambiguous $value) {}
+        public function calls(): void { $this->value->direct(); }
+    }
+    class ExtensibleOwner {
+        protected Target $replaceable;
+        public function calls(): void { $this->replaceable->direct(); }
+    }
+    SOURCE);
     mkdir($fixture . '/app/runtime');
     mkdir($fixture . '/public');
-    foreach (['app/bootstrap.php', 'app/runtime/bridge.php', 'app/runtime/Kernel.php'] as $source) {
+    foreach (['app/bootstrap.php', 'app/runtime/bridge.php', 'app/runtime/Kernel.php',
+        'app/runtime/Router.php', 'app/runtime/RouteRegistry.php', 'app/runtime/ModuleLoader.php'] as $source) {
         copy($repository . '/' . $source, $fixture . '/' . $source);
     }
     file_put_contents($fixture . '/public/index.php',
-        '<?php \Gallery\Core\cms_run(); \Fixture\Consumers\factoryCalls("dynamic", "dynamic");');
+        '<?php \Gallery\Core\cms_run(); \Fixture\Consumers\factoryCalls("dynamic", "dynamic");
+        (new \Fixture\Properties\Owner(new \Fixture\Properties\PropertyTarget(), null))->calls("dynamic");');
     mkdir($fixture . '/app/services/maintenance_center', 0777, true);
     mkdir($fixture . '/scripts');
     mkdir($fixture . '/tests');
@@ -292,6 +350,8 @@ try {
     $index = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
     $receiverEdges = $pendingReceivers = [];
     $kernelEdge = false;
+    $propertyEdges = $pendingProperties = $runtimeProperties = [];
+    $typeOnlyReference = false;
     foreach ($index['references'] as $edge) {
         $caller = $index['symbols'][$edge['caller']]['name'];
         if ($caller === 'Fixture\Consumers\factoryCalls') {
@@ -311,6 +371,29 @@ try {
                 && $target['path'] === 'app/runtime/Kernel.php' && str_ends_with($target['name'], 'Kernel::run')
                 && $target['reachability'] === 'production' && $factory['path'] === 'app/runtime/bridge.php'
                 && $factory['name'] === 'Gallery\Core\cms_runtime_kernel';
+        }
+        if ($caller === 'Fixture\Properties\Owner::calls') {
+            if (isset($edge['receiver_property'])) {
+                $property = $edge['receiver_property'];
+                $propertyEdges[] = [
+                    $property['name'], $index['symbols'][$property['declaration']]['name'],
+                    $index['symbols'][$edge['target']]['name'], $edge['kind'], $property['nullable'], $property['nullsafe'],
+                ];
+            } elseif ($edge['reason'] === 'unknown_or_dynamic_receiver') {
+                $pendingProperties[] = $edge['evidence'];
+            }
+        }
+        if ($caller === 'Fixture\Properties\Owner' && $edge['target'] !== null
+            && $index['symbols'][$edge['target']]['name'] === 'Fixture\Properties\TypeOnly') {
+            catalogueAssert($edge['kind'] === 'type_reference', 'A property type must only create a type reference.');
+            $typeOnlyReference = true;
+        }
+        if (str_starts_with($edge['path'], 'app/runtime/') && isset($edge['receiver_property'])
+            && $edge['kind'] === 'executable_call') {
+            $runtimeProperties[] = $caller . ' -> ' . $index['symbols'][$edge['target']]['name'];
+        }
+        if (in_array($caller, ['Fixture\Properties\AmbiguousOwner::calls', 'Fixture\Properties\ExtensibleOwner::calls'], true)) {
+            catalogueAssert($edge['status'] === 'unresolved', 'Ambiguous or extensible dispatch must stay unresolved.');
         }
         catalogueAssert($caller !== 'Fixture\Factories\Base::privateScope' || !isset($edge['receiver_return']),
             'A private lexical method must not be bypassed in favor of a public override.');
@@ -334,7 +417,34 @@ try {
         'shadowedReceiver()->direct()', 'make()->absent()', 'make()->hidden()', 'make()->$method()',
         '$factory()->direct()', 'make(...)->direct()',
     ], 'Unproved factory receivers must retain their unresolved evidence.');
+    catalogueAssert($propertyEdges === [
+        ['declared', 'Fixture\Properties\Owner', 'Fixture\Properties\PropertyTarget::fromDeclaration', 'executable_call', false, false],
+        ['promoted', 'Fixture\Properties\Owner', 'Fixture\Properties\PropertyTarget::fromPromotion', 'executable_call', false, false],
+        ['inherited', 'Fixture\Properties\OwnerBase', 'Fixture\Properties\PropertyTarget::fromInheritance', 'executable_call', false, false],
+        ['optional', 'Fixture\Properties\Owner', 'Fixture\Factories\Receiver::direct', 'executable_call', true, true],
+        ['optional', 'Fixture\Properties\Owner', 'Fixture\Factories\Receiver::direct', 'executable_call', true, false],
+        ['optional', 'Fixture\Properties\Owner', 'Fixture\Factories\Receiver::callableOnly', 'callable_reference', true, false],
+    ], 'Property declaration, dispatch, nullability or callable evidence differs.');
+    catalogueAssert($pendingProperties === [
+        '$this->openTarget->overridden()', '$this->unionTarget->direct()', '$this->intersectionTarget->direct()',
+        '$this->$name->direct()', '$this->missing->direct()', '$this->optional->absent()', '$this->documented->direct()',
+        '$this->hidden->fromInheritance()',
+    ], 'Unproved property receivers must retain their unresolved evidence.');
+    catalogueAssert($typeOnlyReference, 'Missing property type reference.');
+    catalogueAssert($runtimeProperties === [
+        'Gallery\Core\Kernel::resolve -> Gallery\Core\Router::resolve',
+        'Gallery\Core\Kernel::prepare -> Gallery\Core\ModuleLoader::load',
+        'Gallery\Core\Kernel::load -> Gallery\Core\ModuleLoader::load',
+        'Gallery\Core\Kernel::loadedModules -> Gallery\Core\ModuleLoader::loadedModules',
+        'Gallery\Core\Router::resolve -> Gallery\Core\RouteRegistry::resolve',
+    ], 'Runtime property calls must supply executable edges at their original sites.');
     foreach ($index['symbols'] as $record) {
+        if (str_starts_with($record['name'], 'Fixture\Properties\TypeOnly')) {
+            catalogueAssert($record['reachability'] !== 'production', 'Type-only declarations must stay unreachable.');
+        }
+        if (str_starts_with($record['name'], 'Fixture\Properties\PropertyTarget::')) {
+            catalogueAssert($record['reachability'] === 'production', 'Proved property calls must supply production reachability.');
+        }
         if ($record['name'] === 'Fixture\Factories\Receiver::callableOnly') {
             catalogueAssert($record['reachability'] !== 'production', 'A callable reference is not executable.');
         }
