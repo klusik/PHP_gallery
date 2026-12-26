@@ -224,23 +224,6 @@ function thumbnail_compatibility_mode_label(string $mode): string
 }
 
 /**
- * Return whether a WebP thumbnail can be written for the current source.
- *
- * @param string $sourcePath Source filesystem path.
- * @param string $mime Mime value.
- * @return bool True when the condition matches.
- */
-function thumbnail_source_webp_available_for_policy(
-    string $sourcePath,
-    string $mime,
-): bool {
-    return (
-        function_exists('Gallery\\Services\\thumbnail_webp_required_for_source')
-            && thumbnail_webp_required_for_source($sourcePath, $mime)
-    );
-}
-
-/**
  * Return target thumbnail formats after applying compatibility mode and runtime capability.
  *
  * Modern mode is strict WebP-only output. If the current server cannot write
@@ -288,18 +271,6 @@ function thumbnail_formats_for_compatibility_policy(
         $formats[] = 'webp';
     }
     return $formats;
-}
-
-/**
- * Return the number of JPEG thumbnail derivatives that may exist for one image.
- *
- * @return int Integer result for the caller.
- */
-function thumbnail_legacy_jpg_variant_count(): int
-{
-    return function_exists('Gallery\\Services\\thumbnail_sizes')
-        ? count(thumbnail_sizes())
-        : 0;
 }
 
 /**

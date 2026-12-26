@@ -1,6 +1,6 @@
 {
     "version": "1.16.11",
-    "generated_at": "2026-12-26T20:05:54+00:00",
+    "generated_at": "2026-12-26T20:52:37+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -563,12 +563,12 @@
         "app/services/theme_layout_settings.php": "sha256:62981f1c1782f1bee66885def32b742243032b5f7d2bae26178885352578c27c",
         "app/services/thumbnail_bounds.php": "sha256:beb6c6e2bcbab0731a91b89bc9303849d1fa3244cc5e8f6829124de8f77a12de",
         "app/services/thumbnail_bundles.php": "sha256:9473ffdb6817603eb4699db5984c4e7bb16409ee119e922f01bebcac038b1551",
-        "app/services/thumbnail_compatibility.php": "sha256:9cc895ed71434a5f39fd6aae89facddddb9b3d12a768bc9557e24792adf268dc",
+        "app/services/thumbnail_compatibility.php": "sha256:5eac5166416a94498abbe51471f9b542dbe47e4df09968cef9fa24d023749f34",
         "app/services/thumbnail_formats.php": "sha256:311eb55048bb53c30a5224851dd3474428463ff26f340b19858f383cfed956da",
         "app/services/thumbnail_generation.php": "sha256:3cd38113665bf05d2ea8d3b606f106aa8c0afd7b5026d69780914bc5ebca56d8",
         "app/services/thumbnail_html.php": "sha256:eba1f4bc73c0bd3dc4d54c1eb672ea684f91634f96557f62773a6e3f5772e6d7",
         "app/services/thumbnail_maintenance.php": "sha256:284aadc381d4fdfddee61b8bd98551ea107d6383edccc665b6a4d60de8ba2d40",
-        "app/services/thumbnail_metadata.php": "sha256:1d185ad46fb9815218a41b848f085a630a1169060cf211419855e383e5146ba4",
+        "app/services/thumbnail_metadata.php": "sha256:b8b95bf2f3d113ebd5a2a8ad84b5433ba6d292baa2efda03da890b233ddf1198",
         "app/services/thumbnail_sources.php": "sha256:2b064fdc1e474bfd2f8c806a15e6f4ef56ee1758dd205e9420abaa8694a1aa83",
         "app/services/thumbnail_warmup.php": "sha256:0efd1e2b9281a5f80da1e004aba4e1f7084f0b1776a22a346c29e2018360552d",
         "app/services/thumbnails.php": "sha256:e03aa1f4ad4b683103665eb58c2403dfcd4ae47cbfba51957034dc96762cee3f",
