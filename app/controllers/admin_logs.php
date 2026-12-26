@@ -58,14 +58,12 @@ use function Gallery\Services\translation_interpolate;
 use function Gallery\Services\translation_load_language;
 use function Gallery\Views\view_render_admin_log_empty;
 use function Gallery\Views\view_render_admin_log_page_heading;
-use function Gallery\Views\view_render_admin_log_section_tabs;
 use function Gallery\Views\view_render_admin_logs_live;
 use function Gallery\Views\view_render_admin_log_incidents;
 use function Gallery\Services\admin_log_incident_buffer;
 use Gallery\Services\AdminLogIncidents;
 use function Gallery\Views\view_render_admin_log_group_member_rows;
 use function Gallery\Views\view_render_admin_log_table_rows;
-use function Gallery\Views\view_render_admin_log_legacy_row;
 use function Gallery\Views\view_render_admin_log_pagination;
 use function Gallery\Views\view_render_admin_log_archive_pagination;
 use function Gallery\Views\view_render_admin_log_archive_panel;
@@ -209,32 +207,6 @@ if (!function_exists('admin_log_english_t')) {
         }
         return $text;
     }
-}
-
-/**
- * Render admin log row.
- *
- * Used by HTTP controller routing for this workflow.
- *
- * @param array<string,mixed> $entry Log row fields, including optional context_json.
- * @param bool $withActions With actions value.
- * @return string Text result for the caller.
- */
-function render_admin_log_row(array $entry, bool $withActions = false): string
-{
-    unset($withActions);
-    $contextJson = '';
-    if (!empty($entry['context_json'])) {
-        $decoded = json_decode((string) $entry['context_json'], true);
-        if (is_array($decoded) && $decoded !== []) {
-            $encoded = json_encode(
-                $decoded,
-                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-            );
-            $contextJson = $encoded === false ? '' : $encoded;
-        }
-    }
-    return view_render_admin_log_legacy_row($entry, $contextJson);
 }
 
 /**
@@ -1945,21 +1917,6 @@ function admin_log_page_heading_view_model(string $activeSection): array
             ),
         ],
     ];
-}
-
-/**
- * Render server-backed Admin Logs subtabs.
- *
- * Compatibility wrapper retained for existing controller call sites.
- *
- * @param string $activeSection Current normalized subsection.
- * @return void Renders the Admin Logs subsection navigation.
- */
-function render_admin_log_section_tabs(string $activeSection): void
-{
-    view_render_admin_log_section_tabs(admin_log_page_heading_view_model(
-        $activeSection,
-    ));
 }
 
 /**

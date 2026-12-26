@@ -3821,25 +3821,3 @@ function smart_gallery_rules_from_search(string $query): array
         ],
     ];
 }
-
-/** Persist a private editorial image rating, where zero clears the rating.
- *
- * @param int $imageId Image identifier to test or update.
- * @param int $rating Editorial rating from zero through five; zero clears the stored rating.
- * @return void No value; stores ratings 1–5 or clears the rating when zero is supplied.
- */
-function smart_gallery_set_image_rating(int $imageId, int $rating): void
-{
-    smart_gallery_assert_mutation_ready('image.editorial_rating');
-    if ($rating < 0 || $rating > 5)
-        throw new InvalidArgumentException('Ratings must be between 0 and 5.');
-    \Gallery\Models\smart_gallery_model_set_image_rating(
-        $imageId,
-        $rating === 0 ? null : $rating,
-        now_sql(),
-    );
-    $image = find_image($imageId, true);
-    if (is_array($image)) {
-        gallery_visit_content_update([(int) $image['gallery_id']]);
-    }
-}

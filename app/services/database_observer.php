@@ -384,30 +384,6 @@ function telemetry_observe_db_query(
 }
 
 /**
- * Compatibility wrapper for older call sites that already provide normalized counters.
- *
- * New central instrumentation should call telemetry_observe_db_query().
- *
- * @param string $sql SQL statement used transiently to derive safe buckets.
- * @param float $latencyMs Execution latency in milliseconds.
- * @param int $rowsReturned Number of rows returned by a SELECT operation.
- * @param int $rowsAffected Driver-reported affected rows for non-SELECT operations.
- * @param bool $failed Whether the operation failed.
- * @return void Normalizes the legacy counters and forwards the observation.
- */
-function telemetry_record_db_query(
-    string $sql,
-    float $latencyMs,
-    int $rowsReturned = 0,
-    int $rowsAffected = 0,
-    bool $failed = false,
-): void {
-    $operation = telemetry_sql_operation($sql);
-    $rowCount = $operation === 'select' ? $rowsReturned : $rowsAffected;
-    telemetry_observe_db_query($sql, $latencyMs, !$failed, $rowCount, null);
-}
-
-/**
  * Persist buffered database telemetry aggregates with recursive observation suppressed.
  *
  * Failures are deliberately swallowed after a best-effort operational warning so

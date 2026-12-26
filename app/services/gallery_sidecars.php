@@ -46,10 +46,8 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use SplFileInfo;
 use Throwable;
-use function Gallery\Core\is_supported_image_path;
 use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\now_sql;
-use function Gallery\Models\gallery_model_folder_paths;
 use function Gallery\Models\gallery_model_insert;
 use function Gallery\Models\gallery_model_insert_linked_owned;
 use function Gallery\Models\gallery_model_assert_linked_creation_transaction;
@@ -798,132 +796,6 @@ function gallery_visibility_marker_prepare(array $gallery, string $visibility): 
     $privateGallery['visibility'] = 'private';
     return ['sidecar' => gallery_sidecar_visibility_prepare($privateGallery, $visibility),
         'marker' => $marker];
-}
-
-/**
- * Find folders under galleries_root that can become gallery records.
- *
- * A folder is a candidate when it contains direct images, descendant images, or
- * a gallery.json sidecar. Descendant images allow empty parent folders to become
- * top-level galleries that contain subgalleries.
- *
- * @return list<array{folder_path:string,title:mixed,description:mixed,visibility:string,access_mode:mixed,access_listing:mixed,banner_image_path:mixed,logo_image_path:mixed,separator_image_path:mixed,sort_order:int}> Candidate gallery metadata derived from folders and sidecars.
- */
-function discover_gallery_candidates(): array
-{
-    // Variable $root stores this steps working value.
-    $root = galleries_root();
-    if (!is_dir($root)) {
-        return [];
-    }
-
-    // Variable $known stores this steps working value.
-    $known = gallery_model_folder_paths();
-    // Variable $known stores this steps working value.
-    $known = array_flip($known);
-    // Variable $candidates stores this steps working value.
-    $candidates = [];
-    // Variable $ignoreNames stores this steps working value.
-    $ignoreNames = [
-        'cache',
-        'thumbs',
-        'thumbnail',
-        'thumbnails',
-        'preview',
-        'previews',
-        '_php-gallery-internal',
-    ];
-    // Variable $iterator stores this steps working value.
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveCallbackFilterIterator(
-            new RecursiveDirectoryIterator(
-                $root,
-                FilesystemIterator::SKIP_DOTS,
-            ),
-            function (SplFileInfo $file) use ($ignoreNames): bool {
-                if (!$file->isDir()) {
-                    return true;
-                }
-                // Variable $name stores this steps working value.
-                $name = $file->getFilename();
-                return (
-                    !str_starts_with($name, '.')
-                        && !in_array(strtolower($name), $ignoreNames, true)
-                );
-            },
-        ),
-        RecursiveIteratorIterator::SELF_FIRST,
-    );
-
-    foreach ($iterator as $item) {
-        if (!$item->isDir()) {
-            continue;
-        }
-        // Variable $relative stores this steps working value.
-        $relative = normalize_relative_path(substr(
-            $item->getPathname(),
-            strlen($root),
-        ));
-        if ($relative === '' || isset($known[$relative])) {
-            continue;
-        }
-        // Variable $hasImages stores this steps working value.
-        $hasImages = false;
-        foreach (new DirectoryIterator($item->getPathname()) as $child) {
-            if (
-                $child->isFile()
-                && is_supported_image_path($child->getFilename())
-            ) {
-                // Variable $hasImages stores this steps working value.
-                $hasImages = true;
-                break;
-            }
-        }
-        // Variable $hasDescendantImages stores this steps working value.
-        $hasDescendantImages = false;
-        if (!$hasImages) {
-            // Variable $descendants stores this steps working value.
-            $descendants = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator(
-                    $item->getPathname(),
-                    FilesystemIterator::SKIP_DOTS,
-                ),
-            );
-            foreach ($descendants as $descendant) {
-                if (
-                    $descendant->isFile()
-                    && is_supported_image_path($descendant->getFilename())
-                ) {
-                    // Variable $hasDescendantImages stores this steps working value.
-                    $hasDescendantImages = true;
-                    break;
-                }
-            }
-        }
-        // Variable $jsonPath stores this steps working value.
-        $jsonPath = $item->getPathname() . DIRECTORY_SEPARATOR . 'gallery.json';
-        if ($hasImages || $hasDescendantImages || is_file($jsonPath)) {
-            // Variable $metadata stores this steps working value.
-            $metadata = read_gallery_sidecar($jsonPath);
-            $candidates[] = [
-                'folder_path' => $relative,
-                'title' => $metadata['title'] ?? basename($relative),
-                'description' => $metadata['description'] ?? '',
-                'visibility' => gallery_visibility_storage_value(
-                    (string) ($metadata['visibility'] ?? 'unpublished'),
-                ),
-                'access_mode' => $metadata['access_mode'] ?? 'normal',
-                'access_listing' => $metadata['access_listing'] ?? 'listed',
-                'banner_image_path' => $metadata['banner_image_path'] ?? null,
-                'logo_image_path' => $metadata['logo_image_path'] ?? null,
-                'separator_image_path' =>
-                    $metadata['separator_image_path'] ?? null,
-                'sort_order' => (int) ($metadata['sort_order'] ?? 0),
-            ];
-        }
-    }
-
-    return $candidates;
 }
 
 /**

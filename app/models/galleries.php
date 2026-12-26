@@ -1760,24 +1760,6 @@ function gallery_model_find_by_folder_path_hash(string $folderPathHash): ?array
     return is_array($row) ? $row : null;
 }
 
-/**
- * Return nonempty stored gallery folder paths without additional normalization.
- *
- * @return list<string> Nonempty stored paths in unspecified database order; whitespace and duplicates are not removed.
- */
-function gallery_model_folder_paths(): array
-{
-    $rows = db()
-        ->query('SELECT folder_path FROM galleries')
-        ->fetchAll(\PDO::FETCH_COLUMN);
-    return array_values(array_filter(array_map('strval', $rows), /**
-     * Exclude only empty path values after converting fetched scalars to strings.
-     * @param string $path Stored folder path, not normalized by this filter.
-     * @return bool True for any nonempty string, including whitespace.
-     * @author Rudolf Klusal
-     */ static fn(string $path): bool => $path !== ''));
-}
-
 /** Mark one derived attachment snapshot unavailable before its source changes.
  * @param int $galleryId Persisted physical gallery identifier.
  * @param string $kind Attachment kind: `pdf` or `music`.
@@ -2163,26 +2145,6 @@ function gallery_model_prepend_sort_order(int $parentGalleryId): int
 }
 
 /**
- * Return whether the galleries table exposes the custom cover-image path column.
- *
- * Legacy observation only: missing metadata and any inspection exception both
- * become false. Do not use this as a three-state mutation authorization check.
- *
- * @return bool True for a returned column row; false for absence or unknown inspection failure.
- */
-function gallery_model_cover_image_path_column_exists(): bool
-{
-    try {
-        $stmt = db()->query(
-            "SHOW COLUMNS FROM galleries LIKE 'cover_image_path'",
-        );
-        return (bool) $stmt->fetch();
-    } catch (\Throwable) {
-        return false;
-    }
-}
-
-/**
  * Persist the selected gallery cover image identifier.
  *
  * Updates only the row's linked cover and timestamp. Does not verify image
@@ -2224,26 +2186,6 @@ function gallery_model_set_cover_image_path(
         'UPDATE galleries SET cover_image_path = ?, updated_at = ?, edit_revision = edit_revision + 1 WHERE id = ?',
     );
     $stmt->execute([$relativePath, $now, $galleryId]);
-}
-
-/**
- * Return whether the galleries table exposes the per-gallery background source column.
- *
- * Legacy observation only: false conflates confirmed absence and inspection
- * failure, so it must not authorize security-sensitive or destructive changes.
- *
- * @return bool True for a returned column row; false for absence or any inspection exception.
- */
-function gallery_model_background_source_column_exists(): bool
-{
-    try {
-        $stmt = db()->query(
-            "SHOW COLUMNS FROM galleries LIKE 'background_source'",
-        );
-        return (bool) $stmt->fetch();
-    } catch (\Throwable) {
-        return false;
-    }
 }
 
 /**

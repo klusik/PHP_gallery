@@ -58,26 +58,6 @@ function admin_storage_statistics_model_gallery_count(): int
 }
 
 /**
- * Read one keyset batch of physical attachment-storage owners.
- * @param int $lastGalleryId Exclusive cursor from the previous batch.
- * @param int $limit Positive service-owned gallery observation limit.
- * @return list<array{id:int|string,folder_path:string}> Ordered physical owners.
- */
-function admin_storage_statistics_model_gallery_rows_after_id(
-    int $lastGalleryId,
-    int $limit,
-): array {
-    $statement = db()->prepare(
-        'SELECT id, folder_path FROM galleries'
-            . ' WHERE id > ? ORDER BY id LIMIT ?',
-    );
-    $statement->bindValue(1, max(0, $lastGalleryId), \PDO::PARAM_INT);
-    $statement->bindValue(2, max(1, $limit), \PDO::PARAM_INT);
-    $statement->execute();
-    return $statement->fetchAll();
-}
-
-/**
  * Return aggregate image/gallery values used for the storage cache fingerprint.
  * @return array{0:array{image_count:int|string,original_bytes:int|string,newest_image_id:int|string,newest_image_update:string},1:array{gallery_count:int|string,newest_gallery_update:string}} Image and gallery aggregate rows used to fingerprint the storage snapshot.
  */

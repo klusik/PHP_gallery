@@ -1,5 +1,72 @@
 # Patch notes
 
+## Version 1.16.11
+
+This patch restored fullscreen loading feedback for original images and
+retired unused Gallery code. It also improved the tools used to inspect PHP
+references and production reachability.
+
+### Highlights
+
+#### Fullscreen image loading
+
+- Kept the shared loading indicator visible while fullscreen prepared a
+  cold original image. The decoded preview stays visible during preparation.
+  Tracked transfers retain byte progress, while native image loading uses
+  the existing indeterminate indicator. [#700](https://github.com/klusik/PHP_gallery/issues/700)
+
+#### PHP maintenance
+
+- Removed 61 unused implementation groups, including older gallery, archive,
+  rendering, and update helpers. The cleanup retained all 266 known production
+  roots and 8,528 reached catalogue records. [#668](https://github.com/klusik/PHP_gallery/issues/668)
+
+### Technical Details
+
+#### Frontend
+
+- Connected foreground original preparation to the existing indicator in
+  `public/assets/gallery-modules/lightbox.js` and
+  `public/assets/styles/lightbox.css`. The current viewer lifecycle clears the
+  indicator on completion, failure, cancellation, or superseding navigation.
+  Slideshow visibility and media authorization retain their existing behaviour.
+  [#700](https://github.com/klusik/PHP_gallery/issues/700)
+- Updated the owning import revisions so the deployed storefront and Admin
+  entry points request the revised lightbox and CSS.
+  [#700](https://github.com/klusik/PHP_gallery/issues/700)
+
+#### Developer tooling
+
+- Improved receiver resolution with native function return and property types.
+  Added grouped review, tracked contract hints with symbol matches prioritized,
+  and exact component selection for shortlist queries. The critical-edge query
+  reports which records would lose their resolved production path in a graph
+  simulation, with the original reachability classification preserved.
+  [#668](https://github.com/klusik/PHP_gallery/issues/668)
+
+#### Verification
+
+- Exercised fullscreen progress and cancellation in Chromium using controlled
+  original-image responses, alongside viewport, preview-retention, and
+  lifecycle regressions. [#700](https://github.com/klusik/PHP_gallery/issues/700)
+- Compared fresh catalogues around the cleanup changes and ran focused product
+  regressions and protected qualification on the final candidates.
+  [#668](https://github.com/klusik/PHP_gallery/issues/668)
+
+### User Impact
+
+#### For visitors
+
+- Fullscreen now shows that the original is being prepared even when the
+  browser loader cannot report bytes. Tracked downloads still show measured
+  progress. [#700](https://github.com/klusik/PHP_gallery/issues/700)
+
+#### For administrators and maintainers
+
+- Gallery administration workflows are unchanged by the internal cleanup.
+  Maintainers can inspect candidate groups, their contract hints, and critical
+  production paths using the same catalogue. [#668](https://github.com/klusik/PHP_gallery/issues/668)
+
 ## Version 1.16.10
 
 This maintenance release clarifies how maintainers authorize publication of

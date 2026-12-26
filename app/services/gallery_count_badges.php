@@ -123,19 +123,6 @@ function gallery_count_badge_override_label(string $value): string
 }
 
 /**
- * Return a translated label for the effective public badge state.
- *
- * @param bool $enabled Enabled flag.
- * @return string Text result for the caller.
- */
-function gallery_count_badge_state_label(bool $enabled): string
-{
-    return $enabled
-        ? t('gallery.count_badge.shown', 'shown')
-        : t('gallery.count_badge.hidden', 'hidden');
-}
-
-/**
  * Return a readable summary of the current count badge source for Admin forms.
  *
  * @param array<string,mixed> $gallery Gallery row or gallery data.

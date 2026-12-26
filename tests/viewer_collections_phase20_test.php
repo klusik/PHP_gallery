@@ -592,7 +592,7 @@ viewer_phase20_assert(
         && str_contains(
             viewer_phase20_function_source(
                 $controller,
-                'viewer_collection_render_reorder_form',
+                'cms_viewer_collection',
             ),
             'viewer_collection_reorder_view_model',
         ),

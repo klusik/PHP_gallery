@@ -40,7 +40,7 @@ const SCHEMA_VERSION = 2;
  * Consumers: generator, fingerprint and CLI reader.
  * Rationale: Distinguish snapshots produced by different analysis rules.
  */
-const ANALYZER_VERSION = 3;
+const ANALYZER_VERSION = 4;
 
 /**
  * Locate disposable snapshots and the installed development parser.
@@ -63,9 +63,10 @@ const PARSER = 'PHP-Parser-5.6.2';
 /** Run Git with an explicit checkout and return exact stdout.
  * @param string $root Checkout directory.
  * @param list<string> $arguments Git arguments.
+ * @param bool $allowNoMatches Whether exit 1 denotes an empty Git grep result.
  * @return string Git output.
  */
-function git(string $root, array $arguments): string
+function git(string $root, array $arguments, bool $allowNoMatches = false): string
 {
     $process = proc_open(['git', ...$arguments], [1 => ['pipe', 'w'], 2 => STDERR], $pipes, $root);
     if (!is_resource($process)) {
@@ -73,7 +74,8 @@ function git(string $root, array $arguments): string
     }
     $output = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    if (proc_close($process) !== 0 || $output === false) {
+    $status = proc_close($process);
+    if (($status !== 0 && !($allowNoMatches && $status === 1)) || $output === false) {
         throw new RuntimeException('Cannot read Git state.');
     }
     return $output;
@@ -218,6 +220,141 @@ function methodTargets(string $name, array $lookup, array $symbols, array $seen 
     return array_values(array_unique($traits ?: $parents));
 }
 
+/** Resolve a direct function result to a public method on a proven final receiver.
+ * @param array{names:list<string>,method:string,nullsafe:bool,scope:?string} $receiver Factory call syntax and requested method.
+ * @param array<string,array{class:string,nullable:bool}> $returns Native return evidence by function occurrence.
+ * @param array<string,array<string,list<string>>> $lookup Symbol occurrences by space and spelling.
+ * @param array<string,array<string,mixed>> $symbols Symbol records by occurrence.
+ * @param string $context Origin source context.
+ * @return array{method:string,factory:string,nullable:bool}|null Concrete method and return evidence, or null when unproved.
+ */
+function factoryMethod(array $receiver, array $returns, array $lookup, array $symbols, string $context): ?array
+{
+    $factories = [];
+    foreach ($receiver['names'] as $name) {
+        $factories = contextualTargets($lookup['function'][strtolower($name)] ?? [], $symbols, '', $context);
+        if ($factories) {
+            break;
+        }
+    }
+    if (count($factories) !== 1 || $symbols[$factories[0]]['conditional'] || !isset($returns[$factories[0]])) {
+        return null;
+    }
+
+    $return = $returns[$factories[0]];
+    $method = concreteReceiverMethod($return['class'], $receiver['method'], $receiver['scope'], $lookup, $symbols, $context);
+    return $method === null ? null : [
+        'method' => $method, 'factory' => $factories[0], 'nullable' => $return['nullable'],
+    ];
+}
+
+/** Resolve a public concrete method on a uniquely indexed final receiver.
+ * @param string $type Native receiver class.
+ * @param string $method Requested method.
+ * @param string|null $scope Lexical calling scope.
+ * @param array<string,array<string,list<string>>> $lookup Symbol occurrences by space and spelling.
+ * @param array<string,array<string,mixed>> $symbols Symbol records by occurrence.
+ * @param string $context Origin source context.
+ * @return string|null Method occurrence or unproved dispatch.
+ */
+function concreteReceiverMethod(string $type, string $method, ?string $scope, array $lookup, array $symbols, string $context): ?string
+{
+    $type = strtolower($type);
+    $method = strtolower($method);
+    if ($scope !== null) {
+        $scope = strtolower($scope);
+        // PHP can select a private method from the calling scope ahead of a public override.
+        foreach ($lookup['method'][$scope . '::' . $method] ?? [] as $id) {
+            if (in_array('private', $symbols[$id]['modifiers'], true)) {
+                return null;
+            }
+        }
+        foreach ($lookup['type'][$scope] ?? [] as $id) {
+            if ($symbols[$id]['kind'] === 'trait' || !empty($symbols[$id]['relationships']['traits'])) {
+                return null;
+            }
+        }
+    }
+    $seen = [];
+    while (!isset($seen[$type])) {
+        $types = contextualTargets($lookup['type'][$type] ?? [], $symbols, '', $context);
+        if (count($types) !== 1) {
+            return null;
+        }
+        $class = $symbols[$types[0]];
+        if ($class['kind'] !== 'class' || $class['conditional']
+            || (!$seen && !in_array('final', $class['modifiers'], true))) {
+            return null;
+        }
+        $name = $type . '::' . $method;
+        if (isset($lookup['method'][$name])) {
+            $targets = contextualTargets(methodTargets($name, $lookup, $symbols), $symbols, '', $context);
+            if (count($targets) !== 1
+                || array_intersect(['private', 'protected', 'abstract'], $symbols[$targets[0]]['modifiers'])) {
+                return null;
+            }
+            return $targets[0];
+        }
+        // Trait aliases and unknown ancestors can change the inherited implementation.
+        $relations = $class['relationships'];
+        if (!empty($relations['traits']) || empty($relations['extends'])) {
+            return null;
+        }
+        $seen[$type] = true;
+        $type = strtolower($relations['extends'][0]);
+    }
+    return null;
+}
+
+/** Find the native declaration read by a direct lexical property receiver.
+ * @param string $scope Lexical class name.
+ * @param string $property Case-sensitive property name.
+ * @param array<string,array<string,list<array{type:?array{class:string,nullable:bool},private:bool,line:int}>>> $properties Properties by class occurrence and name.
+ * @param array<string,array<string,list<string>>> $lookup Symbol occurrences by space and spelling.
+ * @param array<string,array<string,mixed>> $symbols Symbol records by occurrence.
+ * @param string $context Origin source context.
+ * @return array{class:string,nullable:bool,declaration:string,line:int}|null Native type and declaration location, or unproved lookup.
+ */
+function nativeReceiverProperty(string $scope, string $property, array $properties, array $lookup, array $symbols, string $context): ?array
+{
+    $type = strtolower($scope);
+    $seen = [];
+    $closed = false;
+    while (!isset($seen[$type])) {
+        $types = contextualTargets($lookup['type'][$type] ?? [], $symbols, '', $context);
+        if (count($types) !== 1) {
+            return null;
+        }
+        $id = $types[0];
+        $class = $symbols[$id];
+        $relations = $class['relationships'];
+        if ($class['kind'] !== 'class' || $class['conditional'] || !empty($relations['traits'])) {
+            return null;
+        }
+        if (!$seen) {
+            $closed = in_array('final', $class['modifiers'], true);
+        }
+        $declarations = $properties[$id][$property] ?? [];
+        if ($declarations) {
+            if (count($declarations) !== 1) {
+                return null;
+            }
+            $declaration = $declarations[0];
+            // Only a lexical private slot is fixed in an extensible calling class.
+            if ($declaration['type'] === null || ($declaration['private'] ? (bool) $seen : !$closed)) {
+                return null;
+            }
+            return $declaration['type'] + ['declaration' => $id, 'line' => $declaration['line']];
+        }
+        if (!$closed || empty($relations['extends'])) {
+            return null;
+        }
+        $seen[$type] = true;
+        $type = strtolower($relations['extends'][0]);
+    }
+    return null;
+}
+
 /** Seed lifecycle roots and the authoritative HTTP dispatch table.
  * @param string $root Checkout directory.
  * @param array<string,array<string,list<string>>> $lookup Symbol occurrence lookup.
@@ -294,7 +431,7 @@ function build(string $root, array $snapshot): array
     $traverser = new NodeTraverser(new NameResolver());
     $symbols = [];
     $references = [];
-    $invoked = $arguments = $registry = $dispatch = [];
+    $invoked = $arguments = $registry = $dispatch = $returns = $receivers = $properties = $propertyReceivers = [];
     $errors = [];
     foreach ($snapshot['files'] as $path => $hash) {
         if ($hash === null && !file_exists($root . '/' . $path)) {
@@ -313,6 +450,14 @@ function build(string $root, array $snapshot): array
             $symbols += $analyzer->symbols;
             $base = count($references);
             $invoked += $analyzer->invokedParameters;
+            $returns += $analyzer->functionReturns;
+            foreach ($analyzer->factoryReceivers as $offset => $receiver) {
+                $receivers[$base + $offset] = $receiver;
+            }
+            $properties += $analyzer->properties;
+            foreach ($analyzer->propertyReceivers as $offset => $receiver) {
+                $propertyReceivers[$base + $offset] = $receiver;
+            }
             $registry += $analyzer->registryValues;
             foreach ($analyzer->callableArguments as $offset => $values) {
                 $arguments[$base + $offset] = $values;
@@ -380,6 +525,40 @@ function build(string $root, array $snapshot): array
                 break;
             }
         }
+        if (isset($receivers[$offset])) {
+            $receiver = $receivers[$offset];
+            $context = $symbols[$edge['caller']]['source_contexts'][0];
+            $inferred = factoryMethod($receiver, $returns, $lookup, $symbols, $context);
+            if ($inferred !== null) {
+                $factory = $symbols[$inferred['factory']];
+                $targets = [$inferred['method']];
+                $edge['names'] = [$symbols[$inferred['method']]['name']];
+                $edge['reason'] = null;
+                $edge['evidence'] = 'Native return of ' . $factory['name'] . ' at ' . $factory['path'] . ':' . $factory['line'];
+                $edge['receiver_return'] = [
+                    'factory' => $inferred['factory'], 'nullable' => $inferred['nullable'], 'nullsafe' => $receiver['nullsafe'],
+                ];
+            }
+        }
+        if (isset($propertyReceivers[$offset])) {
+            $receiver = $propertyReceivers[$offset];
+            $context = $symbols[$edge['caller']]['source_contexts'][0];
+            $property = nativeReceiverProperty($receiver['scope'], $receiver['property'], $properties, $lookup, $symbols, $context);
+            $method = $property === null ? null
+                : concreteReceiverMethod($property['class'], $receiver['method'], $receiver['scope'], $lookup, $symbols, $context);
+            if ($method !== null) {
+                $declaration = $symbols[$property['declaration']];
+                $targets = [$method];
+                $edge['names'] = [$symbols[$method]['name']];
+                $edge['reason'] = null;
+                $edge['evidence'] = 'Native property ' . $declaration['name'] . '::$' . $receiver['property']
+                    . ' at ' . $declaration['path'] . ':' . $property['line'];
+                $edge['receiver_property'] = [
+                    'declaration' => $property['declaration'], 'name' => $receiver['property'], 'line' => $property['line'],
+                    'nullable' => $property['nullable'], 'nullsafe' => $receiver['nullsafe'],
+                ];
+            }
+        }
         $target = count($targets) === 1 && $edge['reason'] === null ? $targets[0] : null;
         $edge['target'] = $target;
         $edge['status'] = $target !== null ? 'resolved' : ($edge['reason'] !== null || count($targets) > 1 ? 'unresolved' : 'external');
@@ -445,7 +624,7 @@ function build(string $root, array $snapshot): array
             'Root coverage is a lower bound. External consumers and dynamic dispatch may reach additional code.',
             'Calls are lexical evidence. Conditional code, receiver hints, callback registration and includes may not execute.',
             'Type and documentation references do not establish executable reachability.',
-            'Receiver types use native parameters and lexical syntax. No whole-program value or type inference is performed.',
+            'Receiver types use native parameters, lexical syntax and proven native function returns. No whole-program value or type inference is performed.',
         ],
         'symbols' => $symbols, 'references' => $references, 'roots' => $rootInfo['roots'],
         'components' => $graph['components'], 'by_file' => $byFile,

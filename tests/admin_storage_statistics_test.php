@@ -234,27 +234,6 @@ namespace Gallery\Models {
     }
 
     /**
-     * Return one exclusive fixture gallery keyset batch.
-     * @param int $lastGalleryId Last observed positive gallery ID.
-     * @param int $limit Service-owned observation cap.
-     * @return list<array{id:int,folder_path:string}> Ordered owners after cursor.
-     */
-    function admin_storage_statistics_model_gallery_rows_after_id(
-        int $lastGalleryId,
-        int $limit,
-    ): array {
-        $GLOBALS['storage_gallery_limits'][] = $limit;
-        return array_slice(
-            array_values(array_filter(
-                $GLOBALS['storage_fixture_galleries'] ?? [],
-                static fn(array $row): bool => $row['id'] > $lastGalleryId,
-            )),
-            0,
-            $limit,
-        );
-    }
-
-    /**
      * Return indexed fixture photo source sizes.
      * @param bool $hasDerivativeVersion Whether the caller resolved that column.
      * @return list<array{image_id:int,gallery_id:int,filename:string,

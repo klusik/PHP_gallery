@@ -20,6 +20,8 @@ use RuntimeException;
 require_once __DIR__ . '/../../scripts/cli_guard.php';
 \gallery_guard_cli_entrypoint(__FILE__);
 require_once __DIR__ . '/index.php';
+require_once __DIR__ . '/review.php';
+require_once __DIR__ . '/critical_edges.php';
 
 /**
  * Memory ceiling for the in-process snapshot.
@@ -142,7 +144,7 @@ function lookup(array $symbols, string $name): array
 /** Match symbol-scope options before limiting or grouping a result.
  * @param array<string,mixed> $record Indexed declaration.
  * @param array<string,mixed> $index Canonical snapshot with reference adjacency.
- * @param array<string,string> $options Parsed query options.
+ * @param array<string,string|list<string>> $options Parsed query options.
  * @param string $subject Case-insensitive declaration search text.
  * @return bool Whether the declaration matches all supplied options.
  */
@@ -210,7 +212,7 @@ function uncertaintyEvidence(array $index, array $record, int $limit): array
  * @param string $root Checkout directory.
  * @param string $command Query verb.
  * @param string $subject Symbol spelling, search text or path.
- * @param array<string,string> $options Parsed options.
+ * @param array<string,string|list<string>> $options Parsed options.
  * @return array{int,array<string,mixed>} Exit status and response data.
  */
 function query(string $root, string $command, string $subject, array $options): array
@@ -226,8 +228,28 @@ function query(string $root, string $command, string $subject, array $options): 
     if (isset($options['incoming']) && !in_array($options['incoming'], ['none', 'known'], true)) {
         throw new \InvalidArgumentException('Use --incoming=none or --incoming=known.');
     }
-    if (isset($options['group-by']) && !in_array($options['group-by'], ['directory', 'file'], true)) {
-        throw new \InvalidArgumentException('Use --group-by=directory or --group-by=file.');
+    $groupMode = $options['group-by'] ?? null;
+    $componentMode = $command === 'review' && $groupMode === 'component';
+    if ($groupMode !== null && !in_array($groupMode, ['directory', 'file'], true) && !$componentMode) {
+        throw new \InvalidArgumentException('Use --group-by=directory or --group-by=file, or --group-by=component with review.');
+    }
+    if (isset($options['contracts']) && !$componentMode) {
+        throw new \InvalidArgumentException('Use --contracts with review --group-by=component.');
+    }
+    if (isset($options['component-id']) && !$componentMode) {
+        throw new \InvalidArgumentException('Use --component-id with review --group-by=component.');
+    }
+    if (isset($options['provenance']) && $command !== 'critical-edges') {
+        throw new \InvalidArgumentException('Use --provenance with critical-edges.');
+    }
+    if ($command === 'critical-edges' && ($subject !== '' || array_diff_key($options, ['limit' => true, 'provenance' => true]))) {
+        throw new \InvalidArgumentException('Use critical-edges with --limit and --provenance.');
+    }
+    if (isset($options['provenance']) && !in_array($options['provenance'], [
+        ...DIRECT_EXECUTION_ORIGINS, 'native_property', 'native_return', 'callback_argument',
+        'reviewed_owner', 'registry_projection',
+    ], true)) {
+        throw new \InvalidArgumentException('Unknown execution evidence provenance.');
     }
     if ($command === 'generate') {
         $index = build($root, $snapshot);
@@ -301,6 +323,13 @@ function query(string $root, string $command, string $subject, array $options): 
         return [0, ['status' => 'ok', ...$result]];
     }
     switch ($command) {
+        case 'critical-edges':
+            return [0, [
+                'status' => 'ok',
+                ...criticalExecutionEdges($index, $limit, $options['provenance'] ?? null),
+                'uncertainty' => $index['coverage']['uncertainty'],
+                'root_gaps' => $index['coverage']['root_gaps'],
+            ]];
         case 'search':
         case 'review':
             if ($command === 'search' && $subject === '' && !array_intersect_key($options, array_fill_keys([
@@ -309,7 +338,7 @@ function query(string $root, string $command, string $subject, array $options): 
             ], true))) {
                 return [2, ['status' => 'supply_search_text_or_filter']];
             }
-            $groups = [];
+            $groups = $eligible = [];
             $total = 0;
             foreach ($index['symbols'] as $record) {
                 if (($command === 'review' && $record['reachability'] === 'production')
@@ -317,14 +346,31 @@ function query(string $root, string $command, string $subject, array $options): 
                     continue;
                 }
                 $total++;
-                if (isset($options['group-by'])) {
+                if ($componentMode) {
+                    $eligible[$record['id']] = true;
+                } elseif ($groupMode !== null) {
                     $key = $options['group-by'] === 'file' ? $record['path'] : dirname($record['path']);
                     $groups[$key] = ($groups[$key] ?? 0) + 1;
                 } elseif (count($rows) < $limit) {
                     $rows[] = summary($record);
                 }
             }
-            if (isset($options['group-by'])) {
+            if ($componentMode) {
+                $memberLimit = boundedOption($options, 'member-limit', $limit, MAX_LIMIT);
+                return [0, [
+                    'status' => 'ok', 'total' => $total,
+                    ...componentReview(
+                        $index,
+                        $eligible,
+                        $limit,
+                        $memberLimit,
+                        isset($options['contracts']) ? $root : null,
+                        $options['component-id'] ?? [],
+                    ),
+                    'uncertainty' => $index['coverage']['uncertainty'], 'root_gaps' => $index['coverage']['root_gaps'],
+                ]];
+            }
+            if ($groupMode !== null) {
                 ksort($groups, SORT_STRING);
                 arsort($groups, SORT_NUMERIC);
                 foreach (array_slice($groups, 0, $limit, true) as $key => $count) {
@@ -481,6 +527,12 @@ function output(array $result, bool $machine): void
             if (array_key_exists('signature', $row)) {
                 echo $row['signature'] ?? '', "\n", $row['phpdoc'] ?? '', "\n";
             }
+        } elseif (isset($row['affected_records'])) {
+            echo $row['affected_records'], ' reached records · ', $row['site_count'], ' sites · ',
+                implode(', ', $row['provenance']), ' · ', $row['target'], "\n";
+            foreach ($row['examples'] as $example) {
+                echo '  ', is_array($example) ? json($example) : $example, "\n";
+            }
         } elseif (isset($row['edge'])) {
             $edge = $row['edge'];
             echo $edge['path'], ':', $edge['line'], '  ', $edge['kind'], '/', $edge['status'], '  ',
@@ -490,6 +542,16 @@ function output(array $result, bool $machine): void
             foreach ($row['path'] as $edge) {
                 echo '  ', $edge['path'], ':', $edge['line'], '  → ', $edge['target'],
                     isset($edge['evidence']) ? ' · ' . $edge['evidence'] : '', "\n";
+            }
+        } elseif (isset($row['incoming_other'])) {
+            echo $row['size'], ' symbols · ', $row['incoming_executable'], ' executable incoming · ',
+                $row['incoming_other'], ' other incoming · ', $row['ambiguous_incoming'], ' ambiguous incoming · ',
+                $row['owned_unresolved'], ' owned unresolved', $row['truncated'] ? ' (members truncated)' : '', "\n";
+            foreach ($row['members'] as $id) {
+                echo '  ', $id, "\n";
+            }
+            foreach ($row['contract_matches'] ?? [] as $match) {
+                echo '  contract hint (', $match['kind'], '): ', $match['path'], "\n";
             }
         } elseif (isset($row['members'])) {
             echo $row['size'], ' symbols · ', $row['matching_size'], ' matching', $row['truncated'] ? ' (truncated)' : '', "\n";
@@ -519,12 +581,14 @@ Usage: php -d memory_limit=2G tools/symbol-catalogue/cli.php COMMAND [SUBJECT] [
   symbol NAME | search TEXT
   callers NAME | callees NAME | references NAME | paths NAME | impact NAME | impact-file FILE
   roots [TEXT] | unresolved [PATH] | review [TEXT] | components [cycles|disconnected]
+  critical-edges [--provenance=ORIGIN]
 
 Options: --json --depth=N --limit=N --context=CONTEXT --kind=KIND
          --namespace=TEXT --path=TEXT --reachability=STATE --unresolved
          --source-context=CONTEXT --runtime-context=CONTEXT|test-only
          --reference-context=CONTEXT --incoming=none|known
-         --group-by=directory|file --member-limit=N --orphans-only
+         --group-by=directory|file|component --member-limit=N --orphans-only
+         --contracts --component-id=ID (review --group-by=component only, ID repeatable)
 Exit: 0 success, 1 no exact match, 2 usage, 3 ambiguity, 4 missing/stale, 5 analysis or I/O error.
 
 HELP;
@@ -538,11 +602,15 @@ try {
         if ($argument === '--json') {
             continue;
         }
-        if (in_array($argument, ['--unresolved', '--orphans-only'], true)) {
+        if (in_array($argument, ['--unresolved', '--orphans-only', '--contracts'], true)) {
             $options[substr($argument, 2)] = 'yes';
             continue;
         }
-        if (preg_match('/^--(depth|limit|context|kind|namespace|path|reachability|source-context|runtime-context|reference-context|incoming|group-by|member-limit)=(.+)$/D', $argument, $parts)) {
+        if (str_starts_with($argument, '--component-id=')) {
+            $options['component-id'][] = substr($argument, strlen('--component-id='));
+            continue;
+        }
+        if (preg_match('/^--(depth|limit|context|kind|namespace|path|reachability|source-context|runtime-context|reference-context|incoming|group-by|member-limit|provenance)=(.+)$/D', $argument, $parts)) {
             $options[$parts[1]] = $parts[2];
         } elseif ($subject === '' && !str_starts_with($argument, '--')) {
             $subject = $argument;

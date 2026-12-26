@@ -39,7 +39,6 @@ namespace Gallery\Services;
 
 use RuntimeException;
 use function Gallery\Core\url_for;
-use function Gallery\Models\gallery_model_background_source_column_exists;
 
 /**
  * Gallery and theme background service helpers.

@@ -801,24 +801,6 @@ function music_catalog_display_title(string $filename, ?string $songTitle = null
     return $display;
 }
 
-/** Resolve a physical reference's canonical song title with its file fallback.
- * @param int $galleryId Physical gallery owning the reference.
- * @param string $trackId Stable track ID within that gallery.
- * @param string $filename Physical filename fallback.
- * @param string $indexedTitle Existing indexed title fallback.
- * @return string Canonical public title for the track instance.
- */
-function music_catalog_track_title(int $galleryId, string $trackId, string $filename, string $indexedTitle): string
-{
-    $titles = \Gallery\Models\music_catalog_model_titles([['gallery_id' => $galleryId, 'track_id' => $trackId]]);
-    $entry = $titles[$galleryId . ':' . $trackId] ?? [];
-    return music_catalog_display_title(
-        $filename,
-        $entry['indexed'] ?? $indexedTitle,
-        $entry['custom'] ?? null,
-    );
-}
-
 /** Resolve gallery-scoped references in named-size SQL batches.
  * @param list<array{gallery_id:int,track_id:string}> $references Track references.
  * @return array<string,array{song_id:int,custom:string,indexed:string}> Rows keyed by gallery and track ID.

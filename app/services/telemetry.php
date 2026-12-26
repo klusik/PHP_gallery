@@ -77,7 +77,6 @@ use function Gallery\Models\telemetry_model_report_session_distribution;
 use function Gallery\Models\telemetry_model_report_session_summary;
 use function Gallery\Models\telemetry_model_report_hourly_metric_cardinality;
 use function Gallery\Models\telemetry_model_report_storage_diagnostics;
-use function Gallery\Models\telemetry_model_report_table_count;
 use function Gallery\Models\telemetry_model_report_top_galleries;
 use function Gallery\Models\telemetry_model_report_top_routes;
 use function Gallery\Models\telemetry_model_top_photos;
@@ -1520,21 +1519,6 @@ function telemetry_cache_mix(
 function telemetry_report_bound_int(int $value, int $min, int $max): int
 {
     return max($min, min($max, $value));
-}
-
-/**
- * Return the table row count when a telemetry table exists.
- *
- * @param string $tableName Table name value.
- * @return int Integer result for the caller.
- */
-function telemetry_report_table_count(string $tableName): int
-{
-    try {
-        return telemetry_model_report_table_count($tableName);
-    } catch (Throwable) {
-        return 0;
-    }
 }
 
 /**

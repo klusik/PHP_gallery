@@ -373,9 +373,8 @@ The side-panel POST path is rewritten to the current browser origin for
 installation is opened through a MAMP/Laragon host alias or port that differs
 from the configured canonical base URL.
 
-Preview queries actual matching images and renders cards through
-`smart_gallery_render_image_cards()`, the same card/presentation helper used by
-the public Smart Gallery page. Preview is limited to 12 matching images.
+Preview queries up to 12 matching images. The editor preview and public Smart
+Gallery page render cards through `view_render_smart_gallery_image_cards()`.
 
 ## Downloads
 

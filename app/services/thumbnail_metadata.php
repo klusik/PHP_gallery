@@ -336,17 +336,6 @@ function thumbnail_metadata_variant_column_exists(string $column): bool
 }
 
 /**
- * Return true when a master image metadata column exists.
- *
- * @param string $column Column name.
- * @return bool True when the column exists.
- */
-function thumbnail_metadata_image_column_exists(string $column): bool
-{
-    return isset(thumbnail_metadata_table_columns('images')[$column]);
-}
-
-/**
  * Return an SQL datetime string for a filesystem timestamp.
  *
  * @param int $timestamp Timestamp value.

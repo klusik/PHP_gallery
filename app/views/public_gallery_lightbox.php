@@ -8,7 +8,7 @@
  * Module Type: View
  *
  * Purpose:
- *   Renders public gallery lightbox attributes, hidden sources, and shell markup.
+ *   Renders public gallery lightbox attributes and shell markup.
  *
  * Responsibilities:
  *   - Render lightbox presentation from controller-prepared data
@@ -205,42 +205,6 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . $sourceGalleryAttribute
             . $descriptionEditAttribute
     );
-}
-
-/**
- * Render an inert vote template for one hidden lightbox source.
- *
- * @param string $voteFormHtml Prepared vote-form HTML.
- * @return void Renders the vote form inside an inert template when non-empty.
- */
-function view_render_lightbox_vote_template(string $voteFormHtml): void
-{
-    if ($voteFormHtml === '') {
-        return;
-    }
-    echo
-        '<template data-lightbox-vote-template>'
-            . $voteFormHtml
-            . '</template>';
-}
-
-/**
- * Render hidden ordered lightbox data for paginated galleries.
- *
- * @param array<int, array<string, mixed>> $nodes Prepared hidden source nodes.
- * @return void Emits ordered hidden lightbox source nodes.
- */
-function view_render_lightbox_source_nodes(array $nodes): void
-{
-    echo "\n            " . '<div class="lightbox-source-list" hidden aria-hidden="true">';
-    foreach ($nodes as $node) {
-        echo "\n                <div " . (string) ($node['attributes'] ?? '') . '>';
-        view_render_lightbox_vote_template(
-            (string) ($node['vote_form_html'] ?? ''),
-        );
-        echo "\n                </div>";
-    }
-    echo "\n            </div>";
 }
 
 /**

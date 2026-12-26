@@ -271,21 +271,6 @@ function admin_log_archive_retention_days(): int
 }
 
 /**
- * Persist the Admin log live-retention choice and make the next archive check due.
- *
- * @param int $days Requested retention days.
- * @return int Persisted supported value.
- */
-function admin_log_archive_set_retention_days(int $days): int
-{
-    $result = admin_log_archive_save_policy($days, null, false, null, null);
-    if (!$result['ok']) {
-        throw new RuntimeException('Admin log archive policy is busy.');
-    }
-    return (int) $result['retention_days'];
-}
-
-/**
  * Return the persistent archive root directory.
  *
  * The directory is application data rather than cache because archived logs are
@@ -2550,64 +2535,6 @@ function admin_log_archive_register_request_trigger(
             );
         }
     });
-}
-
-/**
- * Return filesystem archive paths in newest-first order.
- *
- * @return array<int,string> Canonical ZIP paths.
- */
-function admin_log_archive_paths(): array
-{
-    $root = admin_log_archive_root_dir();
-    if (!is_dir($root)) {
-        return [];
-    }
-    $paths = glob(
-        $root
-            . DIRECTORY_SEPARATOR
-            . '[0-9][0-9][0-9][0-9]'
-            . DIRECTORY_SEPARATOR
-            . '[0-9][0-9]'
-            . DIRECTORY_SEPARATOR
-            . 'admin-logs-????-??-??.zip',
-    ) ?: [];
-    $paths = array_values(array_filter($paths, static fn(string $path): bool => is_file(
-        $path,
-    )));
-    rsort($paths, SORT_STRING);
-    return $paths;
-}
-
-/**
- * Return archive inventory totals without opening every ZIP.
- *
- * @return array<string,mixed> Inventory summary.
- */
-function admin_log_archive_inventory(): array
-{
-    $paths = admin_log_archive_paths();
-    $totalBytes = 0;
-    foreach ($paths as $path) {
-        $size = filesize($path);
-        if ($size !== false) {
-            $totalBytes += max(0, (int) $size);
-        }
-    }
-    $newestDate = $paths !== [] ? substr(basename($paths[0]), 11, 10) : '';
-    $oldestDate = $paths !== []
-        ? substr(basename($paths[count($paths) - 1]), 11, 10)
-        : '';
-    return [
-        'count' => count($paths),
-        'total_bytes' => $totalBytes,
-        'newest_date' => admin_log_archive_valid_date($newestDate)
-            ? $newestDate
-            : '',
-        'oldest_date' => admin_log_archive_valid_date($oldestDate)
-            ? $oldestDate
-            : '',
-    ];
 }
 
 /**

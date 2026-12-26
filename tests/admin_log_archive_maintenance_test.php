@@ -601,8 +601,8 @@ assert_admin_log_archive_maintenance(
 );
 assert_admin_log_archive_maintenance(
     php_source_contains(
-        $controllerSource,
-        'function render_admin_log_section_tabs(string $activeSection): void',
+        $viewSource,
+        'function view_render_admin_log_section_tabs(array $viewModel): void',
     )
         && php_source_contains(
             $controllerSource,

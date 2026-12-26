@@ -859,43 +859,6 @@ function gallery_mutation_model_sync_parent_map(
 }
 
 /**
- * Delete a fixed dependency's rows by referenced gallery/image identifiers.
- *
- * Convenience entry to chunked deletion, with no schema gate or transaction
- * ownership. Services must validate availability and retain the writer lease
- * where direct deletes or foreign-key effects can affect protected galleries.
- *
- * @param string $dependency Exact allowlisted table.column key resolved by dependency_target().
- * @param list<int|string> $ids Semantic IDs in that target column, not necessarily the deleted rows' own primary keys.
- * @return int Sum of driver-reported deleted rows, excluding foreign-key cascade counts.
- * @author Rudolf Klusal
- */
-function gallery_mutation_model_delete_dependency(
-    string $dependency,
-    array $ids,
-): int {
-    return gallery_mutation_model_delete_fixed_rows($dependency, $ids);
-}
-
-/**
- * Clear a fixed dependency's references to selected gallery/image identifiers.
- *
- * Delegates to chunked UPDATE without probing schema or opening a transaction.
- * The caller must select a nullable target and retain required writer ownership.
- *
- * @param string $dependency Exact allowlisted table.column key resolved by dependency_target().
- * @param list<int|string> $ids Referenced IDs whose matching column values should become SQL NULL.
- * @return int Sum of driver-reported updated rows; rows themselves are not deleted.
- * @author Rudolf Klusal
- */
-function gallery_mutation_model_null_dependency(
-    string $dependency,
-    array $ids,
-): int {
-    return gallery_mutation_model_null_fixed_rows($dependency, $ids);
-}
-
-/**
  * Integer-normalize, deduplicate and compact an explicit gallery/image selection.
  *
  * Uses PHP intval conversion, not strict decimal validation; callers authorize

@@ -377,22 +377,6 @@ function admin_log_model_filter_sql(
 }
 
 /**
- * Return recent Admin log rows with usernames.
- * @param int $limit Maximum recent rows to return before the model safety clamp.
- * @return list<array<string,int|string|null>> Recent log rows joined with usernames.
- */
-function admin_log_model_recent(int $limit): array
-{
-    $safeLimit = max(1, min(50, $limit));
-    $stmt = db()->prepare(
-        'SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id = l.user_id ORDER BY l.created_at DESC, l.id DESC LIMIT '
-            . $safeLimit,
-    );
-    $stmt->execute();
-    return $stmt->fetchAll();
-}
-
-/**
  * Return filtered Admin log rows.
  * @param ?string $status Optional workflow status filter.
  * @param int $limit Maximum rows to return before the model safety clamp.
@@ -833,44 +817,6 @@ function admin_log_model_group_member_summary(
         'latest_created_at' => (string) ($summary['latest_created_at'] ?? ''),
         'max_row_bytes' => max(0, (int) ($summary['max_row_bytes'] ?? 0)),
     ];
-}
-
-/**
- * Return raw rows belonging to the requested grouped hashes.
- * @param list<string> $groupHashes Group hashes whose raw rows are requested.
- * @param int $limit Maximum rows returned before the model safety clamp.
- * @return list<array<string,int|string|null>> Descending raw rows matching the requested group hashes.
- */
-function admin_log_model_group_member_rows(
-    array $groupHashes,
-    int $limit,
-): array {
-    $normalized = [];
-    foreach ($groupHashes as $groupHash) {
-        $groupHash = trim((string) $groupHash);
-        if ($groupHash !== '')
-            $normalized[$groupHash] = true;
-    }
-    $hashes = array_keys($normalized);
-    if ($hashes === [])
-        return [];
-    $hashSql = admin_log_model_group_hash_sql('l');
-    $sql =
-        'SELECT l.*, u.username, '
-        . $hashSql
-        . ' AS group_hash FROM admin_logs l'
-        . ' LEFT JOIN users u ON u.id = l.user_id'
-        . ' WHERE '
-        . $hashSql
-        . ' IN ('
-        . implode(', ', array_fill(0, count($hashes), '?'))
-        . ')'
-        . ' ORDER BY l.created_at DESC, l.id DESC'
-        . ' LIMIT '
-        . max(1, min(2000, $limit));
-    $stmt = db()->prepare($sql);
-    $stmt->execute($hashes);
-    return $stmt->fetchAll();
 }
 
 /**

@@ -509,34 +509,6 @@ function theme_branding_asset_url(string $kind): string
 }
 
 /**
- * Return the configured gallery asset URL, falling back to the matching Theme asset when allowed.
- *
- * @param array{banner_image_path?:string|null,logo_image_path?:string|null,separator_image_path?:string|null,folder_path?:string} $gallery Gallery row fields used to find the configured branding asset.
- * @param string $kind Kind value.
- * @param bool $publicOnly Public only value.
- * @return string Gallery asset URL, Theme fallback URL when available, or an empty string.
- */
-function effective_gallery_branding_asset_url(
-    array $gallery,
-    string $kind,
-    bool $publicOnly,
-): string {
-    // $kind stores an intermediate value used by the surrounding gallery workflow.
-    $kind = gallery_branding_asset_kind($kind);
-    // $galleryAssetUrl stores the per-gallery asset URL, if the gallery overrides the Theme fallback.
-    $galleryAssetUrl = gallery_branding_schema_ready()
-        ? gallery_branding_asset_url($gallery, $kind, $publicOnly)
-        : '';
-    if ($galleryAssetUrl !== '') {
-        return $galleryAssetUrl;
-    }
-    if (!array_key_exists($kind, theme_branding_asset_types())) {
-        return '';
-    }
-    return theme_branding_asset_url($kind);
-}
-
-/**
  * Return the storage directory for global theme branding fallback assets.
  *
  * @return string Text result for the caller.

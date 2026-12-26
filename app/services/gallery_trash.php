@@ -75,7 +75,6 @@ use function Gallery\Models\gallery_trash_model_summary;
 use function Gallery\Models\gallery_trash_model_tokens_by_status;
 use function Gallery\Models\gallery_trash_model_transition;
 use function Gallery\Models\gallery_trash_model_transition_commit_aware;
-use function Gallery\Models\gallery_trash_model_transition_in_transaction;
 use function Gallery\Models\gallery_trash_model_update_gallery_metadata;
 use function Gallery\Models\gallery_trash_model_update_image_metadata;
 
@@ -1852,34 +1851,6 @@ function gallery_trash_delete_preparing_entry(string $trashToken): void
 }
 
 /**
- * Transition one trash entry inside the caller's active database transaction.
- *
- * @param string $trashToken Trash entry token.
- * @param string $fromStatus Required current lifecycle state.
- * @param string $toStatus New lifecycle state.
- * @param bool $clearSnapshot Whether finalized restore data should be released.
- * @param ?string $errorCode Optional bounded reconciliation/error code.
- * @return void Applies the state transition within the caller's active transaction.
- */
-function gallery_trash_transition_status_in_transaction(
-    string $trashToken,
-    string $fromStatus,
-    string $toStatus,
-    bool $clearSnapshot = false,
-    ?string $errorCode = null,
-): void {
-    gallery_trash_assert_token($trashToken);
-    gallery_trash_model_transition_in_transaction(
-        $trashToken,
-        $fromStatus,
-        $toStatus,
-        $clearSnapshot,
-        $errorCode,
-        now_sql(),
-    );
-}
-
-/**
  * Atomically claim one recoverable/problem entry for restore or purge.
  *
  * @param string $trashToken Trash entry token.
@@ -2550,18 +2521,6 @@ function gallery_trash_live_row_ids_for_path(string $folderPath): array
 {
     $folderPath = normalize_relative_path($folderPath);
     return gallery_trash_model_live_row_ids_for_path($folderPath);
-}
-
-/**
- * Remove database rows created by an incomplete restore without touching files.
- *
- * @param string $folderPath Restored root folder path.
- * @return int Number of gallery rows removed.
- */
-function gallery_trash_delete_live_rows_for_path(string $folderPath): int
-{
-    $ids = gallery_trash_live_row_ids_for_path($folderPath);
-    return $ids ? gallery_delete_database_subtree_rows($ids) : 0;
 }
 
 /**

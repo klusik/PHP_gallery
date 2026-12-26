@@ -48,18 +48,11 @@ use function Gallery\Services\app_settings_reset_request_cache;
 use function Gallery\Services\gallery_cover_selection_ids;
 use function Gallery\Services\gallery_cover_selection_schema_state;
 use function Gallery\Services\gallery_cover_selection_storage_valid;
-use function Gallery\Models\gallery_mutation_model_delete_dependency;
 use function Gallery\Models\gallery_mutation_model_delete_images;
 use function Gallery\Models\gallery_mutation_model_delete_subtree;
-use function Gallery\Models\gallery_mutation_model_delete_subtree_in_transaction
-;
-use function Gallery\Models\gallery_mutation_model_first_cover_candidate;
 use function Gallery\Models\gallery_mutation_model_hierarchy_rows;
-use function Gallery\Models\gallery_mutation_model_image_belongs_to_galleries;
-use function Gallery\Models\gallery_mutation_model_image_ids_for_galleries;
 use function Gallery\Models\gallery_mutation_model_max_image_sort_order;
 use function Gallery\Models\gallery_mutation_model_move_images;
-use function Gallery\Models\gallery_mutation_model_null_dependency;
 use function Gallery\Models\gallery_mutation_model_subtree_ids;
 use function Gallery\Models\gallery_mutation_model_subtree_rows;
 use function Gallery\Models\gallery_mutation_model_sync_parent_map;
@@ -327,157 +320,6 @@ function gallery_delete_database_subtree_rows(array $galleryIds): int
 }
 
 /**
- * Delete gallery database rows inside an already-open transaction.
- *
- * This transaction-neutral primitive lets compound mutations, notably the
- * gallery trash bin, commit dependent-row deletion and their lifecycle state
- * transition atomically. Callers must verify schema before use and must own an
- * active transaction on the shared PDO connection.
- *
- * @param array<int> $galleryIds Gallery row ids to remove.
- * @return int Number of gallery rows deleted.
- */
-function gallery_delete_database_subtree_rows_in_transaction(array $galleryIds): int
-{
-    // $galleryIds stores unique positive gallery ids accepted by cleanup.
-    $galleryIds = array_values(array_unique(array_filter(
-        array_map('intval', $galleryIds),
-        static fn(int $galleryId): bool => $galleryId > 0,
-    )));
-    if (!$galleryIds) {
-        return 0;
-    }
-
-    return gallery_mutation_model_delete_subtree_in_transaction(
-        $galleryIds,
-        gallery_mutation_delete_dependency_availability(),
-    );
-}
-
-/**
- * Remove database rows for a gallery path whose folder is already absent.
- *
- * @param string $folderPath Gallery folder path.
- * @return int Number of gallery rows removed.
- */
-function delete_missing_gallery_database_subtree_by_folder_path(string $folderPath): int
-{
-    // $folderPath stores the normalized requested gallery path.
-    $folderPath = normalize_relative_path($folderPath);
-    if ($folderPath === '' || is_dir(gallery_abs_path($folderPath))) {
-        return 0;
-    }
-
-    // $ids stores stale gallery ids that can no longer be reached on disk.
-    $ids = gallery_mutation_model_subtree_ids(
-        $folderPath,
-        gallery_folder_path_descendant_like_pattern($folderPath),
-        true,
-    );
-    if (!$ids) {
-        return 0;
-    }
-
-    return gallery_delete_database_subtree_rows($ids);
-}
-
-/**
- * Fetch image ids owned by a group of galleries.
- *
- * @param array<int> $galleryIds Gallery ids used as image owners.
- * @return array<int> Image ids.
- */
-function gallery_image_ids_for_gallery_ids(array $galleryIds): array
-{
-    // $galleryIds stores unique positive ids accepted by the image lookup.
-    $galleryIds = array_values(array_unique(array_filter(
-        array_map('intval', $galleryIds),
-        static fn(int $galleryId): bool => $galleryId > 0,
-    )));
-    if (!$galleryIds) {
-        return [];
-    }
-    mutation_schema_assert_available(
-        mutation_schema_tables_status('mutation.gallery_delete_image_lookup', ['images' => [
-            'gallery_id',
-            'id',
-        ]]),
-        'gallery.delete_image_lookup',
-        'Gallery image ownership schema is incomplete. Run pending migrations first.',
-        'Gallery image ownership schema could not be verified. The deletion was not started.',
-    );
-
-    return gallery_mutation_model_image_ids_for_galleries($galleryIds);
-}
-
-/**
- * Delete rows matching one id column when the table and column exist.
- *
- * @param string $table Table name.
- * @param string $column Column name.
- * @param array<int> $ids Id values.
- * @return int Deleted row count.
- */
-function gallery_delete_rows_by_ids(
-    string $table,
-    string $column,
-    array $ids,
-): int {
-    // $ids stores unique positive ids accepted by this mutation.
-    $ids = array_values(array_unique(array_filter(
-        array_map('intval', $ids),
-        static fn(int $id): bool => $id > 0,
-    )));
-    if (!$ids) {
-        return 0;
-    }
-    if (!mutation_schema_optional_table_column_available(
-        'mutation.gallery_delete_dependency',
-        $table,
-        $column,
-        'gallery.delete_dependency_rows',
-    )) {
-        return 0;
-    }
-    return gallery_mutation_model_delete_dependency(
-        $table . '.' . $column,
-        $ids,
-    );
-}
-
-/**
- * Set nullable foreign-key references to NULL when the table and column exist.
- *
- * @param string $table Table name.
- * @param string $column Column name.
- * @param array<int> $ids Id values.
- * @return int Updated row count.
- */
-function gallery_null_rows_by_ids(
-    string $table,
-    string $column,
-    array $ids,
-): int {
-    // $ids stores unique positive ids accepted by this mutation.
-    $ids = array_values(array_unique(array_filter(
-        array_map('intval', $ids),
-        static fn(int $id): bool => $id > 0,
-    )));
-    if (!$ids) {
-        return 0;
-    }
-    if (!mutation_schema_optional_table_column_available(
-        'mutation.gallery_delete_dependency',
-        $table,
-        $column,
-        'gallery.null_dependency_rows',
-    )) {
-        return 0;
-    }
-    return gallery_mutation_model_null_dependency($table . '.' . $column, $ids);
-}
-
-/**
  * Resolve optional historical dependency availability for gallery cleanup models.
  *
  * Core gallery/image ownership columns are validated separately by the mutation
@@ -533,20 +375,6 @@ function gallery_mutation_delete_dependency_availability(): array
         );
     }
     return $availability;
-}
-
-/**
- * Validate a SQL identifier used by fixed internal cleanup statements.
- *
- * @param string $identifier Table or column identifier.
- * @return string Safe SQL identifier.
- */
-function gallery_mutation_sql_identifier(string $identifier): string
-{
-    if (preg_match('/^[A-Za-z0-9_]+$/', $identifier) !== 1) {
-        throw new RuntimeException('Unsafe database identifier.');
-    }
-    return $identifier;
 }
 
 /**
@@ -1792,27 +1620,6 @@ function gallery_image_derivative_move_paths(
 }
 
 /**
- * Move already-renamed files back to their original locations after a failed operation.
- *
- * @param array<int,array{from:string,to:string,kind:string}> $movedFiles File moves completed before failure.
- * @return void Reverses completed moves in reverse order when the destination exists and source is absent.
- */
-function gallery_rollback_image_file_moves(array $movedFiles): void
-{
-    for ($index = count($movedFiles) - 1; $index >= 0; $index--) {
-        // $entry stores one file that should be restored to the source path.
-        $entry = $movedFiles[$index];
-        if (
-            is_file((string) $entry['to'])
-            && !is_file((string) $entry['from'])
-        ) {
-            @mkdir(dirname((string) $entry['from']), 0775, true);
-            @rename((string) $entry['to'], (string) $entry['from']);
-        }
-    }
-}
-
-/**
  * Build destination sort_order values by appending moved images after current destination images.
  *
  * @param int $destinationGalleryId Destination gallery id identifier.
@@ -1833,94 +1640,6 @@ function gallery_destination_sort_orders(
         $nextSortOrder += 10;
     }
     return $orders;
-}
-
-/**
- * Choose the source gallery title picture after selected images leave.
- *
- * @param int $sourceGalleryId Source gallery id identifier.
- * @param array<int> $movedImageIds Validated image ids that are being moved away.
- * @return ?int Integer result for the caller.
- */
-function gallery_cover_id_after_source_move(
-    int $sourceGalleryId,
-    array $movedImageIds,
-): ?int {
-    // $gallery stores the source row whose current cover determines whether reassignment is needed.
-    $gallery = find_gallery($sourceGalleryId, true);
-    if (!$gallery || empty($gallery['cover_image_id'])) {
-        return null;
-    }
-    if (!in_array((int) $gallery['cover_image_id'], $movedImageIds, true)) {
-        return (int) $gallery['cover_image_id'];
-    }
-    return gallery_first_cover_candidate_excluding(
-        $sourceGalleryId,
-        $movedImageIds,
-    );
-}
-
-/**
- * Choose a valid destination title picture without overwriting an existing valid one.
- *
- * @param int $destinationGalleryId Destination gallery id identifier.
- * @return ?int Integer result for the caller.
- */
-function gallery_cover_id_after_destination_move(int $destinationGalleryId): ?int
-{
-    // $gallery stores the destination row after image ownership transfer.
-    $gallery = find_gallery($destinationGalleryId, true);
-    if (!$gallery) {
-        return null;
-    }
-    // $currentCoverId stores the existing title picture value, if any.
-    $currentCoverId = (int) ($gallery['cover_image_id'] ?? 0);
-    if (
-        $currentCoverId > 0
-        && gallery_image_belongs_to_gallery_branch(
-            $currentCoverId,
-            $destinationGalleryId,
-        )
-    ) {
-        return $currentCoverId;
-    }
-    return gallery_first_cover_candidate_excluding($destinationGalleryId, []);
-}
-
-/**
- * Return the first direct image that can be used as a gallery title picture.
- *
- * @param int $galleryId Gallery identifier.
- * @param array<int> $excludedImageIds Image ids not eligible for the result.
- * @return ?int Integer result for the caller.
- */
-function gallery_first_cover_candidate_excluding(
-    int $galleryId,
-    array $excludedImageIds,
-): ?int {
-    return gallery_mutation_model_first_cover_candidate(
-        $galleryId,
-        $excludedImageIds,
-    );
-}
-
-/**
- * Check whether an image currently belongs to a gallery or one of its descendants.
- *
- * @param int $imageId Image identifier.
- * @param int $galleryId Gallery identifier.
- * @return bool True when the condition matches.
- */
-function gallery_image_belongs_to_gallery_branch(
-    int $imageId,
-    int $galleryId,
-): bool {
-    // $galleryIds stores the receiving gallery and all descendant galleries accepted by title-picture selection.
-    $galleryIds = gallery_subtree_ids($galleryId);
-    return gallery_mutation_model_image_belongs_to_galleries(
-        $imageId,
-        $galleryIds,
-    );
 }
 
 /**

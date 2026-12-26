@@ -39,8 +39,6 @@ namespace Gallery\Services;
 use function Gallery\Models\admin_dashboard_model_gallery_rows;
 use function Gallery\Models\admin_dashboard_model_overview_totals;
 use function Gallery\Models\admin_dashboard_model_original_storage_bytes;
-use function Gallery\Models\admin_dashboard_model_parent_sync_fingerprint_row;
-use Throwable;
 use function Gallery\Core\pending_migrations_exist;
 
 require_once dirname(__DIR__) . '/policy_constants.php';
@@ -131,26 +129,6 @@ function admin_dashboard_gallery_rows(
             content_localization_enabled()
                 && content_localization_schema_ready('gallery'),
     ]);
-}
-
-/**
- * Build a cheap fingerprint for gallery hierarchy state used by parent-id repair.
- *
- * @return string Text result for the caller.
- */
-function admin_dashboard_parent_sync_fingerprint(): string
-{
-    try {
-        $row = admin_render_profile_db('parent_sync_fingerprint_query', static fn(): array => admin_dashboard_model_parent_sync_fingerprint_row());
-    } catch (Throwable) {
-        return '';
-    }
-    return hash('sha256', implode('|', [
-        (string) ($row['gallery_count'] ?? '0'),
-        (string) ($row['newest_id'] ?? '0'),
-        (string) ($row['newest_updated_at'] ?? ''),
-        (string) ($row['path_length_sum'] ?? '0'),
-    ]));
 }
 
 /**
@@ -1324,87 +1302,6 @@ function admin_gallery_preview_url(array $gallery): string
         admin_render_profile_count('preview_empty');
         return '';
     });
-}
-
-/**
- * Return true when a periodic dashboard repair task may run again.
- *
- * @param string $settingKey Setting key value.
- * @param int $ttlSeconds Ttl seconds value.
- * @return bool True when the condition matches.
- */
-function admin_dashboard_self_heal_due(
-    string $settingKey,
-    int $ttlSeconds,
-): bool {
-    // $lastRun stores the Unix timestamp for the last successful repair attempt.
-    $lastRun =
-        (int) admin_render_profile_setting_read('self_heal_last_run_setting', static fn(): string => app_setting(
-            $settingKey,
-            '0',
-        ));
-    return $lastRun <= 0 || (time() - $lastRun) >= max(60, $ttlSeconds);
-}
-
-/**
- * Remember that a periodic dashboard repair task was attempted.
- *
- * @param string $settingKey Setting key value.
- * @return void Stores the current Unix timestamp under the supplied setting key.
- */
-function admin_dashboard_mark_self_heal(string $settingKey): void
-{
-    admin_render_profile_setting_write('self_heal_last_run_setting_write', static function () use (
-        $settingKey,
-    ): void {
-        set_app_setting($settingKey, (string) time());
-    });
-}
-
-/**
- * Return true when dashboard parent-id repair should run for current gallery rows.
- *
- * @return bool True when the condition matches.
- */
-function admin_dashboard_parent_sync_needed(): bool
-{
-    // $fingerprint stores the current gallery hierarchy fingerprint.
-    $fingerprint = admin_dashboard_parent_sync_fingerprint();
-    if ($fingerprint === '') {
-        return true;
-    }
-    return !hash_equals(
-        (string) admin_render_profile_setting_read(
-            'parent_sync_fingerprint_setting',
-            static fn(): string => app_setting(
-                'admin_dashboard_parent_sync_fingerprint',
-                '',
-            ),
-        ),
-        $fingerprint,
-    );
-}
-
-/**
- * Store the current parent-id repair fingerprint after synchronization.
- *
- * @return void Stores the current non-empty gallery hierarchy fingerprint.
- */
-function admin_dashboard_store_parent_sync_fingerprint(): void
-{
-    // $fingerprint stores the post-repair gallery hierarchy fingerprint.
-    $fingerprint = admin_dashboard_parent_sync_fingerprint();
-    if ($fingerprint !== '') {
-        admin_render_profile_setting_write(
-            'parent_sync_fingerprint_setting_write',
-            static function () use ($fingerprint): void {
-                set_app_setting(
-                    'admin_dashboard_parent_sync_fingerprint',
-                    $fingerprint,
-                );
-            },
-        );
-    }
 }
 
 /**

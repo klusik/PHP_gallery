@@ -42,28 +42,21 @@ use RuntimeException;
 use ZipArchive;
 use function Gallery\Core\current_user;
 use function Gallery\Core\now_sql;
-use function Gallery\Models\admin_log_model_column_exists;
 use function Gallery\Models\admin_log_model_count;
 use function Gallery\Models\admin_log_model_ensure_status_schema;
 use function Gallery\Models\admin_log_model_export_row_batch;
 use function Gallery\Models\admin_log_model_export_rows;
-use function Gallery\Models\admin_log_model_filter_sql;
 use function Gallery\Models\admin_log_model_filtered_export_batch;
 use function Gallery\Models\admin_log_model_find;
 use function Gallery\Models\admin_log_model_group_columns;
-use function Gallery\Models\admin_log_model_group_hash_sql;
 use function Gallery\Models\admin_log_model_group_member_export_batch;
-use function Gallery\Models\admin_log_model_group_member_filter;
 use function Gallery\Models\admin_log_model_group_member_page;
-use function Gallery\Models\admin_log_model_group_member_rows;
 use function Gallery\Models\admin_log_model_group_member_summary;
 use function Gallery\Models\admin_log_model_grouped_count;
 use function Gallery\Models\admin_log_model_grouped_list;
 use function Gallery\Models\admin_log_model_insert_available;
 use function Gallery\Models\admin_log_model_list;
-use function Gallery\Models\admin_log_model_recent;
 use function Gallery\Models\admin_log_model_schema_ready;
-use function Gallery\Models\admin_log_model_time_sort;
 use function Gallery\Models\admin_log_model_update_group_status;
 use function Gallery\Models\admin_log_model_update_status;
 use function Gallery\Services\translation_interpolate;
@@ -79,15 +72,6 @@ use const Gallery\Core\ADMIN_LOG_MIN_RETENTION_DAYS;
 use const Gallery\Core\ADMIN_LOG_MAX_RETENTION_DAYS;
 use const Gallery\Core\ADMIN_LOG_RETENTION_DELETE_BATCH_SIZE;
 use const Gallery\Core\ADMIN_LOG_RETENTION_MAX_DELETE_PER_RUN;
-
-/**
- * Bound rows returned by the compatibility recent-log service call.
- * Type: integer. Units: log rows per result.
- * Scope: admin_log_recent() when callers omit a limit.
- * Consumers: recent-log model query default.
- * Rationale: preserve the existing twelve-row result for lightweight log summaries.
- */
-const ADMIN_LOG_RECENT_DEFAULT_LIMIT = 12;
 
 /**
  * Bound the default rows returned by the ungrouped Admin log listing.
@@ -106,15 +90,6 @@ const ADMIN_LOG_LIST_DEFAULT_LIMIT = 100;
  * Rationale: preserve the existing bounded default independently of raw-row details.
  */
 const ADMIN_LOG_GROUPED_LIST_DEFAULT_LIMIT = 100;
-
-/**
- * Bound rows fetched by the compatibility helper that expands grouped logs.
- * Type: integer. Units: raw log rows across requested groups.
- * Scope: admin_log_group_member_rows() calls that omit a limit.
- * Consumers: admin_log_attach_group_members() compatibility path.
- * Rationale: cap materialized member rows while interactive detail uses paginated ownership.
- */
-const ADMIN_LOG_GROUP_MEMBER_ROWS_DEFAULT_LIMIT = 500;
 
 /**
  * Administrative log service model.
@@ -194,17 +169,6 @@ if (!function_exists('admin_log_english_t')) {
 function admin_log_schema_ready(): bool
 {
     return admin_log_model_schema_ready();
-}
-
-/**
- * Return whether an optional admin log column is available.
- *
- * @param string $columnName Column name value.
- * @return bool True when the condition matches.
- */
-function admin_log_column_exists(string $columnName): bool
-{
-    return admin_log_model_column_exists($columnName);
 }
 
 /**
@@ -492,51 +456,6 @@ function admin_log_status_label(string $status): string
 }
 
 /**
- * Return the most recent Admin log rows for a compact summary.
- *
- * @param int $limit Maximum rows returned; defaults to 12.
- * @return list<array{id?:int|string|null,created_at?:string|null,level?:string|null,severity?:string|null,category?:string|null,event_key?:string|null,message?:string|null,user_id?:int|string|null,username?:string|null,...}> Recent rows joined with usernames, or an empty list when log storage is unavailable.
- */
-function admin_log_recent(int $limit = ADMIN_LOG_RECENT_DEFAULT_LIMIT): array
-{
-    if (!admin_log_schema_ready()) {
-        return [];
-    }
-    return admin_log_model_recent($limit);
-}
-
-/**
- * Return reusable SQL fragments for admin log list filters.
- *
- * @param ?string $status Status value.
- * @param array{category?:string,severity?:string,severities?:list<string>,q?:string,time_sort?:string} $filters Validated category, severity, search, and time-order filters.
- * @return array{where_sql:string,params:list<string>} Model-generated predicate and bound filter values.
- */
-function admin_log_filter_sql(
-    ?string $status = null,
-    array $filters = [],
-): array {
-    return admin_log_model_filter_sql(
-        $status,
-        $filters,
-        array_keys(admin_log_status_options()),
-        array_keys(admin_log_category_options()),
-        array_keys(admin_log_severity_options()),
-    );
-}
-
-/**
- * Return the normalized SQL sort direction for admin log time ordering.
- *
- * @param array{time_sort?:string,...} $filters Validated time-sort filter and any other list filters.
- * @return 'ASC'|'DESC' SQL ordering direction.
- */
-function admin_log_time_sort_sql(array $filters): string
-{
-    return admin_log_model_time_sort($filters);
-}
-
-/**
  * Return columns used for default grouped admin log rows.
  *
  * @return list<string> Grouping column names available in the current Admin log schema.
@@ -544,17 +463,6 @@ function admin_log_time_sort_sql(array $filters): string
 function admin_log_group_columns(): array
 {
     return admin_log_model_group_columns();
-}
-
-/**
- * Return the SQL expression used to identify one grouped admin log bucket.
- *
- * @param string $tableAlias Table alias value.
- * @return string Text result for the caller.
- */
-function admin_log_group_hash_sql(string $tableAlias = 'l'): string
-{
-    return admin_log_model_group_hash_sql($tableAlias);
 }
 
 /**
@@ -667,27 +575,13 @@ function admin_log_grouped_count(
  */
 function admin_log_group_hash_for_entry(array $entry): string
 {
-    // $parts mirrors admin_log_group_hash_sql() so lazy group requests can validate
+    // $parts mirrors admin_log_model_group_hash_sql() so lazy group requests can validate
     // their representative row without scanning the complete log table first.
     $parts = [];
     foreach (admin_log_group_columns() as $column) {
         $parts[] = isset($entry[$column]) ? (string) $entry[$column] : '';
     }
     return hash('sha256', implode('|', $parts));
-}
-
-/**
- * Return an indexed WHERE clause matching the group represented by one log row.
- *
- * @param array<string,int|string|null> $entry Representative admin-log row defining the group.
- * @param string $tableAlias Table alias value.
- * @return array{where_sql:string,params:list<string>} Group-member predicate and bound grouping values.
- */
-function admin_log_group_member_filter(
-    array $entry,
-    string $tableAlias = 'l',
-): array {
-    return admin_log_model_group_member_filter($entry, $tableAlias);
 }
 
 /**
@@ -978,68 +872,6 @@ function admin_log_small_group_clipboard_text(
 }
 
 /**
- * Return every log row that belongs to the requested grouped hashes.
- *
- * This compatibility helper is intentionally bounded. Interactive grouped log
- * details and exports use representative-row pagination instead, which prevents a
- * single noisy event from materializing an arbitrarily large result in PHP memory.
- *
- * @param list<string> $groupHashes Stable grouped-event hashes to expand.
- * @param int $limit Maximum number of raw rows returned across all groups; defaults to 500.
- * @return list<array<string,int|string|null>> Descending raw log rows matching the requested hashes.
- */
-function admin_log_group_member_rows(
-    array $groupHashes,
-    int $limit = ADMIN_LOG_GROUP_MEMBER_ROWS_DEFAULT_LIMIT,
-): array {
-    if ($groupHashes === [] || !admin_log_schema_ready()) {
-        return [];
-    }
-    return admin_log_model_group_member_rows($groupHashes, $limit);
-}
-
-/**
- * Attach grouped member rows to grouped summary entries.
- *
- * @param list<array{group_count?:int|string|null,group_hash?:string|null,...}> $logs Representative grouped log rows.
- * @return list<array{group_count?:int|string|null,group_hash?:string|null,group_members?:list<array{...}>,...}> The same rows with their fetched member rows attached when a group has multiple entries.
- */
-function admin_log_attach_group_members(array $logs): array
-{
-    // $groupHashes stores visible grouped hashes that need a member listing.
-    $groupHashes = [];
-    foreach ($logs as $entry) {
-        if (
-            (int) ($entry['group_count'] ?? 1) > 1
-            && !empty($entry['group_hash'])
-        ) {
-            $groupHashes[] = (string) $entry['group_hash'];
-        }
-    }
-    if ($groupHashes === []) {
-        return $logs;
-    }
-    // $groupMembers stores fetched member rows bucketed by grouped hash.
-    $groupMembers = [];
-    foreach (admin_log_group_member_rows($groupHashes) as $member) {
-        $groupHash = (string) ($member['group_hash'] ?? '');
-        if ($groupHash === '') {
-            continue;
-        }
-        if (!isset($groupMembers[$groupHash])) {
-            $groupMembers[$groupHash] = [];
-        }
-        $groupMembers[$groupHash][] = $member;
-    }
-    foreach ($logs as &$entry) {
-        $groupHash = (string) ($entry['group_hash'] ?? '');
-        $entry['group_members'] = $groupMembers[$groupHash] ?? [];
-    }
-    unset($entry);
-    return $logs;
-}
-
-/**
  * Normalize the configured admin log retention in days. Zero disables automatic retention.
  *
  * @param int $days Retention days value.
@@ -1216,27 +1048,6 @@ function admin_log_export_payload(?array $rows = null): array
         'columns' => admin_log_export_columns(),
         'logs' => array_map(admin_log_export_normalize_entry(...), $rows),
     ];
-}
-
-/**
- * Encode the reusable admin log JSON export payload.
- *
- * @param ?array $payload Payload value.
- * @return string Text result for the caller.
- */
-function admin_log_export_json(?array $payload = null): string
-{
-    $payload = $payload ?? admin_log_export_payload();
-    $json = json_encode(
-        $payload,
-        JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-    );
-    if ($json === false) {
-        throw new RuntimeException(
-            'Unable to encode admin log JSON export: ' . json_last_error_msg(),
-        );
-    }
-    return $json . "\n";
 }
 
 /**
@@ -1487,33 +1298,6 @@ function admin_log_create_export_zip_streamed(
         }
         @unlink($csvPath);
         @unlink($jsonPath);
-    }
-}
-
-/**
- * Create a ZIP archive containing CSV and JSON exports of the same admin log payload.
- *
- * @param string $filePath File path filesystem path.
- * @param array{schema:'php-gallery-admin-logs-v1',generated_at:string,row_count:int,columns:list<string>,logs:list<array{id:?int,created_at:string,status:string,status_label:string,status_updated_at:string,level:string,severity:string,category:string,event_key:string,message:string,user_id:?int,username:string,subject_type:string,subject_id:?int,request_id:string,route_name:string,fingerprint:string,http_method:string,is_ajax:int,resolved_at:string,resolution_note:string,context:array{...},context_json:string}>} $payload Reusable normalized Admin log export payload.
- * @return void Attempts to write CSV and JSON members; throws when ZipArchive is unavailable, the archive cannot be opened, or the output is absent after close.
- */
-function admin_log_create_export_zip(string $filePath, array $payload): void
-{
-    if (!class_exists(ZipArchive::class)) {
-        throw new RuntimeException('ZipArchive is not available.');
-    }
-    $zip = new ZipArchive();
-    if (
-        $zip->open($filePath, ZipArchive::CREATE | ZipArchive::OVERWRITE)
-        !== true
-    ) {
-        throw new RuntimeException('Unable to create admin log ZIP export.');
-    }
-    $zip->addFromString('logs.csv', admin_log_export_csv($payload));
-    $zip->addFromString('logs.json', admin_log_export_json($payload));
-    $zip->close();
-    if (!is_file($filePath)) {
-        throw new RuntimeException('Unable to finalize admin log ZIP export.');
     }
 }
 
@@ -1896,24 +1680,6 @@ function admin_log_export_group_header_text(
         '',
     ];
     return implode("\n", $lines) . "\n";
-}
-
-/**
- * Build a plain-text diagnostic export for a grouped admin log summary.
- *
- * @param array<string,int|string|null> $entry Representative grouped log row.
- * @param list<array<string,int|string|null>> $groupMembers Raw log rows belonging to the group.
- * @return string Text result for the caller.
- */
-function admin_log_export_group_text(array $entry, array $groupMembers): string
-{
-    $groupCount = count($groupMembers);
-    $text = admin_log_export_group_header_text($entry, $groupCount);
-    foreach ($groupMembers as $index => $member) {
-        $text .= '[' . ($index + 1) . '/' . $groupCount . "]\n";
-        $text .= admin_log_export_text($member) . "\n";
-    }
-    return $text;
 }
 
 /**

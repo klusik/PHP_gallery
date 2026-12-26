@@ -210,15 +210,15 @@ foreach ([
 lightbox_zoom_integration_assert(
     str_contains(
         $publicEntrypointSource,
-        'lightbox-deferred.js?v=20261223-map-lifecycle-v1',
+        'lightbox-deferred.js?v=20261226-hdr-progress-v1',
     )
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261223-map-lifecycle-v1',
+            'lightbox-deferred.js?v=20261226-hdr-progress-v1',
         )
         && str_contains(
             $mountedPanelSource,
-            'lightbox-deferred.js?v=20261223-map-lifecycle-v1',
+            'lightbox-deferred.js?v=20261226-hdr-progress-v1',
         ),
     'Public entrypoints and mounted panel refresh must share the same deferred lightbox module.',
 );

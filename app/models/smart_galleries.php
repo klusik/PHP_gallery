@@ -1348,66 +1348,6 @@ function smart_gallery_model_images_by_ids(array $imageIds): array
     return $rows;
 }
 
-/** Load physical source galleries keyed by gallery id.
- * @param list<int> $galleryIds Candidate physical gallery identifiers normalized to unique positive integers.
- * @return array<int,array{
- *     id:int|string,
- *     title:string,
- *     slug:string,
- *     folder_path:string,
- *     visibility:string,
- *     access_mode:string,
- *     parent_id:int|string|null,
- *     description:string|null,
- *     content_language?:string|null,
- *     nsfw_enabled?:int|string,
- *     latitude?:float|string|null,
- *     longitude?:float|string|null,
- *     cover_image_id?:int|string|null,
- *     thumbnail_min_size?:int|string|null,
- *     thumbnail_max_size?:int|string|null,
- *     gps_map_enabled?:int|string,
- *     created_at:string,
- *     updated_at:string
- * }> Physical gallery rows keyed by identifier.
- */
-function smart_gallery_model_galleries_by_ids(array $galleryIds): array
-{
-    $galleryIds = smart_gallery_model_normalize_ids($galleryIds);
-    if ($galleryIds === [])
-        return [];
-    $stmt = db()->prepare(
-        'SELECT * FROM galleries WHERE id IN ('
-            . implode(',', array_fill(0, count($galleryIds), '?'))
-            . ')',
-    );
-    $stmt->execute($galleryIds);
-    $rows = [];
-    foreach ($stmt->fetchAll() as $row) {
-        $id = (int) ($row['id'] ?? 0);
-        if ($id > 0)
-            $rows[$id] = $row;
-    }
-    return $rows;
-}
-
-/** Persist a private editorial image rating, where null clears the rating.
- * @param int $imageId Image whose private editorial rating is changed.
- * @param int|null $rating Rating value, or null to clear it.
- * @param string $updatedAt Shared SQL update timestamp.
- * @return void Stores the rating and supplied update timestamp.
- */
-function smart_gallery_model_set_image_rating(
-    int $imageId,
-    ?int $rating,
-    string $updatedAt,
-): void {
-    $stmt = db()->prepare(
-        'UPDATE images SET editorial_rating = ?, updated_at = ? WHERE id = ?',
-    );
-    $stmt->execute([$rating, $updatedAt, $imageId]);
-}
-
 /**
  * Compile a validated rule document into SQL and bound parameters.
  *
