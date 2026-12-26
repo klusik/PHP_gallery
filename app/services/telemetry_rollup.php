@@ -134,68 +134,6 @@ function telemetry_rollup_daily(
 }
 
 /**
- * Purge telemetry rows according to configured retention limits.
- *
- * @return array<string,int> Structured result data for the caller.
- */
-function telemetry_purge_expired(): array
-{
-    $schemaStatus = presentation_telemetry_schema_status();
-    presentation_schema_assert_known(
-        $schemaStatus,
-        'telemetry_retention_purge',
-        'Telemetry report schema could not be verified. No retention purge was performed.',
-    );
-    if (schema_inspection_is_missing($schemaStatus)) {
-        return [];
-    }
-    $deadline = microtime(true)
-    + max(
-        1,
-        (int) cms_runtime_limit(
-            'telemetry.maintenance_time_budget_seconds',
-        ),
-    );
-    $pending = false;
-    return telemetry_purge_bounded($deadline, $pending, false);
-}
-
-/**
- * Delete rows from one telemetry table older than the supplied day count.
- *
- * @param string $tableName Table name value.
- * @param string $columnName Column name value.
- * @param int $days Days value.
- * @return int Integer result for the caller.
- */
-function telemetry_delete_older_than(
-    string $tableName,
-    string $columnName,
-    int $days,
-): int {
-    // Keep the service API fail-closed for unexpected table/column pairs while
-    // the model owns the persistence allowlist and delete statement.
-    try {
-        return telemetry_model_delete_older_than(
-            $tableName,
-            $columnName,
-            $days,
-            max(
-                1,
-                (int) cms_runtime_limit(
-                    'telemetry.maintenance_delete_batch_size',
-                ),
-            ),
-            $tableName === 'telemetry_hourly_metrics'
-                ? telemetry_rollup_checkpoint()
-                : null,
-        );
-    } catch (\InvalidArgumentException) {
-        return 0;
-    }
-}
-
-/**
  * Run daily rollup and retention cleanup, logging only the operational summary.
  *
  * @return array{ok:bool,rolled_up:int,deleted:array<string,int>,has_more:bool,skipped?:bool,reason?:string,error?:string,checkpoint?:?string} Slice progress or explicit disabled/busy/failure outcome.

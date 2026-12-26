@@ -42,7 +42,6 @@ namespace Gallery\Services;
 use InvalidArgumentException;
 use function Gallery\Core\now_sql;
 use function Gallery\Models\viewer_rate_limit_model_cleanup_bucket;
-use function Gallery\Models\viewer_rate_limit_model_cleanup_bucket_locked;
 use function Gallery\Models\viewer_rate_limit_model_consume;
 
 /**
@@ -441,30 +440,6 @@ function viewer_rate_limit_consume(
         viewer_rate_limit_subject_cap(),
         now_sql(),
         $nowTimestamp,
-    );
-}
-
-/**
- * Delete stale subject rows for one already-locked bucket and repair its counter.
- *
- * The caller must hold the viewer_rate_limit_buckets row lock. Rows inactive for
- * one day are no longer useful for current viewer policies and can be reclaimed.
- *
- * @param string $bucket Allowlisted bucket whose counter row is locked.
- * @return int Remaining subject row count.
- */
-function viewer_rate_limit_cleanup_bucket_locked(string $bucket): int
-{
-    if (viewer_rate_limit_policy($bucket) === null) {
-        throw new InvalidArgumentException('Unknown viewer rate-limit bucket.');
-    }
-
-    $nowTimestamp = time();
-    $cutoff = date('Y-m-d H:i:s', $nowTimestamp - 86400);
-    return viewer_rate_limit_model_cleanup_bucket_locked(
-        $bucket,
-        $cutoff,
-        now_sql(),
     );
 }
 

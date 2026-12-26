@@ -1568,20 +1568,6 @@ function viewer_account_suspend(int $viewerAccountId): bool
 }
 
 /**
- * Disable one viewer account and revoke all prior viewer authority.
- *
- * @param int $viewerAccountId Viewer account identifier.
- * @return bool True when disabled.
- */
-function viewer_account_disable(int $viewerAccountId): bool
-{
-    return viewer_account_transition_status(
-        $viewerAccountId,
-        VIEWER_ACCOUNT_STATUS_DISABLED,
-    );
-}
-
-/**
  * Restore one previously suspended/disabled viewer account without restoring old authority.
  *
  * @param int $viewerAccountId Viewer account identifier.
