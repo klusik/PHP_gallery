@@ -209,24 +209,6 @@ function browser_thumbnail_rebuild_source_chunk_bytes(): int
 }
 
 /**
- * Persist the source-download chunk setting from the upload settings form.
- *
- * @param array<string,mixed> $input Browser rebuild request fields.
- * @return int Persisted source chunk limit in bytes.
- */
-function set_browser_thumbnail_rebuild_settings(array $input): int
-{
-    $bytes = browser_thumbnail_rebuild_megabytes_to_bytes(
-        $input['browser_thumbnail_rebuild_source_chunk_megabytes'] ?? null,
-    );
-    set_app_setting(
-        'browser_thumbnail_rebuild_source_chunk_bytes',
-        (string) $bytes,
-    );
-    return $bytes;
-}
-
-/**
  * Return the maximum number of original images sent in one source ZIP chunk.
  *
  * This is intentionally separate from the byte cap. Many medium photos in one

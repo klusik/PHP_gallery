@@ -366,29 +366,6 @@ function simbrief_description_basic_https_fetch(
 }
 
 /**
- * Fetch SimBrief data and generate one editable gallery-description draft.
- *
- * @param string $pilotId Submitted SimBrief Pilot ID.
- * @param string $pilotName Submitted SimBrief pilot name.
- * @return array{description: string, details: array<string, string>, identifier_type: string} Description and extracted metadata.
- */
-function simbrief_description_generate_for_identifier(
-    string $pilotId,
-    string $pilotName,
-): array {
-    $identifier = simbrief_description_identifier($pilotId, $pilotName);
-    $payload = simbrief_description_fetch_latest_ofp($identifier);
-    $details = simbrief_description_extract_details($payload);
-    $description = simbrief_description_build_markdown($details);
-
-    return [
-        'description' => $description,
-        'details' => $details,
-        'identifier_type' => (string) $identifier['label'],
-    ];
-}
-
-/**
  * Build deterministic description drafts for the maintained content languages.
  *
  * @param array<string,mixed> $details Normalized SimBrief flight details.
@@ -2559,32 +2536,6 @@ function simbrief_description_place_label(string $name, string $code): string
         return $name . ' (`' . $code . '`)';
     }
     return '`' . $code . '`';
-}
-
-/**
- * Shorten long route text without breaking the generated description layout.
- *
- * @param string $value Raw route text.
- * @param int $limit Maximum character count.
- * @return string Shortened route text.
- */
-function simbrief_description_shorten(string $value, int $limit): string
-{
-    $value = simbrief_description_plain_text($value);
-    if ($limit <= 0) {
-        return '';
-    }
-    $length = function_exists('mb_strlen')
-        ? mb_strlen($value, 'UTF-8')
-        : strlen($value);
-    if ($length <= $limit) {
-        return $value;
-    }
-    $cut = function_exists('mb_substr')
-        ? (string) mb_substr($value, 0, max(1, $limit - 6), 'UTF-8')
-        : substr($value, 0, max(1, $limit - 6));
-    $cut = preg_replace('/\s+\S*$/u', '', $cut) ?: $cut;
-    return rtrim($cut, ' ,;:') . ' (...)';
 }
 
 /**
