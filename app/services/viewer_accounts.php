@@ -1340,16 +1340,6 @@ function current_viewer(): ?array
 }
 
 /**
- * Return true when the independent viewer principal is currently authenticated.
- *
- * @return bool True only when current_viewer() resolves a valid viewer session.
- */
-function viewer_is_authenticated(): bool
-{
-    return current_viewer() !== null;
-}
-
-/**
  * Revoke the current viewer session without logging out an administrator in the same PHP session.
  *
  * @return void

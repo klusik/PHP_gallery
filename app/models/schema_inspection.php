@@ -39,27 +39,6 @@ use PDO;
 use function Gallery\Core\db;
 
 /**
- * Read a complete bounded migration ledger without changing database state.
- * @param int $limit Maximum admitted migration records; overflow is refused.
- * @return list<string> Ordered applied migration identities.
- * @throws \RuntimeException When the ledger exceeds its admission budget.
- */
-function schema_inspection_model_migration_versions(int $limit): array
-{
-    $statement = db()->prepare(
-        'SELECT version FROM schema_migrations ORDER BY version LIMIT ?',
-    );
-    // One extra row distinguishes complete evidence from an unsafe truncation.
-    $statement->bindValue(1, $limit + 1, PDO::PARAM_INT);
-    $statement->execute();
-    $versions = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
-    if (count($versions) > $limit) {
-        throw new \RuntimeException('Recovery migration ledger exceeds its bound.');
-    }
-    return $versions;
-}
-
-/**
  * Read all ledger fields used by the versioned updater recovery witness.
  * @param int $limit Maximum admitted rows; an extra row detects truncation.
  * @return list<array{version:string,applied_at:string}> Ordered audit records.

@@ -47,29 +47,6 @@ use RuntimeException;
 const ADMIN_SETUP_WIZARD_SUMMARY_STEP = 'summary';
 
 /**
- * List canonical Theme setting identifiers editable by the wizard.
- * @var list<string> Canonical Theme setting identifiers.
- * Type: list of strings.
- * Units: setting identifiers.
- * Scope: Setup Wizard catalog and apply flow.
- * Consumers: Theme preview, normalization, and apply orchestration.
- * Rationale: keep the Theme-owned scalar adapter allowlist explicit.
- */
-const ADMIN_SETUP_WIZARD_THEME_IDS = [
-    'theme_accent',
-    'theme_accent_dark',
-    'theme_paper',
-    'theme_panel',
-    'theme_gallery_panel',
-    'theme_header_text',
-    'theme_hero_text',
-    'theme_radius',
-    'theme_font',
-    'theme_page_width',
-    'theme_page_width_custom',
-];
-
-/**
  * List wizard settings whose canonical values are structured arrays.
  * @var list<string> Canonical structured setting identifiers.
  * Type: list of strings.
