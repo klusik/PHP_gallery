@@ -88,7 +88,6 @@ use function Gallery\Services\gallery_count_badge_override_label;
 use function Gallery\Services\gallery_count_badge_override_values;
 use function Gallery\Services\gallery_count_badge_schema_ready;
 use function Gallery\Services\gallery_count_badge_source_label;
-use function Gallery\Services\gallery_count_badge_state_label;
 use function Gallery\Services\gallery_count_badge_storage_value;
 use function Gallery\Services\gallery_cover_asset_schema_ready;
 use function Gallery\Services\gallery_cover_path;

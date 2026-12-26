@@ -239,22 +239,6 @@ function gallery_archive_media_save_item(
 }
 
 /**
- * Save one PDF original archive preference without affecting standalone URLs.
- *
- * @param int $galleryId Physical source gallery ID.
- * @param string $documentId Manual PDF identifier or OFP marker.
- * @param bool $allowed Explicit PDF ZIP inclusion value.
- * @return void Save the preference through the common media owner.
- */
-function gallery_archive_pdf_save_item(
-    int $galleryId,
-    string $documentId,
-    bool $allowed,
-): void {
-    gallery_archive_media_save_item('pdf', $galleryId, $documentId, $allowed);
-}
-
-/**
  * Check whether a selected source has media eligible for archive evaluation.
  *
  * @param string $kind PDF or music.

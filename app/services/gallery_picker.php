@@ -56,39 +56,6 @@ use const Gallery\Core\GALLERY_TITLE_COMPLETION_PAGE_SIZE;
 require_once dirname(__DIR__) . '/policy_constants.php';
 
 /**
- * Return gallery rows formatted for the shared searchable gallery picker.
- *
- * The same data shape feeds public Picture manager destinations and admin
- * physical-move destinations, so both interfaces search and display galleries
- * consistently.
- *
- * @param int $selectedGalleryId Gallery that may be marked as committed initially.
- * @param int $excludedGalleryId Gallery that must not be selectable as a destination.
- * @return array<int,array<string,mixed>> At most thirty options with selection pinned.
- */
-function gallery_search_picker_rows(
-    int $selectedGalleryId = 0,
-    int $excludedGalleryId = 0,
-): array {
-    $page = gallery_picker_search_page(
-        '',
-        0,
-        $selectedGalleryId,
-        $excludedGalleryId,
-    );
-    $rows = $page['rows'];
-    if (
-        $page['selected'] !== null
-        && !in_array($selectedGalleryId, array_column($rows, 'id'), true)
-    ) {
-        // Compatibility callers receive a bounded page with the selection pinned.
-        array_pop($rows);
-        array_unshift($rows, $page['selected']);
-    }
-    return $rows;
-}
-
-/**
  * Normalize one compact gallery into the destination presentation contract.
  *
  * @param array<string,mixed> $gallery Compact model row.

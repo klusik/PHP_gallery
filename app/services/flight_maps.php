@@ -127,16 +127,6 @@ function flight_map_navdata_schema_ready(): bool
 }
 
 /**
- * Return the supported map source identifiers.
- *
- * @return list<string> Supported map source identifiers.
- */
-function gallery_map_source_types(): array
-{
-    return [GALLERY_MAP_SOURCE_EXIF_POINT, GALLERY_MAP_SOURCE_FLIGHT_PATH];
-}
-
-/**
  * Fetch the stored route map row for one gallery.
  *
  * @param int $galleryId Gallery identifier.

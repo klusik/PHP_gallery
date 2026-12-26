@@ -44,7 +44,6 @@ use function Gallery\Services\gallery_count_badge_override_label;
 use function Gallery\Services\gallery_count_badge_override_values;
 use function Gallery\Services\gallery_count_badge_schema_ready;
 use function Gallery\Services\gallery_count_badge_source_label;
-use function Gallery\Services\gallery_count_badge_state_label;
 use function Gallery\Services\gallery_count_badge_mode_label;
 use function Gallery\Services\gallery_effective_count_badge_mode;
 use function Gallery\Services\gallery_count_badge_storage_value;
