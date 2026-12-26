@@ -1,6 +1,6 @@
 {
     "version": "1.16.11",
-    "generated_at": "2026-12-26T19:51:06+00:00",
+    "generated_at": "2026-12-26T20:05:54+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -590,7 +590,7 @@
         "app/services/updates_jobs/state.php": "sha256:6990c4df0607c5a856087639c8cca18d560fe28828e869855fcf4d6c8e608c31",
         "app/services/updates_patch_notes.php": "sha256:56034b1f0d47134028cd723ae16fa30a6023905095e8100d666df45c59b7f208",
         "app/services/updates_path_safety.php": "sha256:1ef1c27df60dbde7ec628c37d622f22a2677cba99374f59428caf463c4bef5c4",
-        "app/services/updates_remote.php": "sha256:caa1cec431188283ef7154f665608b33bfc79e0c443ad7ab777a12ac5514243b",
+        "app/services/updates_remote.php": "sha256:1c17fabbc4d7331c02875384e9c1c7ff74387dd4564a79166fd56ab9729c53ef",
         "app/services/updates_request.php": "sha256:c8f2aa8829ab13492becb7260043a67e9ebee58771cc9b43d9d9b7a76a0bd4ec",
         "app/services/updates_status.php": "sha256:2aebb5998833665230ec5a2abd44cd166bb15ad5ff020eec8b716ed1461f8d68",
         "app/services/upload_automation.php": "sha256:7ea94f1030b7e93f2cef3f0f12ac9abaf9ed1f589a4ac3ad8e9964b3fb8e4f40",
