@@ -16,8 +16,10 @@ declare(strict_types=1);
 use const Gallery\Tools\SymbolCatalogue\CACHE;
 use const Gallery\Tools\SymbolCatalogue\PARSER;
 use function Gallery\Tools\SymbolCatalogue\classify;
+use function Gallery\Tools\SymbolCatalogue\criticalExecutionEdges;
 use function Gallery\Tools\SymbolCatalogue\git;
 use function Gallery\Tools\SymbolCatalogue\query;
+use function Gallery\Tools\SymbolCatalogue\reachable;
 
 $repository = dirname(__DIR__);
 require_once $repository . '/tools/symbol-catalogue/cli.php';
@@ -34,6 +36,53 @@ function catalogueAssert(bool $condition, string $message): void
         throw new RuntimeException($message);
     }
 }
+
+// Compare the reported cuts with an independent remove-and-reach simulation.
+$vertices = ['r1', 'r2', 'a', 'b', 'c', 'd'];
+$rootsForCuts = [
+    ['id' => 'r1', 'context' => 'production', 'evidence' => 'entry one'],
+    ['id' => 'r1', 'context' => 'production', 'evidence' => 'entry one alias'],
+    ['id' => 'r2', 'context' => 'production', 'evidence' => 'entry two'],
+];
+$callsForCuts = [['r1', 'a'], ['r1', 'a'], ['a', 'b'], ['b', 'a'], ['a', 'c'], ['r2', 'c'], ['c', 'd']];
+$referencesForCuts = array_map(static fn (array $pair): array => [
+    'caller' => $pair[0], 'target' => $pair[1], 'kind' => 'executable_call', 'evidence' => null,
+], $callsForCuts);
+$referencesForCuts[0]['receiver_property'] = ['name' => 'worker'];
+$referencesForCuts[] = ['caller' => 'r2', 'target' => 'a', 'kind' => 'type_reference'];
+$cuts = criticalExecutionEdges([
+    'symbols' => array_fill_keys($vertices, [
+        'reachability' => 'production', 'kind' => 'function', 'source_contexts' => ['production'],
+    ]),
+    'roots' => $rootsForCuts,
+    'references' => $referencesForCuts,
+], 20, null);
+$simulation = ['' => ['r1' => true, 'r2' => true]];
+foreach ($callsForCuts as [$caller, $target]) {
+    $simulation[$caller][$target] = true;
+}
+$expectedCuts = [];
+foreach ($simulation as $caller => $targets) {
+    foreach ($targets as $target => $_) {
+        $withoutPair = $simulation;
+        unset($withoutPair[$caller][$target]);
+        $lost = count($vertices) + 1 - count(reachable([''], $withoutPair));
+        if ($lost > 0) {
+            $expectedCuts[$caller . '/' . $target] = $lost;
+        }
+    }
+}
+$actualCuts = $siteCounts = [];
+foreach ($cuts['rows'] as $row) {
+    $key = ($row['caller'] ?? '') . '/' . $row['target'];
+    $actualCuts[$key] = $row['affected_records'];
+    $siteCounts[$key] = $row['site_count'];
+}
+ksort($expectedCuts);
+ksort($actualCuts);
+catalogueAssert($actualCuts === $expectedCuts && $cuts['critical_pairs'] === count($expectedCuts)
+    && $siteCounts['/r1'] === 2 && $siteCounts['r1/a'] === 2,
+    'Critical cuts must agree with the simulation through cycles, alternate routes and duplicate sites.');
 
 /**
  * Remove files created below the fixture directory.
@@ -350,6 +399,11 @@ try {
     catalogueAssert($code === 0 && $generated['coverage']['root_gaps'] === [], 'Fixture generation or route discovery failed.');
     $path = $fixture . '/' . CACHE . '/index.json';
     $index = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+    $rootCuts = query($fixture, 'critical-edges', '', ['provenance' => 'root', 'limit' => '1'])[1];
+    catalogueAssert($rootCuts['production_reached'] === $generated['coverage']['reachability']['production']
+        && count($rootCuts['rows']) === 1 && $rootCuts['rows'][0]['provenance'] === ['root']
+        && $rootCuts['uncertainty'] === $generated['coverage']['uncertainty'],
+        'Critical root projection must preserve production counts and unresolved evidence.');
     $receiverEdges = $pendingReceivers = [];
     $kernelEdge = false;
     $propertyEdges = $pendingProperties = $runtimeProperties = [];

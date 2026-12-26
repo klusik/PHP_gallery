@@ -21,6 +21,7 @@ require_once __DIR__ . '/../../scripts/cli_guard.php';
 \gallery_guard_cli_entrypoint(__FILE__);
 require_once __DIR__ . '/index.php';
 require_once __DIR__ . '/review.php';
+require_once __DIR__ . '/critical_edges.php';
 
 /**
  * Memory ceiling for the in-process snapshot.
@@ -238,6 +239,18 @@ function query(string $root, string $command, string $subject, array $options): 
     if (isset($options['component-id']) && !$componentMode) {
         throw new \InvalidArgumentException('Use --component-id with review --group-by=component.');
     }
+    if (isset($options['provenance']) && $command !== 'critical-edges') {
+        throw new \InvalidArgumentException('Use --provenance with critical-edges.');
+    }
+    if ($command === 'critical-edges' && ($subject !== '' || array_diff_key($options, ['limit' => true, 'provenance' => true]))) {
+        throw new \InvalidArgumentException('Use critical-edges with --limit and --provenance.');
+    }
+    if (isset($options['provenance']) && !in_array($options['provenance'], [
+        ...DIRECT_EXECUTION_ORIGINS, 'native_property', 'native_return', 'callback_argument',
+        'reviewed_owner', 'registry_projection',
+    ], true)) {
+        throw new \InvalidArgumentException('Unknown execution evidence provenance.');
+    }
     if ($command === 'generate') {
         $index = build($root, $snapshot);
         if (!$index['coverage']['complete']) {
@@ -310,6 +323,13 @@ function query(string $root, string $command, string $subject, array $options): 
         return [0, ['status' => 'ok', ...$result]];
     }
     switch ($command) {
+        case 'critical-edges':
+            return [0, [
+                'status' => 'ok',
+                ...criticalExecutionEdges($index, $limit, $options['provenance'] ?? null),
+                'uncertainty' => $index['coverage']['uncertainty'],
+                'root_gaps' => $index['coverage']['root_gaps'],
+            ]];
         case 'search':
         case 'review':
             if ($command === 'search' && $subject === '' && !array_intersect_key($options, array_fill_keys([
@@ -507,6 +527,12 @@ function output(array $result, bool $machine): void
             if (array_key_exists('signature', $row)) {
                 echo $row['signature'] ?? '', "\n", $row['phpdoc'] ?? '', "\n";
             }
+        } elseif (isset($row['affected_records'])) {
+            echo $row['affected_records'], ' reached records · ', $row['site_count'], ' sites · ',
+                implode(', ', $row['provenance']), ' · ', $row['target'], "\n";
+            foreach ($row['examples'] as $example) {
+                echo '  ', is_array($example) ? json($example) : $example, "\n";
+            }
         } elseif (isset($row['edge'])) {
             $edge = $row['edge'];
             echo $edge['path'], ':', $edge['line'], '  ', $edge['kind'], '/', $edge['status'], '  ',
@@ -555,6 +581,7 @@ Usage: php -d memory_limit=2G tools/symbol-catalogue/cli.php COMMAND [SUBJECT] [
   symbol NAME | search TEXT
   callers NAME | callees NAME | references NAME | paths NAME | impact NAME | impact-file FILE
   roots [TEXT] | unresolved [PATH] | review [TEXT] | components [cycles|disconnected]
+  critical-edges [--provenance=ORIGIN]
 
 Options: --json --depth=N --limit=N --context=CONTEXT --kind=KIND
          --namespace=TEXT --path=TEXT --reachability=STATE --unresolved
@@ -583,7 +610,7 @@ try {
             $options['component-id'][] = substr($argument, strlen('--component-id='));
             continue;
         }
-        if (preg_match('/^--(depth|limit|context|kind|namespace|path|reachability|source-context|runtime-context|reference-context|incoming|group-by|member-limit)=(.+)$/D', $argument, $parts)) {
+        if (preg_match('/^--(depth|limit|context|kind|namespace|path|reachability|source-context|runtime-context|reference-context|incoming|group-by|member-limit|provenance)=(.+)$/D', $argument, $parts)) {
             $options[$parts[1]] = $parts[2];
         } elseif ($subject === '' && !str_starts_with($argument, '--')) {
             $subject = $argument;

@@ -25,6 +25,7 @@ catalogue review --source-context=production --path=app/ --kind=function --group
 catalogue review --source-context=production --path=app/ --kind=function --group-by=component --limit=5 --member-limit=8 --contracts --json
 catalogue components disconnected --source-context=production --kind=function --limit=5 --member-limit=3
 catalogue components cycles --orphans-only --limit=5 --member-limit=3
+catalogue critical-edges --provenance=native_property --limit=5 --json
 catalogue html
 ```
 
@@ -41,6 +42,8 @@ Use `review --group-by=component` to connect eligible review declarations throug
 Optional `--contracts` searches tracked tests, documentation, scripts, migrations and CI text for displayed declaration names and source paths. These are inspection leads, including file-level source assertions. The prioritized `contract_matches` field labels symbol-name hits and lists them before source-path-only hits. The alphabetical `contract_files` list remains available. The query searches at most 20 members per group and reports member coverage, total matching files and symbol-name matches before the display limit. References assembled dynamically or maintained outside the checkout still require independent verification. Ranking and hints establish review order only.
 
 To probe a shortlist in one query, repeat `--component-id=ID` with the exact IDs returned by grouped review on the same fresh snapshot. Keep the original scope filters so the selection retains complete groups and their incoming evidence. Selection applies before the row limit and contract search and preserves the original ranking. The `total` field still describes all declarations in scope, and `group_count` counts the selected groups. An unknown ID fails the query.
+
+`critical-edges` explains single points of dependence in the resolved production graph. It joins production roots under a virtual root and uses dominators to count which records would lose every production path after removal of one caller-to-target pair. All sites of a pair, or all root records for one target, are removed together in that counterfactual. Rows rank derived links before directly recorded ones and then rank by affected record count. Filter by `root`, `executable_call`, `include`, `callable_registration`, `native_property`, `native_return`, `callback_argument`, `reviewed_owner` or `registry_projection` with `--provenance`. Each row includes the number of supporting sites and representative source evidence. A critical pair can be part of active, supported behavior. The result changes neither the stored reachability nor its uncertainty.
 
 ## Analysis contract
 
