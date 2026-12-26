@@ -47,7 +47,6 @@ use function Gallery\Models\admin_log_model_count;
 use function Gallery\Models\admin_log_model_ensure_status_schema;
 use function Gallery\Models\admin_log_model_export_row_batch;
 use function Gallery\Models\admin_log_model_export_rows;
-use function Gallery\Models\admin_log_model_filter_sql;
 use function Gallery\Models\admin_log_model_filtered_export_batch;
 use function Gallery\Models\admin_log_model_find;
 use function Gallery\Models\admin_log_model_group_columns;
@@ -469,26 +468,6 @@ function admin_log_status_label(string $status): string
     // $statuses stores an intermediate value used by the surrounding gallery workflow.
     $statuses = admin_log_status_options();
     return $statuses[$status] ?? $status;
-}
-
-/**
- * Return reusable SQL fragments for admin log list filters.
- *
- * @param ?string $status Status value.
- * @param array{category?:string,severity?:string,severities?:list<string>,q?:string,time_sort?:string} $filters Validated category, severity, search, and time-order filters.
- * @return array{where_sql:string,params:list<string>} Model-generated predicate and bound filter values.
- */
-function admin_log_filter_sql(
-    ?string $status = null,
-    array $filters = [],
-): array {
-    return admin_log_model_filter_sql(
-        $status,
-        $filters,
-        array_keys(admin_log_status_options()),
-        array_keys(admin_log_category_options()),
-        array_keys(admin_log_severity_options()),
-    );
 }
 
 /**
@@ -1752,24 +1731,6 @@ function admin_log_export_group_header_text(
         '',
     ];
     return implode("\n", $lines) . "\n";
-}
-
-/**
- * Build a plain-text diagnostic export for a grouped admin log summary.
- *
- * @param array<string,int|string|null> $entry Representative grouped log row.
- * @param list<array<string,int|string|null>> $groupMembers Raw log rows belonging to the group.
- * @return string Text result for the caller.
- */
-function admin_log_export_group_text(array $entry, array $groupMembers): string
-{
-    $groupCount = count($groupMembers);
-    $text = admin_log_export_group_header_text($entry, $groupCount);
-    foreach ($groupMembers as $index => $member) {
-        $text .= '[' . ($index + 1) . '/' . $groupCount . "]\n";
-        $text .= admin_log_export_text($member) . "\n";
-    }
-    return $text;
 }
 
 /**

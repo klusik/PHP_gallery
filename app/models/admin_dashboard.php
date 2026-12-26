@@ -151,18 +151,3 @@ function admin_dashboard_model_gallery_rows(array $capabilities): array
         ORDER BY COALESCE(g.parent_id, 0), g.sort_order, g.title";
     return db()->query($sql)->fetchAll();
 }
-
-/**
- * Return aggregate gallery hierarchy values used for the parent-sync fingerprint.
- *
- * @return array{gallery_count?:int|string,newest_id?:int|string,newest_updated_at?:string,path_length_sum?:int|string} Aggregate fingerprint fields, or an empty array when unavailable.
- */
-function admin_dashboard_model_parent_sync_fingerprint_row(): array
-{
-    $stmt = db()->prepare(
-        "SELECT COUNT(*) AS gallery_count, COALESCE(MAX(id), 0) AS newest_id, COALESCE(MAX(updated_at), '') AS newest_updated_at, COALESCE(SUM(CHAR_LENGTH(folder_path)), 0) AS path_length_sum FROM galleries",
-    );
-    $stmt->execute();
-    $row = $stmt->fetch();
-    return is_array($row) ? $row : [];
-}

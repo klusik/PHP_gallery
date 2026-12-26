@@ -257,20 +257,6 @@ function admin_render_profile_setting_read(string $timer, callable $callback): m
 }
 
 /**
- * Measure one app-setting write callback, count it, and return its result unchanged.
- *
- * @param string $timer Timer value.
- * @param callable():T $callback Callback invoked by this workflow.
- * @return T Result value for the caller.
- * @template T
- */
-function admin_render_profile_setting_write(string $timer, callable $callback): mixed
-{
-    admin_render_profile_count('app_setting_writes');
-    return admin_render_profile_span($timer, $callback);
-}
-
-/**
  * Build the admin-only dashboard profile diagnostic view model.
  *
  * @return array<string, mixed>|null Prepared profile data, or null when profiling is disabled.
