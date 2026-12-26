@@ -199,6 +199,13 @@ try {
         function isolatedProduction(): void {}
         function zipFront(): void { zipWriter(); }
         function zipWriter(): void { zipFront(); }
+        /** @throws UnknownType */
+        function ownedUnresolvedFixture(callable $callback): void {
+            $callback();
+            $callback();
+            $callback();
+            $callback();
+        }
     }
     SOURCE);
     file_put_contents($fixture . '/app/factory-receivers.php', <<<'SOURCE'
@@ -575,6 +582,20 @@ try {
     $componentPage = query($other, 'review', '', $scope + ['group-by' => 'component', 'limit' => '1'])[1];
     catalogueAssert($componentPage['total'] === $review['total'] && $componentPage['group_count'] > 1
         && count($componentPage['rows']) === 1 && $componentPage['truncated'], 'Component grouping changed review membership or page bounds.');
+    $ownedScope = $scope + ['group-by' => 'component'];
+    $ownedPlain = query($other, 'review', 'ownedUnresolvedFixture', $ownedScope)[1]['rows'][0];
+    $ownedDetailed = query($other, 'review', 'ownedUnresolvedFixture', $ownedScope + ['unresolved-details' => 'yes'])[1]['rows'][0];
+    $ownedDetails = $ownedDetailed['owned_unresolved_details'];
+    unset($ownedDetailed['owned_unresolved_details']);
+    catalogueAssert($ownedPlain === $ownedDetailed
+        && $ownedPlain['owned_unresolved'] === array_sum(array_column($ownedDetails['reasons'], 'count'))
+        && $ownedDetails['executable'] === 4
+        && $ownedDetails['reasons'] === [
+            ['reason' => 'unqualified_phpdoc_name', 'count' => 1],
+            ['reason' => 'variable_function', 'count' => 4],
+        ]
+        && array_column($ownedDetails['examples'], 'kind') === array_fill(0, 3, 'executable_call'),
+        'Owned unresolved details must preserve membership, count every reason, and prioritize bounded executable examples.');
     $zip = query($other, 'review', 'zip', $scope + ['group-by' => 'component', 'contracts' => 'yes', 'member-limit' => '2'])[1];
     catalogueAssert($zip['total'] === 2 && $zip['group_count'] === 1 && $zip['rows'][0]['size'] === 2
         && $zip['rows'][0]['cycles'] === 1 && $zip['rows'][0]['incoming_executable'] === 0

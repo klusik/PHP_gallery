@@ -25,10 +25,12 @@ namespace Gallery\Tools\SymbolCatalogue;
  * @param string|null $contractRoot Checkout to search for hints, or null to leave text search off.
  * @param list<string> $componentIds Exact component IDs to display, or an empty list for all groups.
  * @param bool $contractLines Include matching line numbers for displayed contract hints.
+ * @param bool $unresolvedDetails Include kinds, reasons and examples for sites owned by a group.
  * @return array{rows:list<array{
  *     id:string,size:int,members:list<string>,paths:list<string>,
  *     declaration_lines:int,runtime_contexts:list<string>,incoming_executable:int,
  *     incoming_other:int,owned_unresolved:int,ambiguous_incoming:int,cycles:int,
+ *     owned_unresolved_details?:array{executable:int,reasons:list<array{reason:string,count:int}>,examples:list<array<string,string|int>>},
  *     contract_files?:list<string>,contract_file_count?:int,contract_members_truncated?:bool,
  *     contract_symbol_file_count?:int,contract_matches?:list<array{path:string,kind:'symbol'|'source_path',lines?:list<int>}>,
  *     truncated:bool
@@ -42,6 +44,7 @@ function componentReview(
     ?string $contractRoot,
     array $componentIds = [],
     bool $contractLines = false,
+    bool $unresolvedDetails = false,
 ): array
 {
     $forward = $reverse = $undirected = [];
@@ -131,6 +134,9 @@ function componentReview(
 
     $rows = array_slice($groups, 0, $limit);
     foreach ($rows as &$row) {
+        if ($unresolvedDetails) {
+            $row['owned_unresolved_details'] = reviewOwnedUnresolved($index, $row['members']);
+        }
         if ($contractRoot !== null) {
             $probedMembers = array_slice($row['members'], 0, min($memberLimit, DEFAULT_LIMIT));
             $hints = reviewContractFiles($contractRoot, $index['symbols'], $probedMembers);
@@ -165,6 +171,49 @@ function componentReview(
     }
     unset($row);
     return ['rows' => $rows, 'group_count' => count($groups), 'truncated' => count($groups) > $limit];
+}
+
+/**
+ * Explain unresolved sites owned by the displayed group.
+ * @param array<string,mixed> $index Fresh snapshot and forward adjacency.
+ * @param list<string> $members Complete occurrence IDs for this group.
+ * @return array{executable:int,reasons:list<array{reason:string,count:int}>,examples:list<array<string,string|int>>}
+ *     Executable subtotal, reason counts, and up to three examples with executable sites first.
+ */
+function reviewOwnedUnresolved(array $index, array $members): array
+{
+    $executable = 0;
+    $reasons = [];
+    $examples = [[], []];
+    foreach ($members as $id) {
+        foreach ($index['forward'][$id] ?? [] as $offset) {
+            $edge = $index['references'][$offset];
+            if ($edge['status'] !== 'unresolved') {
+                continue;
+            }
+            $isExecutable = execution($edge);
+            $executable += (int) $isExecutable;
+            $reason = $edge['reason'];
+            $reasons[$reason] = ($reasons[$reason] ?? 0) + 1;
+            $bucket = $isExecutable ? 0 : 1;
+            if (count($examples[$bucket]) < 3) {
+                $examples[$bucket][] = array_intersect_key($edge, [
+                    'caller' => true, 'path' => true, 'line' => true,
+                    'kind' => true, 'reason' => true,
+                ]);
+            }
+        }
+    }
+    ksort($reasons, SORT_STRING);
+    $reasonCounts = [];
+    foreach ($reasons as $reason => $count) {
+        $reasonCounts[] = ['reason' => $reason, 'count' => $count];
+    }
+    return [
+        'executable' => $executable,
+        'reasons' => $reasonCounts,
+        'examples' => array_slice([...$examples[0], ...$examples[1]], 0, 3),
+    ];
 }
 
 /**
