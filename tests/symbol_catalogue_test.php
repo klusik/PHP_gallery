@@ -334,6 +334,8 @@ try {
         if (is_callable($analyzer)) { $analyzer(); }
     }
     SOURCE);
+    file_put_contents($fixture . '/tests/source-assertions.md', "Check app/fixture.php retains its source contract.\n");
+    file_put_contents($fixture . '/README.md', "The fixture invokes zipWriter.\n");
     git($fixture, ['init', '-q']);
     git($fixture, ['add', '.']);
     git($fixture, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture']);
@@ -515,6 +517,23 @@ try {
     catalogueAssert($isolated['total'] === 1 && $isolated['rows'][0]['incoming_executable'] === 0, 'Isolation filter failed.');
     $grouped = query($other, 'review', '', $scope + ['group-by' => 'file', 'limit' => '1'])[1];
     catalogueAssert($grouped['total'] > $grouped['rows'][0]['count'] && $grouped['truncated'], 'File aggregation was limited early.');
+    $review = query($other, 'review', '', $scope + ['limit' => '1'])[1];
+    $componentPage = query($other, 'review', '', $scope + ['group-by' => 'component', 'limit' => '1'])[1];
+    catalogueAssert($componentPage['total'] === $review['total'] && $componentPage['group_count'] > 1
+        && count($componentPage['rows']) === 1 && $componentPage['truncated'], 'Component grouping changed review membership or page bounds.');
+    $zip = query($other, 'review', 'zip', $scope + ['group-by' => 'component', 'contracts' => 'yes', 'member-limit' => '2'])[1];
+    catalogueAssert($zip['total'] === 2 && $zip['group_count'] === 1 && $zip['rows'][0]['size'] === 2
+        && $zip['rows'][0]['cycles'] === 1 && $zip['rows'][0]['incoming_executable'] === 0
+        && $zip['rows'][0]['contract_files'] === ['README.md', 'tests/source-assertions.md'],
+        'Projected cycle or tracked symbol/source-file contract hints are missing.');
+    $single = query($other, 'review', 'zipFront', $scope + ['group-by' => 'component', 'contracts' => 'yes'])[1]['rows'][0];
+    catalogueAssert($single['size'] === 1 && $single['cycles'] === 0 && $single['incoming_executable'] === 1
+        && $single['contract_files'] === ['tests/source-assertions.md'], 'Filtered-out call edge or exact contract boundary was lost.');
+    $emptyHints = query($other, 'review', 'duplicateFactory', $scope + ['group-by' => 'component', 'contracts' => 'yes'])[1];
+    catalogueAssert($emptyHints['rows'] !== [] && $emptyHints['rows'][0]['contract_files'] === [],
+        'A Git grep no-match result must be a successful empty contract hint.');
+    catalogueAssert(array_sum(array_column($emptyHints['rows'], 'ambiguous_incoming')) === 2,
+        'Each ambiguous factory candidate must retain the incoming unresolved site.');
     $cycle = query($other, 'components', 'cycles', $scope + ['limit' => '2', 'member-limit' => '1', 'orphans-only' => 'yes'])[1];
     catalogueAssert($cycle['total'] === 1 && $cycle['rows'][0]['size'] === 2 && count($cycle['rows'][0]['members']) === 1
         && $cycle['rows'][0]['truncated'] && !$cycle['truncated'], 'Cycle and member bounds were conflated.');

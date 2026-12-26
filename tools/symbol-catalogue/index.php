@@ -63,9 +63,10 @@ const PARSER = 'PHP-Parser-5.6.2';
 /** Run Git with an explicit checkout and return exact stdout.
  * @param string $root Checkout directory.
  * @param list<string> $arguments Git arguments.
+ * @param bool $allowNoMatches Whether exit 1 denotes an empty Git grep result.
  * @return string Git output.
  */
-function git(string $root, array $arguments): string
+function git(string $root, array $arguments, bool $allowNoMatches = false): string
 {
     $process = proc_open(['git', ...$arguments], [1 => ['pipe', 'w'], 2 => STDERR], $pipes, $root);
     if (!is_resource($process)) {
@@ -73,7 +74,8 @@ function git(string $root, array $arguments): string
     }
     $output = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    if (proc_close($process) !== 0 || $output === false) {
+    $status = proc_close($process);
+    if (($status !== 0 && !($allowNoMatches && $status === 1)) || $output === false) {
         throw new RuntimeException('Cannot read Git state.');
     }
     return $output;

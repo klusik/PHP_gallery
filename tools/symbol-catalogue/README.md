@@ -22,6 +22,7 @@ catalogue review --source-context=production --path=app/ --kind=function --limit
 catalogue review --source-context=production --path=app/ --kind=function --incoming=none
 catalogue review --source-context=production --path=app/ --kind=function --runtime-context=test-only
 catalogue review --source-context=production --path=app/ --kind=function --group-by=file --json
+catalogue review --source-context=production --path=app/ --kind=function --group-by=component --limit=5 --member-limit=8 --contracts --json
 catalogue components disconnected --source-context=production --kind=function --limit=5 --member-limit=3
 catalogue components cycles --orphans-only --limit=5 --member-limit=3
 catalogue html
@@ -34,6 +35,10 @@ Open `cache/symbol-catalogue/explorer.html` in a browser. Use `open cache/symbol
 For review, search and components, `--source-context` filters declaration provenance and `--runtime-context` filters known root paths. `test-only` matches exactly the test runtime context. `--reference-context` matches incoming resolved executable references in these list views and filters traversed edges in reference/impact queries. Legacy `--context` keeps its combined context behavior for lists, edge context for traversals, and root context for paths. `--incoming=none|known` tests all resolved executable references before filtering the result list. Filters precede truncation. `--group-by=directory|file` counts all matches before limiting groups. Component rows report the original size, the filtered size, and member truncation separately from result truncation. Use `--orphans-only` to exclude production-reached cycles.
 
 Use the 2 GiB limit for all invocations as a tested operating reserve. With PHP 8.4.28 on Debian Codex Cloud (16 GiB cgroup limit), one pilot generation of a 103,033,849-byte index took 11.14 s and peaked at 485,852 KiB RSS. Representative queries took 0.84–2.14 s and peaked at 574,708–574,976 KiB RSS. PHP 8.5.12 on macOS exhausted a 256 MiB PHP limit. These measurements do not establish a minimum requirement. Status still decodes the canonical snapshot and checks its schema, completeness and captured inputs. A separate metadata sidecar would require an integrity and atomic consistency contract with the snapshot, so the index remains a single file.
+
+Use `review --group-by=component` to connect eligible review declarations through resolved executable edges, including singleton groups. The group count and total declaration count use the full filtered selection. Ranking prefers fewer incoming executable, ambiguous and other references, then connected groups, fewer files, smaller groups and a stable occurrence ID. Group rows include source paths, summed declaration spans, runtime contexts, cycles and unresolved sites owned by members. An incoming edge from a filtered-out declaration still counts. Ambiguous incoming counts cover explicit resolution candidates, and the query retains global unresolved and root coverage evidence.
+
+Optional `--contracts` searches tracked tests, documentation, scripts, migrations and CI text for displayed declaration names and source paths. These are inspection leads, including file-level source assertions. The query searches at most 20 members per group and reports member coverage and the full matching file count before the display limit. References assembled dynamically or maintained outside the checkout still require independent verification. Ranking and hints establish review order only.
 
 ## Analysis contract
 
