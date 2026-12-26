@@ -540,7 +540,7 @@ try {
         {mode: 'cold'}, {mode: 'warm'}, {mode: 'zero'},
         {mode: 'warm', dynamicRange: 'high', target: 'hdr'},
         {mode: 'warm', dynamicRange: 'high', target: 'sdr'},
-        {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'},
+        {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'}, {mode: 'native-progress'},
     ].map((scenario, index) => {
         const parameters = new URLSearchParams(scenario);
         const caseId = String(index);
@@ -552,7 +552,7 @@ try {
     const hdrTransition = await runHeadlessBrowserFixture(executable, hdrScenarios[0].url,
         'lightbox-hdr-transition-profile-', {
             viewport: {width: 1440, height: 900},
-            interact: async ({evaluate, readPage}) => {
+            interact: async ({evaluate, key, readPage}) => {
                 for (const [index, scenario] of hdrScenarios.entries()) {
                     if (index > 0) {
                         // Load a fresh owned document after the previous viewer
@@ -561,11 +561,18 @@ try {
                     }
                     const deadline = performance.now() + interactionDeadlineMs;
                     let result = '';
+                    let fullscreenRequested = false;
                     while (performance.now() < deadline) {
                         const observed = await readPage(`(() => {
                             const marker = document.getElementById('results');
-                            return {caseId: marker?.dataset.hdrCase, result: marker?.textContent};
+                            return {caseId: marker?.dataset.hdrCase, result: marker?.textContent,
+                                input: marker?.dataset.hdrInput};
                         })()`);
+                        if (observed?.caseId === scenario.caseId && observed.input === 'fullscreen' && !fullscreenRequested) {
+                            fullscreenRequested = true;
+                            await key('keyDown', 'f');
+                            await key('keyUp', 'f');
+                        }
                         if (observed?.caseId === scenario.caseId && /^BROWSER (PASS|FAIL)/.test(observed.result)) {
                             result = observed.result;
                             break;

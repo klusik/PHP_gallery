@@ -333,7 +333,7 @@ const galleryLightboxState = {
 
 /**
  * One original in preparation for manual navigation or a same-photo mode change.
- * @typedef {{controller:AbortController,target:Promise<LightboxPreparedPhoto>|null,promise:Promise<boolean>|null}} LightboxModePreparation
+ * @typedef {{controller:AbortController,target:Promise<LightboxPreparedPhoto>|null,promise:Promise<boolean>|null,showProgress?:boolean}} LightboxModePreparation
  */
 
 /**
@@ -1899,7 +1899,8 @@ export function setupGalleryLightbox() {
             // Transforming a full-width fill is both layout-cheap and exact for rapidly arriving
             // stream chunks. A CSS width transition causes repeated progress updates to retarget
             // the same in-flight animation, which makes the visual bar lag far behind its metrics.
-            qualityProgressFill.style.transform = `scaleX(${(percent / 100).toFixed(4)})`;
+            qualityProgressFill.classList.toggle('is-indeterminate', total === 0);
+            qualityProgressFill.style.transform = total > 0 ? `scaleX(${(percent / 100).toFixed(4)})` : '';
         }
         if (qualityProgressPercent instanceof HTMLElement) {
             qualityProgressPercent.textContent = total > 0 ? `${Math.round(percent)}%` : '...';
@@ -1912,14 +1913,14 @@ export function setupGalleryLightbox() {
     /**
      * Synchronize the visible quality indicator and accessible full-quality loading status.
      *
-     * Both normal lightbox and fullscreen use the same byte-accurate progress bar
-     * whenever an active-photo quality request is being tracked.
+     * Both normal lightbox and fullscreen use the same progress bar for tracked
+     * transfers and foreground original preparation.
      *
-     * @param {boolean} loading Whether an active-photo quality decode is in progress.
+     * @param {boolean} loading Whether tracked quality work is in progress, defaulting to the current request.
      * @returns {void} Updates quality-loading classes, progress visibility, and accessible status.
      */
-    function setLightboxQualityLoading(loading) {
-        const isLoading = Boolean(loading && !overlay.hidden);
+    function setLightboxQualityLoading(loading = Boolean(pendingLightboxQualitySource)) {
+        const isLoading = Boolean((loading || lightboxModePreparation?.showProgress) && !overlay.hidden);
         const navigationLoading = overlay.classList.contains('is-navigation-loading');
         const navigationError = overlay.classList.contains('is-navigation-error');
         overlay.classList.toggle('is-quality-loading', isLoading);
@@ -7331,8 +7332,10 @@ export function setupGalleryLightbox() {
      * @returns {void} Retires fullscreen promotion while retaining shared work with other consumers.
      */
     function cancelLightboxModePreparation() {
-        lightboxModePreparation?.controller.abort();
+        const mode = lightboxModePreparation;
+        mode?.controller.abort();
         lightboxModePreparation = null;
+        if (mode?.showProgress) setLightboxQualityLoading();
     }
 
     /**
@@ -7444,6 +7447,16 @@ export function setupGalleryLightbox() {
             mode.target = prepareLightboxModeTarget(
                 card, fullSrc, signal, !lightboxSlideshowActive && lightboxZoomState.scale <= LIGHTBOX_ZOOM_MIN_SCALE,
             );
+        }
+        if (!activeQuality && lightboxResources.cacheStatus(fullSrc) !== 'cached') {
+            // The foreground original uses the shared native image load. Only
+            // tracked Fetch transfers report bytes to the same progress surface.
+            mode.showProgress = true;
+            setLightboxQualityProgress(0, 0);
+            if (qualityProgressBytes instanceof HTMLElement) {
+                qualityProgressBytes.textContent = i18n('lightbox.quality_loading', 'Loading full-quality image...');
+            }
+            setLightboxQualityLoading();
         }
         const presentation = adoptedQuality
             ? adoptedQuality.then((promoted) => {
