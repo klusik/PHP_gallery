@@ -39,6 +39,12 @@ final class Analyzer
     /** @var array<int,array{producer:string,field:string}> Reviewed registry projections by invocation reference offset. */
     public array $registryDispatch = [];
 
+    /** @var array<string,array{class:string,nullable:bool}> Native named object returns by function occurrence. */
+    public array $functionReturns = [];
+
+    /** @var array<int,array{names:list<string>,method:string,nullsafe:bool,scope:?string}> Direct factory receivers by method reference offset. */
+    public array $factoryReceivers = [];
+
     /** @var array<string,Node\FunctionLike> Lexical owners containing dynamic calls. */
     private array $functionNodes = [];
 
@@ -400,6 +406,21 @@ final class Analyzer
         return null;
     }
 
+    /** Return function names in PHP namespace fallback order.
+     * @param Node\Expr\FuncCall $call Function call syntax.
+     * @return list<string> Candidate names, or an empty list for dynamic syntax.
+     */
+    private function functionNames(Node\Expr\FuncCall $call): array
+    {
+        if (!$call->name instanceof Node\Name) {
+            return [];
+        }
+        $qualified = $call->name->getAttribute('namespacedName');
+        return $qualified instanceof Node\Name
+            ? [$qualified->toString(), $call->name->toString()]
+            : [$call->name->toString()];
+    }
+
     /** Extract one tree with lexical namespace, owning declaration and receiver evidence.
      * @param list<Node> $nodes Parsed statements.
      * @return void
@@ -457,6 +478,24 @@ final class Analyzer
             }
             $owner = $this->declareSymbol($kind, $name, $namespace, $kind === 'function' ? null : $type, $node, $conditional);
             $this->functionNodes[$owner] = $node;
+            if ($node instanceof Node\Stmt\Function_) {
+                $hint = $node->getReturnType();
+                $nullable = $hint instanceof Node\NullableType;
+                $class = $nullable ? $hint->type : $hint;
+                if ($hint instanceof Node\UnionType && count($hint->types) === 2) {
+                    [$first, $second] = $hint->types;
+                    if ($first instanceof Node\Identifier && strtolower($first->name) === 'null') {
+                        $class = $second;
+                        $nullable = true;
+                    } elseif ($second instanceof Node\Identifier && strtolower($second->name) === 'null') {
+                        $class = $first;
+                        $nullable = true;
+                    }
+                }
+                if ($class instanceof Node\Name\FullyQualified) {
+                    $this->functionReturns[$owner] = ['class' => $class->toString(), 'nullable' => $nullable];
+                }
+            }
             if ($node instanceof Node\Stmt\Function_ && $name === 'Gallery\\Services\\maintenance_center_task_registry'
                 && $this->path === 'app/services/maintenance_center/registry.php') {
                 $this->readMaintenanceRegistry($node, $namespace);
@@ -538,14 +577,7 @@ final class Analyzer
                 'constant', $class === null ? 'dynamic_constant_owner' : null);
         }
         if ($node instanceof Node\Expr\FuncCall) {
-            $names = [];
-            if ($node->name instanceof Node\Name) {
-                $names[] = $node->name->toString();
-                $qualified = $node->name->getAttribute('namespacedName');
-                if ($qualified instanceof Node\Name) {
-                    array_unshift($names, $qualified->toString());
-                }
-            }
+            $names = $this->functionNames($node);
             $kind = $node->isFirstClassCallable() ? 'callable_reference' : 'executable_call';
             $offset = count($this->references);
             $this->reference($owner, $node, $kind, $names, 'function', $names ? null : 'variable_function');
@@ -610,6 +642,14 @@ final class Analyzer
             $method = $construct ? '__construct' : ($node->name instanceof Node\Identifier ? $node->name->name : null);
             $reason = $class === null ? 'unknown_or_dynamic_receiver' : ($method === null ? 'dynamic_method' : null);
             $kind = !$construct && $node->isFirstClassCallable() ? 'callable_reference' : 'executable_call';
+            if (($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall)
+                && $method !== null && $receiver instanceof Node\Expr\FuncCall && !$receiver->isFirstClassCallable()
+                && ($names = $this->functionNames($receiver))) {
+                $this->factoryReceivers[count($this->references)] = [
+                    'names' => $names, 'method' => $method, 'nullsafe' => $node instanceof Node\Expr\NullsafeMethodCall,
+                    'scope' => $type,
+                ];
+            }
             $this->reference($owner, $node, $kind, $reason === null ? [$class . '::' . $method] : [], 'method', $reason);
             if ($construct && $class !== null) {
                 $this->reference($owner, $node, 'type_reference', [$class], 'type');

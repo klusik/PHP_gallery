@@ -152,6 +152,75 @@ try {
         function zipWriter(): void { zipFront(); }
     }
     SOURCE);
+    file_put_contents($fixture . '/app/factory-receivers.php', <<<'SOURCE'
+    <?php
+    namespace Fixture\Factories {
+        interface Left {}
+        interface Right {}
+        class Base {
+            public function inherited(): void {}
+            public function overridden(): void {}
+            private function scoped(): void {}
+            public function privateScope(): void { finalReceiver()->scoped(); }
+        }
+        final class Receiver extends Base implements Left, Right {
+            function direct(): void {}
+            public function overridden(): void {}
+            public function scoped(): void {}
+            public function callableOnly(): void {}
+            private function hidden(): void {}
+            public function __call(string $name, array $args): void {}
+        }
+        final class Other {}
+        function finalReceiver(): Receiver { return new Receiver(); }
+        function openReceiver(): Base { return new Receiver(); }
+        function nullableReceiver(): ?Receiver { return null; }
+        function nullableUnion(): Receiver|null { return null; }
+        function unionReceiver(): Receiver|Other { return new Other(); }
+        function intersectionReceiver(): Left&Right { return new Receiver(); }
+        /** @return Receiver */
+        function documentedReceiver() { return new Receiver(); }
+        if (false) { function duplicateFactory(): Receiver { return new Receiver(); } }
+        else { function duplicateFactory(): Other { return new Other(); } }
+    }
+    namespace {
+        function fallbackReceiver(): \Fixture\Factories\Receiver { return new \Fixture\Factories\Receiver(); }
+        function shadowedReceiver(): \Fixture\Factories\Receiver { return new \Fixture\Factories\Receiver(); }
+    }
+    namespace Fixture\Consumers {
+        use Fixture\Factories\Receiver as Product;
+        use function Fixture\Factories\finalReceiver as make;
+        function localReceiver(): Product { return make(); }
+        function shadowedReceiver(): object { return new \stdClass(); }
+        function factoryCalls(string $factory, string $method): void {
+            make()->direct();
+            localReceiver()->inherited();
+            fallbackReceiver()->overridden();
+            \Fixture\Factories\nullableReceiver()?->direct();
+            \Fixture\Factories\nullableReceiver()->direct();
+            \Fixture\Factories\nullableUnion()?->direct();
+            make()->callableOnly(...);
+            \Fixture\Factories\duplicateFactory()->direct();
+            \Fixture\Factories\openReceiver()->overridden();
+            \Fixture\Factories\unionReceiver()->direct();
+            \Fixture\Factories\intersectionReceiver()->direct();
+            \Fixture\Factories\documentedReceiver()->direct();
+            shadowedReceiver()->direct();
+            make()->absent();
+            make()->hidden();
+            make()->$method();
+            $factory()->direct();
+            make(...)->direct();
+        }
+    }
+    SOURCE);
+    mkdir($fixture . '/app/runtime');
+    mkdir($fixture . '/public');
+    foreach (['app/bootstrap.php', 'app/runtime/bridge.php', 'app/runtime/Kernel.php'] as $source) {
+        copy($repository . '/' . $source, $fixture . '/' . $source);
+    }
+    file_put_contents($fixture . '/public/index.php',
+        '<?php \Gallery\Core\cms_run(); \Fixture\Consumers\factoryCalls("dynamic", "dynamic");');
     mkdir($fixture . '/app/services/maintenance_center', 0777, true);
     mkdir($fixture . '/scripts');
     mkdir($fixture . '/tests');
@@ -220,6 +289,56 @@ try {
     }
     catalogueAssert($code === 0 && $generated['coverage']['root_gaps'] === [], 'Fixture generation or route discovery failed.');
     $path = $fixture . '/' . CACHE . '/index.json';
+    $index = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+    $receiverEdges = $pendingReceivers = [];
+    $kernelEdge = false;
+    foreach ($index['references'] as $edge) {
+        $caller = $index['symbols'][$edge['caller']]['name'];
+        if ($caller === 'Fixture\Consumers\factoryCalls') {
+            if (isset($edge['receiver_return'])) {
+                $receiverEdges[] = [
+                    $index['symbols'][$edge['target']]['name'], $edge['kind'],
+                    $edge['receiver_return']['nullable'], $edge['receiver_return']['nullsafe'],
+                ];
+            } elseif ($edge['reason'] === 'unknown_or_dynamic_receiver') {
+                $pendingReceivers[] = $edge['evidence'];
+            }
+        }
+        if ($caller === 'Gallery\Core\cms_run' && isset($edge['receiver_return'])) {
+            $target = $index['symbols'][$edge['target']];
+            $factory = $index['symbols'][$edge['receiver_return']['factory']];
+            $kernelEdge = $edge['path'] === 'app/bootstrap.php' && $edge['kind'] === 'executable_call'
+                && $target['path'] === 'app/runtime/Kernel.php' && str_ends_with($target['name'], 'Kernel::run')
+                && $target['reachability'] === 'production' && $factory['path'] === 'app/runtime/bridge.php'
+                && $factory['name'] === 'Gallery\Core\cms_runtime_kernel';
+        }
+        catalogueAssert($caller !== 'Fixture\Factories\Base::privateScope' || !isset($edge['receiver_return']),
+            'A private lexical method must not be bypassed in favor of a public override.');
+    }
+    catalogueAssert($kernelEdge, 'The actual cms_run call must reach Kernel::run through the factory return.');
+    catalogueAssert($receiverEdges === [
+        ['Fixture\Factories\Receiver::direct', 'executable_call', false, false],
+        ['Fixture\Factories\Base::inherited', 'executable_call', false, false],
+        ['Fixture\Factories\Receiver::overridden', 'executable_call', false, false],
+        ['Fixture\Factories\Receiver::direct', 'executable_call', true, true],
+        ['Fixture\Factories\Receiver::direct', 'executable_call', true, false],
+        ['Fixture\Factories\Receiver::direct', 'executable_call', true, true],
+        ['Fixture\Factories\Receiver::callableOnly', 'callable_reference', false, false],
+    ], 'Factory evidence, alias resolution, nullability or callable classification differs.');
+    catalogueAssert($pendingReceivers === [
+        '\Fixture\Factories\duplicateFactory()->direct()',
+        '\Fixture\Factories\openReceiver()->overridden()',
+        '\Fixture\Factories\unionReceiver()->direct()',
+        '\Fixture\Factories\intersectionReceiver()->direct()',
+        '\Fixture\Factories\documentedReceiver()->direct()',
+        'shadowedReceiver()->direct()', 'make()->absent()', 'make()->hidden()', 'make()->$method()',
+        '$factory()->direct()', 'make(...)->direct()',
+    ], 'Unproved factory receivers must retain their unresolved evidence.');
+    foreach ($index['symbols'] as $record) {
+        if ($record['name'] === 'Fixture\Factories\Receiver::callableOnly') {
+            catalogueAssert($record['reachability'] !== 'production', 'A callable reference is not executable.');
+        }
+    }
     $canonical = hash_file('sha256', $path);
     catalogueAssert(query($fixture, 'generate', '', [])[0] === 0 && hash_file('sha256', $path) === $canonical, 'Repeated generation differs.');
     $other = $fixture . '/other';

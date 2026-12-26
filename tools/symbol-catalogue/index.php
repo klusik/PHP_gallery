@@ -40,7 +40,7 @@ const SCHEMA_VERSION = 2;
  * Consumers: generator, fingerprint and CLI reader.
  * Rationale: Distinguish snapshots produced by different analysis rules.
  */
-const ANALYZER_VERSION = 3;
+const ANALYZER_VERSION = 4;
 
 /**
  * Locate disposable snapshots and the installed development parser.
@@ -218,6 +218,75 @@ function methodTargets(string $name, array $lookup, array $symbols, array $seen 
     return array_values(array_unique($traits ?: $parents));
 }
 
+/** Resolve a direct function result to a public method on a proven final receiver.
+ * @param array{names:list<string>,method:string,nullsafe:bool,scope:?string} $receiver Factory call syntax and requested method.
+ * @param array<string,array{class:string,nullable:bool}> $returns Native return evidence by function occurrence.
+ * @param array<string,array<string,list<string>>> $lookup Symbol occurrences by space and spelling.
+ * @param array<string,array<string,mixed>> $symbols Symbol records by occurrence.
+ * @param string $context Origin source context.
+ * @return array{method:string,factory:string,nullable:bool}|null Concrete method and return evidence, or null when unproved.
+ */
+function factoryMethod(array $receiver, array $returns, array $lookup, array $symbols, string $context): ?array
+{
+    $factories = [];
+    foreach ($receiver['names'] as $name) {
+        $factories = contextualTargets($lookup['function'][strtolower($name)] ?? [], $symbols, '', $context);
+        if ($factories) {
+            break;
+        }
+    }
+    if (count($factories) !== 1 || $symbols[$factories[0]]['conditional'] || !isset($returns[$factories[0]])) {
+        return null;
+    }
+
+    $return = $returns[$factories[0]];
+    $type = strtolower($return['class']);
+    $method = strtolower($receiver['method']);
+    if ($receiver['scope'] !== null) {
+        $scope = strtolower($receiver['scope']);
+        // PHP can select a private method from the calling scope ahead of a public override.
+        foreach ($lookup['method'][$scope . '::' . $method] ?? [] as $id) {
+            if (in_array('private', $symbols[$id]['modifiers'], true)) {
+                return null;
+            }
+        }
+        foreach ($lookup['type'][$scope] ?? [] as $id) {
+            if ($symbols[$id]['kind'] === 'trait' || !empty($symbols[$id]['relationships']['traits'])) {
+                return null;
+            }
+        }
+    }
+    $seen = [];
+    while (!isset($seen[$type])) {
+        $types = contextualTargets($lookup['type'][$type] ?? [], $symbols, '', $context);
+        if (count($types) !== 1) {
+            return null;
+        }
+        $class = $symbols[$types[0]];
+        if ($class['kind'] !== 'class' || $class['conditional']
+            || (!$seen && !in_array('final', $class['modifiers'], true))) {
+            return null;
+        }
+        $name = $type . '::' . $method;
+        if (isset($lookup['method'][$name])) {
+            $targets = contextualTargets(methodTargets($name, $lookup, $symbols), $symbols, '', $context);
+            if (count($targets) !== 1
+                || array_intersect(['private', 'protected', 'abstract'], $symbols[$targets[0]]['modifiers'])) {
+                return null;
+            }
+            return ['method' => $targets[0], 'factory' => $factories[0], 'nullable' => $return['nullable']];
+        }
+        // Trait aliases and unknown ancestors can change the inherited implementation.
+        $relations = $class['relationships'];
+        if (!empty($relations['traits']) || empty($relations['extends'])) {
+            return null;
+        }
+        $seen[$type] = true;
+        $type = strtolower($relations['extends'][0]);
+    }
+    return null;
+}
+
 /** Seed lifecycle roots and the authoritative HTTP dispatch table.
  * @param string $root Checkout directory.
  * @param array<string,array<string,list<string>>> $lookup Symbol occurrence lookup.
@@ -294,7 +363,7 @@ function build(string $root, array $snapshot): array
     $traverser = new NodeTraverser(new NameResolver());
     $symbols = [];
     $references = [];
-    $invoked = $arguments = $registry = $dispatch = [];
+    $invoked = $arguments = $registry = $dispatch = $returns = $receivers = [];
     $errors = [];
     foreach ($snapshot['files'] as $path => $hash) {
         if ($hash === null && !file_exists($root . '/' . $path)) {
@@ -313,6 +382,10 @@ function build(string $root, array $snapshot): array
             $symbols += $analyzer->symbols;
             $base = count($references);
             $invoked += $analyzer->invokedParameters;
+            $returns += $analyzer->functionReturns;
+            foreach ($analyzer->factoryReceivers as $offset => $receiver) {
+                $receivers[$base + $offset] = $receiver;
+            }
             $registry += $analyzer->registryValues;
             foreach ($analyzer->callableArguments as $offset => $values) {
                 $arguments[$base + $offset] = $values;
@@ -380,6 +453,21 @@ function build(string $root, array $snapshot): array
                 break;
             }
         }
+        if (isset($receivers[$offset])) {
+            $receiver = $receivers[$offset];
+            $context = $symbols[$edge['caller']]['source_contexts'][0];
+            $inferred = factoryMethod($receiver, $returns, $lookup, $symbols, $context);
+            if ($inferred !== null) {
+                $factory = $symbols[$inferred['factory']];
+                $targets = [$inferred['method']];
+                $edge['names'] = [$symbols[$inferred['method']]['name']];
+                $edge['reason'] = null;
+                $edge['evidence'] = 'Native return of ' . $factory['name'] . ' at ' . $factory['path'] . ':' . $factory['line'];
+                $edge['receiver_return'] = [
+                    'factory' => $inferred['factory'], 'nullable' => $inferred['nullable'], 'nullsafe' => $receiver['nullsafe'],
+                ];
+            }
+        }
         $target = count($targets) === 1 && $edge['reason'] === null ? $targets[0] : null;
         $edge['target'] = $target;
         $edge['status'] = $target !== null ? 'resolved' : ($edge['reason'] !== null || count($targets) > 1 ? 'unresolved' : 'external');
@@ -445,7 +533,7 @@ function build(string $root, array $snapshot): array
             'Root coverage is a lower bound. External consumers and dynamic dispatch may reach additional code.',
             'Calls are lexical evidence. Conditional code, receiver hints, callback registration and includes may not execute.',
             'Type and documentation references do not establish executable reachability.',
-            'Receiver types use native parameters and lexical syntax. No whole-program value or type inference is performed.',
+            'Receiver types use native parameters, lexical syntax and proven native function returns. No whole-program value or type inference is performed.',
         ],
         'symbols' => $symbols, 'references' => $references, 'roots' => $rootInfo['roots'],
         'components' => $graph['components'], 'by_file' => $byFile,
