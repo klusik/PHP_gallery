@@ -1219,27 +1219,6 @@ function admin_log_export_payload(?array $rows = null): array
 }
 
 /**
- * Encode the reusable admin log JSON export payload.
- *
- * @param ?array $payload Payload value.
- * @return string Text result for the caller.
- */
-function admin_log_export_json(?array $payload = null): string
-{
-    $payload = $payload ?? admin_log_export_payload();
-    $json = json_encode(
-        $payload,
-        JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-    );
-    if ($json === false) {
-        throw new RuntimeException(
-            'Unable to encode admin log JSON export: ' . json_last_error_msg(),
-        );
-    }
-    return $json . "\n";
-}
-
-/**
  * Build a CSV export from the same normalized payload used for JSON.
  *
  * @param array{logs?:list<array<string,mixed>>} $payload Normalized log export payload.
@@ -1487,33 +1466,6 @@ function admin_log_create_export_zip_streamed(
         }
         @unlink($csvPath);
         @unlink($jsonPath);
-    }
-}
-
-/**
- * Create a ZIP archive containing CSV and JSON exports of the same admin log payload.
- *
- * @param string $filePath File path filesystem path.
- * @param array{schema:'php-gallery-admin-logs-v1',generated_at:string,row_count:int,columns:list<string>,logs:list<array{id:?int,created_at:string,status:string,status_label:string,status_updated_at:string,level:string,severity:string,category:string,event_key:string,message:string,user_id:?int,username:string,subject_type:string,subject_id:?int,request_id:string,route_name:string,fingerprint:string,http_method:string,is_ajax:int,resolved_at:string,resolution_note:string,context:array{...},context_json:string}>} $payload Reusable normalized Admin log export payload.
- * @return void Attempts to write CSV and JSON members; throws when ZipArchive is unavailable, the archive cannot be opened, or the output is absent after close.
- */
-function admin_log_create_export_zip(string $filePath, array $payload): void
-{
-    if (!class_exists(ZipArchive::class)) {
-        throw new RuntimeException('ZipArchive is not available.');
-    }
-    $zip = new ZipArchive();
-    if (
-        $zip->open($filePath, ZipArchive::CREATE | ZipArchive::OVERWRITE)
-        !== true
-    ) {
-        throw new RuntimeException('Unable to create admin log ZIP export.');
-    }
-    $zip->addFromString('logs.csv', admin_log_export_csv($payload));
-    $zip->addFromString('logs.json', admin_log_export_json($payload));
-    $zip->close();
-    if (!is_file($filePath)) {
-        throw new RuntimeException('Unable to finalize admin log ZIP export.');
     }
 }
 

@@ -53,9 +53,7 @@ use function Gallery\Models\gallery_mutation_model_delete_images;
 use function Gallery\Models\gallery_mutation_model_delete_subtree;
 use function Gallery\Models\gallery_mutation_model_delete_subtree_in_transaction
 ;
-use function Gallery\Models\gallery_mutation_model_first_cover_candidate;
 use function Gallery\Models\gallery_mutation_model_hierarchy_rows;
-use function Gallery\Models\gallery_mutation_model_image_belongs_to_galleries;
 use function Gallery\Models\gallery_mutation_model_image_ids_for_galleries;
 use function Gallery\Models\gallery_mutation_model_max_image_sort_order;
 use function Gallery\Models\gallery_mutation_model_move_images;
@@ -1833,94 +1831,6 @@ function gallery_destination_sort_orders(
         $nextSortOrder += 10;
     }
     return $orders;
-}
-
-/**
- * Choose the source gallery title picture after selected images leave.
- *
- * @param int $sourceGalleryId Source gallery id identifier.
- * @param array<int> $movedImageIds Validated image ids that are being moved away.
- * @return ?int Integer result for the caller.
- */
-function gallery_cover_id_after_source_move(
-    int $sourceGalleryId,
-    array $movedImageIds,
-): ?int {
-    // $gallery stores the source row whose current cover determines whether reassignment is needed.
-    $gallery = find_gallery($sourceGalleryId, true);
-    if (!$gallery || empty($gallery['cover_image_id'])) {
-        return null;
-    }
-    if (!in_array((int) $gallery['cover_image_id'], $movedImageIds, true)) {
-        return (int) $gallery['cover_image_id'];
-    }
-    return gallery_first_cover_candidate_excluding(
-        $sourceGalleryId,
-        $movedImageIds,
-    );
-}
-
-/**
- * Choose a valid destination title picture without overwriting an existing valid one.
- *
- * @param int $destinationGalleryId Destination gallery id identifier.
- * @return ?int Integer result for the caller.
- */
-function gallery_cover_id_after_destination_move(int $destinationGalleryId): ?int
-{
-    // $gallery stores the destination row after image ownership transfer.
-    $gallery = find_gallery($destinationGalleryId, true);
-    if (!$gallery) {
-        return null;
-    }
-    // $currentCoverId stores the existing title picture value, if any.
-    $currentCoverId = (int) ($gallery['cover_image_id'] ?? 0);
-    if (
-        $currentCoverId > 0
-        && gallery_image_belongs_to_gallery_branch(
-            $currentCoverId,
-            $destinationGalleryId,
-        )
-    ) {
-        return $currentCoverId;
-    }
-    return gallery_first_cover_candidate_excluding($destinationGalleryId, []);
-}
-
-/**
- * Return the first direct image that can be used as a gallery title picture.
- *
- * @param int $galleryId Gallery identifier.
- * @param array<int> $excludedImageIds Image ids not eligible for the result.
- * @return ?int Integer result for the caller.
- */
-function gallery_first_cover_candidate_excluding(
-    int $galleryId,
-    array $excludedImageIds,
-): ?int {
-    return gallery_mutation_model_first_cover_candidate(
-        $galleryId,
-        $excludedImageIds,
-    );
-}
-
-/**
- * Check whether an image currently belongs to a gallery or one of its descendants.
- *
- * @param int $imageId Image identifier.
- * @param int $galleryId Gallery identifier.
- * @return bool True when the condition matches.
- */
-function gallery_image_belongs_to_gallery_branch(
-    int $imageId,
-    int $galleryId,
-): bool {
-    // $galleryIds stores the receiving gallery and all descendant galleries accepted by title-picture selection.
-    $galleryIds = gallery_subtree_ids($galleryId);
-    return gallery_mutation_model_image_belongs_to_galleries(
-        $imageId,
-        $galleryIds,
-    );
 }
 
 /**

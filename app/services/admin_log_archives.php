@@ -2553,64 +2553,6 @@ function admin_log_archive_register_request_trigger(
 }
 
 /**
- * Return filesystem archive paths in newest-first order.
- *
- * @return array<int,string> Canonical ZIP paths.
- */
-function admin_log_archive_paths(): array
-{
-    $root = admin_log_archive_root_dir();
-    if (!is_dir($root)) {
-        return [];
-    }
-    $paths = glob(
-        $root
-            . DIRECTORY_SEPARATOR
-            . '[0-9][0-9][0-9][0-9]'
-            . DIRECTORY_SEPARATOR
-            . '[0-9][0-9]'
-            . DIRECTORY_SEPARATOR
-            . 'admin-logs-????-??-??.zip',
-    ) ?: [];
-    $paths = array_values(array_filter($paths, static fn(string $path): bool => is_file(
-        $path,
-    )));
-    rsort($paths, SORT_STRING);
-    return $paths;
-}
-
-/**
- * Return archive inventory totals without opening every ZIP.
- *
- * @return array<string,mixed> Inventory summary.
- */
-function admin_log_archive_inventory(): array
-{
-    $paths = admin_log_archive_paths();
-    $totalBytes = 0;
-    foreach ($paths as $path) {
-        $size = filesize($path);
-        if ($size !== false) {
-            $totalBytes += max(0, (int) $size);
-        }
-    }
-    $newestDate = $paths !== [] ? substr(basename($paths[0]), 11, 10) : '';
-    $oldestDate = $paths !== []
-        ? substr(basename($paths[count($paths) - 1]), 11, 10)
-        : '';
-    return [
-        'count' => count($paths),
-        'total_bytes' => $totalBytes,
-        'newest_date' => admin_log_archive_valid_date($newestDate)
-            ? $newestDate
-            : '',
-        'oldest_date' => admin_log_archive_valid_date($oldestDate)
-            ? $oldestDate
-            : '',
-    ];
-}
-
-/**
  * Read the last bounded storage inventory without traversing archive directories.
  * @param array<string,mixed> $state Scheduler state and its orphan-scan receipt.
  * @return array{count:int,total_bytes:int,newest_date:string,oldest_date:string,complete:bool} Last observed completed ZIP totals and scan coverage.
