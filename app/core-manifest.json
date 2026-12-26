@@ -1,6 +1,6 @@
 {
     "version": "1.16.10",
-    "generated_at": "2026-12-25T21:55:53+00:00",
+    "generated_at": "2026-12-26T10:28:47+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -458,7 +458,7 @@
         "app/services/gallery_creation_preferences.php": "sha256:b33fb740a1c5f0c93251bdae5a13dd70e61397800f290f0a2b5779cf9d35a90b",
         "app/services/gallery_creation_safety.php": "sha256:bef4d7177cb25eda2d624ff14658871188746721c6c4f79f4bcaab9bebec396f",
         "app/services/gallery_dates.php": "sha256:a2050d5ff6a66a9994eb7c7f35fa5b3e8095e023793ea3ffd7eb1cd57471dfe8",
-        "app/services/gallery_description_layout.php": "sha256:34b84469e478292af126fb4e5366f2e0087953fd9cb99ba8c0f1f2082e26b35d",
+        "app/services/gallery_description_layout.php": "sha256:b0be4cdde34d430ce107e11c050db07933ae4b0e2ce31e17c97d63b43a5aac98",
         "app/services/gallery_description_layout_compatibility.php": "sha256:57169617d384048294223fa98e1bc3a76ad356a724c9966657a936e9270e066b",
         "app/services/gallery_display.php": "sha256:16dba93db2b7b89d0c9dcd697dbf79e7b8f65a7c961ec8ea7e333ff47852369d",
         "app/services/gallery_edit_concurrency.php": "sha256:4dbedb1a1d9cc41abc6e1dbb4d83f740e93db97b5abd7d8b4fa8d7c0fd534a50",
