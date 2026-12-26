@@ -1168,30 +1168,6 @@ function smart_gallery_admin_editor_view_model(
 }
 
 /**
- * Render the non-programmer rule-builder editor and standard POST fallback.
- *
- * Retained as a compatibility renderer for existing callers.
- *
- * @param array<string,mixed> $gallery Smart Gallery row prepared for the editor.
- * @param ?int $previewCount Number of matching preview images, or null when no preview is loaded.
- * @param list<array<string,mixed>> $previewImages Preview image rows for the editor.
- * @return void Renders the Smart Gallery editor and its prepared preview.
- */
-function smart_gallery_render_editor(
-    array $gallery,
-    ?int $previewCount,
-    array $previewImages = [],
-): void {
-    \Gallery\Views\view_render_smart_gallery_editor(
-        smart_gallery_admin_editor_view_model(
-            $gallery,
-            $previewCount,
-            $previewImages,
-        ),
-    );
-}
-
-/**
  * Build canonical Smart Gallery presentation-control state.
  *
  * @param array<string,mixed> $presentation Stored/inherited Smart Gallery presentation preferences.
@@ -1319,27 +1295,6 @@ function smart_gallery_presentation_controls_view_model(
             'voting' => !empty($masterStatus['voting']),
         ],
     ];
-}
-
-/**
- * Render canonical Smart Gallery presentation controls with explicit Theme inheritance.
- *
- * Retained as a compatibility renderer for existing callers.
- *
- * @param array<string,mixed> $presentation Stored or inherited presentation settings.
- * @param bool $hasOverride Whether this gallery has explicit presentation overrides.
- * @return void Renders the presentation controls.
- */
-function smart_gallery_render_presentation_controls(
-    array $presentation,
-    bool $hasOverride,
-): void {
-    \Gallery\Views\view_render_smart_gallery_presentation_controls(
-        smart_gallery_presentation_controls_view_model(
-            $presentation,
-            $hasOverride,
-        ),
-    );
 }
 
 /**
@@ -1663,42 +1618,6 @@ function smart_gallery_image_cards_view_model(
         'cards' => $cards,
         'quick_tag_enabled' => $quickTagEnabled,
     ];
-}
-
-/**
- * Render real Smart Gallery image cards with one shared presentation contract.
- *
- * Retained as a compatibility renderer for existing callers.
- *
- * @param array<int,array<string,mixed>> $images Image rows to render.
- * @param array<int,array<string,mixed>> $sourceGalleries Source gallery rows keyed by gallery ID.
- * @param array<string,mixed> $presentation Effective card presentation settings.
- * @param array<int,int> $votes Current vote state keyed by image ID.
- * @param array<int,array<int,array<string,mixed>>> $tags Tags keyed by image ID.
- * @param int $offset Zero-based offset of the first displayed image.
- * @param bool $interactive Whether visitor actions are available for these cards.
- * @return void Renders the prepared image-card grid.
- */
-function smart_gallery_render_image_cards(
-    array $images,
-    array $sourceGalleries,
-    array $presentation,
-    array $votes,
-    array $tags,
-    int $offset,
-    bool $interactive,
-): void {
-    \Gallery\Views\view_render_smart_gallery_image_cards(
-        smart_gallery_image_cards_view_model(
-            $images,
-            $sourceGalleries,
-            $presentation,
-            $votes,
-            $tags,
-            $offset,
-            $interactive,
-        ),
-    );
 }
 
 /**

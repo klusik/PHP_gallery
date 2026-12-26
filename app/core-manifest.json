@@ -1,6 +1,6 @@
 {
     "version": "1.16.10",
-    "generated_at": "2026-12-26T12:09:00+00:00",
+    "generated_at": "2026-12-26T12:31:22+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -27,7 +27,7 @@
         "app/controllers/admin_cooperative_galleries.php": "sha256:3e2c0848cb1c42f452f3b9777a45e586936e695bb6670faf462f815d47eb21f2",
         "app/controllers/admin_cooperative_proposals.php": "sha256:3bfbf5b85790d4cd35903de93e1e11f3368cfcc058758a545a89e25affd860bc",
         "app/controllers/admin_cron.php": "sha256:a6f048f61d8c8b174fb7a8eb44041568c5b29ded5e7fd7272403069b9f7c6247",
-        "app/controllers/admin_dashboard.php": "sha256:7eb9b5a37bf3b815ee52175fc45cda0ec7ec88704c34e053a8093ff52dffe4b5",
+        "app/controllers/admin_dashboard.php": "sha256:8741d8e3890fff08c1686757174497c99098677f6c63c4bb63024331df450fd3",
         "app/controllers/admin_database_maintenance.php": "sha256:402b2a82e6e2ac64fb080c8468c4077bb970a5717d98085a935324c626f27564",
         "app/controllers/admin_diagnostics.php": "sha256:7db10237b1006f79eedfde216d01e9e79936d7582c038580e28413b9f5efa36b",
         "app/controllers/admin_duplicate_photos.php": "sha256:30da5725fb213259e0c0dd972c5b6cd9a2f7ffd78474246c0a656548cec38a61",
@@ -129,7 +129,7 @@
         "app/controllers/setup.php": "sha256:dcff0a72db9e245d5c0b744d8d78b90c19ee0803e77774fc360b8e037eeb9f9e",
         "app/controllers/shared_layout.php": "sha256:1098bedd3a44ec5d503f78ae4d4c89ddb0cdd67fbe1951521b3605eaedaea68d",
         "app/controllers/site_maintenance.php": "sha256:bb32c64f31b3cc9c41653930e6237a24fd5a6efad37e19d07ede62eaa0047b5f",
-        "app/controllers/smart_galleries.php": "sha256:3505e9211dc32d9ffb498dc662941f7bb9b8b97c897e9a0589a79619e7717dca",
+        "app/controllers/smart_galleries.php": "sha256:c9848ddb37944e35627f6a0df01a3616fae8925716e7e731b90af8a8bdf9c11f",
         "app/controllers/tags.php": "sha256:5f06d7f02f9aef7593d79cadd5ce6b649152e99164eebba6ec042f2df2de1a49",
         "app/controllers/telemetry.php": "sha256:7a8271daf5d69cc08852736cd7ff2a79c98a14f6554efebc6aaa89da69869f4a",
         "app/controllers/theme_assets.php": "sha256:34dc84ee0995f077ce0cb123c4b364167b3a52fa49a929d850518650f07460b6",

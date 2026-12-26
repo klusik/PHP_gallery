@@ -1019,24 +1019,6 @@ function cms_admin_seo_guard_settings(): void
 }
 
 /**
- * Backward-compatible wrapper for older controller/view code.
- *
- * @param bool $flightNavdataReady Flight navdata ready value.
- * @param array<string,mixed> $flightNavdataStatus Flight navdata status fields
- *     consumed by the view helper.
- * @return void Emits the navigation data maintenance card markup.
- */
-function render_admin_navdata_maintenance_card(
-    bool $flightNavdataReady,
-    array $flightNavdataStatus,
-): void {
-    view_render_admin_navdata_maintenance_card(
-        $flightNavdataReady,
-        $flightNavdataStatus,
-    );
-}
-
-/**
  * Refresh navigation data in place after authentication and CSRF checks.
  *
  * @return void Emits AJAX completion or the ordinary POST fallback.
