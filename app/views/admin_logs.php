@@ -141,40 +141,6 @@ function view_render_admin_log_empty(string $message): string
 }
 
 /**
- * Render the compact legacy Admin log row used by compatibility call sites.
- *
- * @param array<string,mixed> $entry Controller-prepared log entry.
- * @param string $contextJson Compact context JSON, or an empty string.
- * @return string Rendered table row.
- */
-function view_render_admin_log_legacy_row(
-    array $entry,
-    string $contextJson = '',
-): string {
-    return (
-        '<tr>'
-            . '<td>'
-            . e((string) ($entry['created_at'] ?? ''))
-            . '</td>'
-            . '<td>'
-            . e((string) ($entry['event_key'] ?? ''))
-            . '</td>'
-            . '<td>'
-            . e((string) ($entry['message'] ?? ''))
-            . (
-                $contextJson !== ''
-                    ? '<div class="muted">' . e($contextJson) . '</div>'
-                    : ''
-            )
-            . '</td>'
-            . '<td>'
-            . e((string) ($entry['username'] ?? ''))
-            . '</td>'
-            . '</tr>'
-    );
-}
-
-/**
  * Render live Admin log pagination from controller-prepared links.
  *
  * @param array<string,mixed> $viewModel Pagination presentation model.

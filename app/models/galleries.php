@@ -1760,24 +1760,6 @@ function gallery_model_find_by_folder_path_hash(string $folderPathHash): ?array
     return is_array($row) ? $row : null;
 }
 
-/**
- * Return nonempty stored gallery folder paths without additional normalization.
- *
- * @return list<string> Nonempty stored paths in unspecified database order; whitespace and duplicates are not removed.
- */
-function gallery_model_folder_paths(): array
-{
-    $rows = db()
-        ->query('SELECT folder_path FROM galleries')
-        ->fetchAll(\PDO::FETCH_COLUMN);
-    return array_values(array_filter(array_map('strval', $rows), /**
-     * Exclude only empty path values after converting fetched scalars to strings.
-     * @param string $path Stored folder path, not normalized by this filter.
-     * @return bool True for any nonempty string, including whitespace.
-     * @author Rudolf Klusal
-     */ static fn(string $path): bool => $path !== ''));
-}
-
 /** Mark one derived attachment snapshot unavailable before its source changes.
  * @param int $galleryId Persisted physical gallery identifier.
  * @param string $kind Attachment kind: `pdf` or `music`.
