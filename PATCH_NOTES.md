@@ -1,5 +1,26 @@
 # Patch notes
 
+## Version 1.16.10
+
+This maintenance release clarifies how maintainers authorize publication of
+a verified release draft.
+
+### Highlights
+
+- Documented that an explicit maintainer instruction to publish a specific
+  release authorizes the agent to publish its verified draft.
+
+### Technical Details
+
+- Aligned the release guide, lifecycle, qualification guide and CI agent
+  instructions. Publication requires a ready draft with the correct tag,
+  reviewed notes and complete verified attachments.
+
+### User Impact
+
+- Maintainers can authorize publication in one instruction. Gallery browsing
+  and administration behavior are unchanged.
+
 ## Version 1.16.9
 
 This maintenance release simplifies internal Gallery code and adds developer tooling for reviewing PHP dependencies.

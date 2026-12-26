@@ -3,7 +3,8 @@
 Normal release qualification is automatic after pushing `release/v_X.Y[.Z]`.
 The maintainer approves the resulting exact-Q PR once; automation merges and
 tags,
-while GitHub Release publication remains manual. The steps below describe the
+while GitHub Release publication follows the separate
+[draft publication authorization](RELEASE_LIFECYCLE.md#draft-publication). The steps below describe the
 retained local evidence/recovery utility, not additional required release steps.
 Follow [RELEASE_LIFECYCLE.md](RELEASE_LIFECYCLE.md) for exact-candidate hosted
 ownership and live acceptance. Source authoring feedback is covered in
