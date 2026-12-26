@@ -58,7 +58,6 @@ use function Gallery\Services\translation_interpolate;
 use function Gallery\Services\translation_load_language;
 use function Gallery\Views\view_render_admin_log_empty;
 use function Gallery\Views\view_render_admin_log_page_heading;
-use function Gallery\Views\view_render_admin_log_section_tabs;
 use function Gallery\Views\view_render_admin_logs_live;
 use function Gallery\Views\view_render_admin_log_incidents;
 use function Gallery\Services\admin_log_incident_buffer;
@@ -1918,21 +1917,6 @@ function admin_log_page_heading_view_model(string $activeSection): array
             ),
         ],
     ];
-}
-
-/**
- * Render server-backed Admin Logs subtabs.
- *
- * Compatibility wrapper retained for existing controller call sites.
- *
- * @param string $activeSection Current normalized subsection.
- * @return void Renders the Admin Logs subsection navigation.
- */
-function render_admin_log_section_tabs(string $activeSection): void
-{
-    view_render_admin_log_section_tabs(admin_log_page_heading_view_model(
-        $activeSection,
-    ));
 }
 
 /**

@@ -260,34 +260,6 @@ function viewer_collection_visible_state(
 }
 
 /**
- * Render one bounded move-up/down form without serializing the whole collection into every card.
- *
- * @param int $collectionId Owned collection identifier.
- * @param int $imageId Current visible image identifier.
- * @param string $direction Either up or down.
- * @param string $label Accessible action label.
- * @param string $className CSS class for the form.
- * @return void Render the prepared reorder form.
- */
-function viewer_collection_render_reorder_form(
-    int $collectionId,
-    int $imageId,
-    string $direction,
-    string $label,
-    string $className,
-): void {
-    \Gallery\Views\view_render_viewer_collection_reorder_form(
-        viewer_collection_reorder_view_model(
-            $collectionId,
-            $imageId,
-            $direction,
-            $label,
-            $className,
-        ),
-    );
-}
-
-/**
  * Build one bounded move-up/down form view model.
  *
  * @param int $collectionId Owned collection identifier.

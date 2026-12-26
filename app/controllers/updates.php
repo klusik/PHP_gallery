@@ -81,7 +81,6 @@ use function Gallery\Services\set_application_autoupdate_interval_seconds;
 use function Gallery\Services\t;
 use function Gallery\Services\admin_log_event;
 use function Gallery\Views\view_render_admin_update_page;
-use function Gallery\Views\view_render_update_job_card;
 use function Gallery\Views\view_render_update_patch_notes_fragment;
 use function Gallery\Views\view_render_update_release_summary;
 use function Gallery\Views\view_render_update_patch_notes_viewer;
@@ -385,26 +384,6 @@ function cms_update_job_view_model(
         );
     }
     return $job;
-}
-
-/**
- * Render the durable update-job card used by JavaScript and non-JavaScript flows.
- *
- * Compatibility wrapper retained for existing updater call sites and tests.
- *
- * @param array|null $job Safe job state or null when no job is active.
- * @param bool $installerEnabled Whether the built-in installer controls are enabled.
- * @return void Renders the durable update-job card.
- */
-function cms_render_update_job_card(
-    ?array $job,
-    bool $installerEnabled = true,
-): void {
-    view_render_update_job_card(
-        cms_update_job_view_model($job),
-        $installerEnabled,
-        csrf_field(),
-    );
 }
 
 /**
