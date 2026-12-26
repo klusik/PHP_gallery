@@ -99,16 +99,6 @@ function admin_log_completed_archive_cleanup_enabled(): bool
     return in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);
 }
 
-/** Persist the automatic completed archive cleanup preference.
- * @param bool $enabled Whether to enable scheduled completed ZIP expiry.
- * @return bool Persisted value.
- */
-function admin_log_completed_archive_set_cleanup_enabled(bool $enabled): bool
-{
-    set_app_setting('admin_log_archive_cleanup_enabled', $enabled ? '1' : '0');
-    return $enabled;
-}
-
 /** Return the configured completed archive retention window.
  * @return int Days, or zero when completed archives are retained forever.
  */
@@ -120,17 +110,6 @@ function admin_log_completed_archive_retention_days(): int
     ));
 }
 
-/** Persist a reviewed completed archive retention period.
- * @param int $days Requested period, zero for Forever.
- * @return int Persisted normalized period.
- */
-function admin_log_completed_archive_set_retention_days(int $days): int
-{
-    $normalized = admin_log_completed_archive_retention_normalize($days);
-    set_app_setting('admin_log_archive_retention_days', (string) $normalized);
-    return $normalized;
-}
-
 /** Normalize the explicit live-log processing policy, failing safely to archive.
  * @return string Either archive or delete.
  */
@@ -138,17 +117,6 @@ function admin_log_archive_retention_mode(): string
 {
     $mode = (string) app_setting('admin_log_retention_mode', 'archive');
     return in_array($mode, ['archive', 'delete'], true) ? $mode : 'archive';
-}
-
-/** Persist a reviewed live-log processing policy.
- * @param string $mode Requested archive or delete policy.
- * @return string Persisted normalized policy.
- */
-function admin_log_archive_set_retention_mode(string $mode): string
-{
-    $normalized = in_array($mode, ['archive', 'delete'], true) ? $mode : 'archive';
-    set_app_setting('admin_log_retention_mode', $normalized);
-    return $normalized;
 }
 
 /** Delete expired live rows after rechecking explicit policy and cutoff for each batch.

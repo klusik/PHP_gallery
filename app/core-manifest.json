@@ -1,6 +1,6 @@
 {
     "version": "1.16.10",
-    "generated_at": "2026-12-26T15:15:48+00:00",
+    "generated_at": "2026-12-26T15:35:49+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -297,10 +297,10 @@
         "app/services/admin_log_archive_admission.php": "sha256:564ac73bf3811206fd85d10e2c3ce3792951915135a0dd288204ff89d6d513b2",
         "app/services/admin_log_archive_jobs.php": "sha256:84b077bbbfb7163867443228409b6948610b61e72b623ea80b1056d828b4bffc",
         "app/services/admin_log_archive_orphans.php": "sha256:ef58b93237d92e622e2a66455ffd08b215030b216e5822a1c74b8af3f2e320e6",
-        "app/services/admin_log_archive_retention.php": "sha256:854afa09420e2482305588df477140732a9fe84d60ae83efed3f3d513f99c206",
+        "app/services/admin_log_archive_retention.php": "sha256:105be3255bcbffac775cabf92a9e097dcd6424ef94d8a86b2c155943f7d5216c",
         "app/services/admin_log_archive_scheduler.php": "sha256:f2037a7c8260410632a8a7c96c428ccbc2266948c84d3526301595351d632b13",
         "app/services/admin_log_archive_segment_retention.php": "sha256:2b164984614e6e4d93decce793331b43715471758b0bbe8f72e1b44dc682df18",
-        "app/services/admin_log_archives.php": "sha256:451dec7449fb86f4c6c2626cd84bd0164637e491918850af80e956bc7257e913",
+        "app/services/admin_log_archives.php": "sha256:a0b1f14310b877f316f6d1bc1db0a0b01a675b23e1960c4025579d631409229a",
         "app/services/admin_log_export_jobs.php": "sha256:3da725a898ad4cb226ecd2639f1c22b9fce7e852f1a10cb6edfde77bfd72ad78",
         "app/services/admin_log_export_jobs/storage.php": "sha256:c36789e32904d4f97389330c3c1b54e95443773e4be7c34f950fa0988530668d",
         "app/services/admin_log_export_jobs/worker.php": "sha256:c9fc8290f343694d5a458ab57939c6c0fe9f854856ebe45f0be57057d6adc98c",

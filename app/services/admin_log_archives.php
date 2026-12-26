@@ -271,21 +271,6 @@ function admin_log_archive_retention_days(): int
 }
 
 /**
- * Persist the Admin log live-retention choice and make the next archive check due.
- *
- * @param int $days Requested retention days.
- * @return int Persisted supported value.
- */
-function admin_log_archive_set_retention_days(int $days): int
-{
-    $result = admin_log_archive_save_policy($days, null, false, null, null);
-    if (!$result['ok']) {
-        throw new RuntimeException('Admin log archive policy is busy.');
-    }
-    return (int) $result['retention_days'];
-}
-
-/**
  * Return the persistent archive root directory.
  *
  * The directory is application data rather than cache because archived logs are
