@@ -28,6 +28,7 @@ namespace Gallery\Tools\SymbolCatalogue;
  *     declaration_lines:int,runtime_contexts:list<string>,incoming_executable:int,
  *     incoming_other:int,owned_unresolved:int,ambiguous_incoming:int,cycles:int,
  *     contract_files?:list<string>,contract_file_count?:int,contract_members_truncated?:bool,
+ *     contract_symbol_file_count?:int,contract_matches?:list<array{path:string,kind:'symbol'|'source_path'}>,
  *     truncated:bool
  * }>,group_count:int,truncated:bool} Ranked group page and unbounded group count.
  */
@@ -115,9 +116,19 @@ function componentReview(array $index, array $eligible, int $limit, int $memberL
     foreach ($rows as &$row) {
         if ($contractRoot !== null) {
             $probedMembers = array_slice($row['members'], 0, min($memberLimit, DEFAULT_LIMIT));
-            $files = reviewContractFiles($contractRoot, $index['symbols'], $probedMembers);
-            $row['contract_files'] = array_slice($files, 0, $memberLimit);
-            $row['contract_file_count'] = count($files);
+            $hints = reviewContractFiles($contractRoot, $index['symbols'], $probedMembers);
+            $symbolFiles = array_keys($hints['symbol_files']);
+            $prioritized = [...$symbolFiles, ...array_diff($hints['files'], $symbolFiles)];
+            $row['contract_files'] = array_slice($hints['files'], 0, $memberLimit);
+            $row['contract_file_count'] = count($hints['files']);
+            $row['contract_symbol_file_count'] = count($symbolFiles);
+            $row['contract_matches'] = array_map(
+                static fn (string $path): array => [
+                    'path' => $path,
+                    'kind' => isset($hints['symbol_files'][$path]) ? 'symbol' : 'source_path',
+                ],
+                array_slice($prioritized, 0, $memberLimit),
+            );
             $row['contract_members_truncated'] = count($probedMembers) < $row['size'];
         }
         $row['members'] = array_slice($row['members'], 0, $memberLimit);
@@ -133,18 +144,36 @@ function componentReview(array $index, array $eligible, int $limit, int $memberL
  * @param string $root Checkout whose working source is searched.
  * @param array<string,array<string,mixed>> $symbols Fresh symbol records indexed by occurrence ID.
  * @param list<string> $members Bounded occurrence IDs for this group.
- * @return list<string> Sorted test, documentation and lifecycle file paths with possible contract references.
+ * @return array{files:list<string>,symbol_files:array<string,true>} Sorted possible contract files and the subset that mentions a symbol name.
  */
 function reviewContractFiles(string $root, array $symbols, array $members): array
 {
-    $patterns = [];
+    $paths = $names = [];
     foreach ($members as $id) {
         $symbol = $symbols[$id];
-        $patterns[$symbol['path']] = true;
+        $paths[$symbol['path']] = true;
         $short = basename(str_replace(['\\', '::'], '/', $symbol['name']));
         if (preg_match('/^[a-z_][a-z0-9_]*$/iD', $short)) {
-            $patterns[$short] = true;
+            $names[$short] = true;
         }
+    }
+    return [
+        'files' => contractPatternFiles($root, $paths + $names),
+        'symbol_files' => array_fill_keys(contractPatternFiles($root, $names), true),
+    ];
+}
+
+/**
+ * Find tracked contract files containing any given literal.
+ *
+ * @param string $root Checkout whose working source is searched.
+ * @param array<string,true> $patterns Source paths or short declaration names to match.
+ * @return list<string> Sorted matching file paths, empty when no pattern matches.
+ */
+function contractPatternFiles(string $root, array $patterns): array
+{
+    if ($patterns === []) {
+        return [];
     }
     $arguments = ['grep', '-zilFw'];
     foreach ($patterns as $pattern => $_) {

@@ -335,7 +335,7 @@ try {
     }
     SOURCE);
     file_put_contents($fixture . '/tests/source-assertions.md', "Check app/fixture.php retains its source contract.\n");
-    file_put_contents($fixture . '/README.md', "The fixture invokes zipWriter.\n");
+    file_put_contents($fixture . '/zz-symbol.md', "The fixture invokes zipWriter.\n");
     git($fixture, ['init', '-q']);
     git($fixture, ['add', '.']);
     git($fixture, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture']);
@@ -524,11 +524,19 @@ try {
     $zip = query($other, 'review', 'zip', $scope + ['group-by' => 'component', 'contracts' => 'yes', 'member-limit' => '2'])[1];
     catalogueAssert($zip['total'] === 2 && $zip['group_count'] === 1 && $zip['rows'][0]['size'] === 2
         && $zip['rows'][0]['cycles'] === 1 && $zip['rows'][0]['incoming_executable'] === 0
-        && $zip['rows'][0]['contract_files'] === ['README.md', 'tests/source-assertions.md'],
-        'Projected cycle or tracked symbol/source-file contract hints are missing.');
+        && $zip['rows'][0]['contract_files'] === ['tests/source-assertions.md', 'zz-symbol.md']
+        && $zip['rows'][0]['contract_matches'] === [
+            ['path' => 'zz-symbol.md', 'kind' => 'symbol'],
+            ['path' => 'tests/source-assertions.md', 'kind' => 'source_path'],
+        ] && $zip['rows'][0]['contract_symbol_file_count'] === 1,
+        'Projected cycle or prioritized tracked symbol/source-file contract hints are missing.');
     $single = query($other, 'review', 'zipFront', $scope + ['group-by' => 'component', 'contracts' => 'yes'])[1]['rows'][0];
     catalogueAssert($single['size'] === 1 && $single['cycles'] === 0 && $single['incoming_executable'] === 1
         && $single['contract_files'] === ['tests/source-assertions.md'], 'Filtered-out call edge or exact contract boundary was lost.');
+    $limitedHints = query($other, 'review', 'zipWriter', $scope + ['group-by' => 'component', 'contracts' => 'yes', 'member-limit' => '1'])[1]['rows'][0];
+    catalogueAssert($limitedHints['contract_files'] === ['tests/source-assertions.md']
+        && $limitedHints['contract_matches'] === [['path' => 'zz-symbol.md', 'kind' => 'symbol']]
+        && $limitedHints['contract_file_count'] === 2, 'The display bound must prioritize direct symbol hints.');
     $emptyHints = query($other, 'review', 'duplicateFactory', $scope + ['group-by' => 'component', 'contracts' => 'yes'])[1];
     catalogueAssert($emptyHints['rows'] !== [] && $emptyHints['rows'][0]['contract_files'] === [],
         'A Git grep no-match result must be a successful empty contract hint.');

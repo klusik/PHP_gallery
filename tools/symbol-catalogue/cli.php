@@ -514,8 +514,8 @@ function output(array $result, bool $machine): void
             foreach ($row['members'] as $id) {
                 echo '  ', $id, "\n";
             }
-            foreach ($row['contract_files'] ?? [] as $path) {
-                echo '  contract hint: ', $path, "\n";
+            foreach ($row['contract_matches'] ?? [] as $match) {
+                echo '  contract hint (', $match['kind'], '): ', $match['path'], "\n";
             }
         } elseif (isset($row['members'])) {
             echo $row['size'], ' symbols · ', $row['matching_size'], ' matching', $row['truncated'] ? ' (truncated)' : '', "\n";
