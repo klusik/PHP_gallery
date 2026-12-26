@@ -48,7 +48,6 @@ use function Gallery\Services\app_settings_reset_request_cache;
 use function Gallery\Services\gallery_cover_selection_ids;
 use function Gallery\Services\gallery_cover_selection_schema_state;
 use function Gallery\Services\gallery_cover_selection_storage_valid;
-use function Gallery\Models\gallery_mutation_model_delete_dependency;
 use function Gallery\Models\gallery_mutation_model_delete_images;
 use function Gallery\Models\gallery_mutation_model_delete_subtree;
 use function Gallery\Models\gallery_mutation_model_delete_subtree_in_transaction
@@ -57,7 +56,6 @@ use function Gallery\Models\gallery_mutation_model_hierarchy_rows;
 use function Gallery\Models\gallery_mutation_model_image_ids_for_galleries;
 use function Gallery\Models\gallery_mutation_model_max_image_sort_order;
 use function Gallery\Models\gallery_mutation_model_move_images;
-use function Gallery\Models\gallery_mutation_model_null_dependency;
 use function Gallery\Models\gallery_mutation_model_subtree_ids;
 use function Gallery\Models\gallery_mutation_model_subtree_rows;
 use function Gallery\Models\gallery_mutation_model_sync_parent_map;
@@ -406,73 +404,6 @@ function gallery_image_ids_for_gallery_ids(array $galleryIds): array
     );
 
     return gallery_mutation_model_image_ids_for_galleries($galleryIds);
-}
-
-/**
- * Delete rows matching one id column when the table and column exist.
- *
- * @param string $table Table name.
- * @param string $column Column name.
- * @param array<int> $ids Id values.
- * @return int Deleted row count.
- */
-function gallery_delete_rows_by_ids(
-    string $table,
-    string $column,
-    array $ids,
-): int {
-    // $ids stores unique positive ids accepted by this mutation.
-    $ids = array_values(array_unique(array_filter(
-        array_map('intval', $ids),
-        static fn(int $id): bool => $id > 0,
-    )));
-    if (!$ids) {
-        return 0;
-    }
-    if (!mutation_schema_optional_table_column_available(
-        'mutation.gallery_delete_dependency',
-        $table,
-        $column,
-        'gallery.delete_dependency_rows',
-    )) {
-        return 0;
-    }
-    return gallery_mutation_model_delete_dependency(
-        $table . '.' . $column,
-        $ids,
-    );
-}
-
-/**
- * Set nullable foreign-key references to NULL when the table and column exist.
- *
- * @param string $table Table name.
- * @param string $column Column name.
- * @param array<int> $ids Id values.
- * @return int Updated row count.
- */
-function gallery_null_rows_by_ids(
-    string $table,
-    string $column,
-    array $ids,
-): int {
-    // $ids stores unique positive ids accepted by this mutation.
-    $ids = array_values(array_unique(array_filter(
-        array_map('intval', $ids),
-        static fn(int $id): bool => $id > 0,
-    )));
-    if (!$ids) {
-        return 0;
-    }
-    if (!mutation_schema_optional_table_column_available(
-        'mutation.gallery_delete_dependency',
-        $table,
-        $column,
-        'gallery.null_dependency_rows',
-    )) {
-        return 0;
-    }
-    return gallery_mutation_model_null_dependency($table . '.' . $column, $ids);
 }
 
 /**
