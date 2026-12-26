@@ -122,7 +122,8 @@ foreach ([
 
 $canonicalCallSites = [
     'app/controllers/gallery_lightbox.php' => 'image_public_media_url($image, $gallery)',
-    'app/controllers/public_gallery_lightbox.php' => 'image_public_media_url($image, $gallery)',
+    // The lightbox shell delegates physical media URLs to the window route.
+    'app/controllers/public_gallery_lightbox.php' => null,
     'app/controllers/public_gallery_page.php' => 'image_public_media_url($image, $gallery)',
     'app/controllers/smart_galleries.php' => 'image_public_media_url($image, $source)',
 ];
@@ -132,11 +133,13 @@ foreach ($canonicalCallSites as $relative => $expectedCall) {
         !str_contains($source, "url_for('media', ['id' => \$image['id']])"),
         $relative . ' must not emit an unversioned legacy media URL.',
     );
-    $assert(
-        str_contains($source, $expectedCall),
-        $relative
-            . ' must use the canonical public media helper with the physical gallery context.',
-    );
+    if ($expectedCall !== null) {
+        $assert(
+            str_contains($source, $expectedCall),
+            $relative
+                . ' must use the canonical public media helper with the physical gallery context.',
+        );
+    }
 }
 
 foreach ([

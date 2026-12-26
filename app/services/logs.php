@@ -55,7 +55,6 @@ use function Gallery\Models\admin_log_model_group_hash_sql;
 use function Gallery\Models\admin_log_model_group_member_export_batch;
 use function Gallery\Models\admin_log_model_group_member_filter;
 use function Gallery\Models\admin_log_model_group_member_page;
-use function Gallery\Models\admin_log_model_group_member_rows;
 use function Gallery\Models\admin_log_model_group_member_summary;
 use function Gallery\Models\admin_log_model_grouped_count;
 use function Gallery\Models\admin_log_model_grouped_list;
@@ -106,15 +105,6 @@ const ADMIN_LOG_LIST_DEFAULT_LIMIT = 100;
  * Rationale: preserve the existing bounded default independently of raw-row details.
  */
 const ADMIN_LOG_GROUPED_LIST_DEFAULT_LIMIT = 100;
-
-/**
- * Bound rows fetched by the compatibility helper that expands grouped logs.
- * Type: integer. Units: raw log rows across requested groups.
- * Scope: admin_log_group_member_rows() calls that omit a limit.
- * Consumers: admin_log_attach_group_members() compatibility path.
- * Rationale: cap materialized member rows while interactive detail uses paginated ownership.
- */
-const ADMIN_LOG_GROUP_MEMBER_ROWS_DEFAULT_LIMIT = 500;
 
 /**
  * Administrative log service model.
@@ -975,68 +965,6 @@ function admin_log_small_group_clipboard_text(
         $text .= $chunk;
     }
     return $text;
-}
-
-/**
- * Return every log row that belongs to the requested grouped hashes.
- *
- * This compatibility helper is intentionally bounded. Interactive grouped log
- * details and exports use representative-row pagination instead, which prevents a
- * single noisy event from materializing an arbitrarily large result in PHP memory.
- *
- * @param list<string> $groupHashes Stable grouped-event hashes to expand.
- * @param int $limit Maximum number of raw rows returned across all groups; defaults to 500.
- * @return list<array<string,int|string|null>> Descending raw log rows matching the requested hashes.
- */
-function admin_log_group_member_rows(
-    array $groupHashes,
-    int $limit = ADMIN_LOG_GROUP_MEMBER_ROWS_DEFAULT_LIMIT,
-): array {
-    if ($groupHashes === [] || !admin_log_schema_ready()) {
-        return [];
-    }
-    return admin_log_model_group_member_rows($groupHashes, $limit);
-}
-
-/**
- * Attach grouped member rows to grouped summary entries.
- *
- * @param list<array{group_count?:int|string|null,group_hash?:string|null,...}> $logs Representative grouped log rows.
- * @return list<array{group_count?:int|string|null,group_hash?:string|null,group_members?:list<array{...}>,...}> The same rows with their fetched member rows attached when a group has multiple entries.
- */
-function admin_log_attach_group_members(array $logs): array
-{
-    // $groupHashes stores visible grouped hashes that need a member listing.
-    $groupHashes = [];
-    foreach ($logs as $entry) {
-        if (
-            (int) ($entry['group_count'] ?? 1) > 1
-            && !empty($entry['group_hash'])
-        ) {
-            $groupHashes[] = (string) $entry['group_hash'];
-        }
-    }
-    if ($groupHashes === []) {
-        return $logs;
-    }
-    // $groupMembers stores fetched member rows bucketed by grouped hash.
-    $groupMembers = [];
-    foreach (admin_log_group_member_rows($groupHashes) as $member) {
-        $groupHash = (string) ($member['group_hash'] ?? '');
-        if ($groupHash === '') {
-            continue;
-        }
-        if (!isset($groupMembers[$groupHash])) {
-            $groupMembers[$groupHash] = [];
-        }
-        $groupMembers[$groupHash][] = $member;
-    }
-    foreach ($logs as &$entry) {
-        $groupHash = (string) ($entry['group_hash'] ?? '');
-        $entry['group_members'] = $groupMembers[$groupHash] ?? [];
-    }
-    unset($entry);
-    return $logs;
 }
 
 /**

@@ -8,7 +8,7 @@
  * Module Type: Controller
  *
  * Purpose:
- *   Builds lightbox data attributes, vote markup, source nodes, and lightbox shell rendering.
+ *   Prepares lightbox data attributes and the lightbox shell.
  *
  * Responsibilities:
  *   - Validate and route incoming request data
@@ -51,8 +51,6 @@ use function Gallery\Core\db;
 use function Gallery\Core\e;
 use function Gallery\Core\gallery_public_url;
 use function Gallery\Core\image_alt_text;
-use function Gallery\Core\image_public_media_url;
-use function Gallery\Core\image_public_url;
 use function Gallery\Core\redirect_to;
 use function Gallery\Core\render_footer;
 use function Gallery\Core\register_public_browser_i18n_features;
@@ -105,12 +103,8 @@ use function Gallery\Services\gallery_lightbox_fetch_images;
 use function Gallery\Services\gallery_lightbox_image_position;
 use function Gallery\Services\gallery_lightbox_total_count;
 use function Gallery\Services\gallery_nsfw_requirement;
-use function Gallery\Services\gallery_voting_allowed;
 use function Gallery\Services\grant_gallery_public_access;
 use function Gallery\Services\grant_nsfw_guard_access;
-use function Gallery\Services\image_has_gps;
-use function Gallery\Services\image_map_point;
-use function Gallery\Services\image_nsfw_restricted;
 use function Gallery\Services\likely_gallery_destination_id;
 use function Gallery\Services\main_page_gallery_grid_settings;
 use function Gallery\Services\pagination_current_page;
@@ -125,7 +119,6 @@ use function Gallery\Services\public_gallery_media_manifest;
 use function Gallery\Services\public_gallery_listing_sql_fragment;
 use function Gallery\Services\public_gallery_metadata;
 use function Gallery\Services\public_home_search_enabled;
-use function Gallery\Services\public_image_display_title;
 use function Gallery\Services\public_responsive_thumbnail_loading_attributes;
 use function Gallery\Services\public_thumbnail_render_picture_html;
 use function Gallery\Services\public_thumbnail_rendering_mode;
@@ -136,7 +129,6 @@ use function Gallery\Services\public_render_profile_set_gallery;
 use function Gallery\Services\public_render_profile_span;
 use function Gallery\Services\public_render_profile_snapshot;
 use function Gallery\Services\public_render_profile_start;
-use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
 use function Gallery\Services\public_search_normalize_query;
 use function Gallery\Services\public_search_query_length;
 use function Gallery\Services\public_search_results;
@@ -164,15 +156,12 @@ use function Gallery\Services\description_overlay_public_overrides;
 use function Gallery\Services\image_map_card_location;
 use function Gallery\Services\thumbnail_picture_html;
 use function Gallery\Services\visitor_can_access_gallery;
-use function Gallery\Services\visitor_can_access_nsfw_content;
 use function Gallery\Views\view_gallery_description_markdown_excerpt;
 use function Gallery\Views\view_gallery_description_markdown_html;
 use function Gallery\Views\view_render_gallery_json_ld;
 use function Gallery\Views\view_render_public_seo_tags;
 use function Gallery\Views\view_lightbox_image_data_attributes;
 use function Gallery\Views\view_render_lightbox;
-use function Gallery\Views\view_render_lightbox_source_nodes;
-use function Gallery\Views\view_render_lightbox_vote_template;
 use function Gallery\Services\admin_log_event;
 
 /**
@@ -311,121 +300,6 @@ function lightbox_image_data_attributes(
         'quick_tag_enabled' => $quickTagEnabled,
         'quick_photo_tags' => $quickPhotoTags,
     ]);
-}
-
-/**
- * Render an inert vote template for hidden lightbox source nodes.
- *
- * Visible photo cards already contain the active gallery-card voting form. Hidden
- * pagination source nodes need the same server-rendered widget without creating
- * another live form on the page. The browser does not submit or bind controls
- * inside <template>, so the lightbox can safely clone it when that image opens.
- *
- * @param int $imageId Image identifier.
- * @param int $score Score value.
- * @param int $vote Vote value.
- * @param bool $votingAllowed Voting allowed value.
- * @return void Renders the inert vote form template.
- */
-function render_lightbox_vote_template(
-    int $imageId,
-    int $score,
-    int $vote,
-    bool $votingAllowed,
-): void {
-    // $voteFormHtml stores the exact same server-rendered widget used by visible gallery cards.
-    $voteFormHtml = render_vote_form_html(
-        $imageId,
-        $score,
-        $vote,
-        $votingAllowed,
-    );
-    view_render_lightbox_vote_template($voteFormHtml);
-}
-
-/**
- * Render hidden ordered lightbox data for paginated galleries.
- *
- * Pagination limits visible photo cards, but fullscreen navigation should still
- * move through the complete sorted gallery. These hidden nodes are metadata only
- * and do not affect the public grid layout.
- *
- * @param list<array{id:int|string,score?:int|string,title?:string,filename?:string,description?:string,width?:int|string,height?:int|string}> $allImages Ordered image rows for the complete gallery.
- * @param array{id:int|string,title?:string,slug?:string,folder_path?:string} $gallery Gallery whose access and URL context applies to the images.
- * @param bool $mapsAllowed Maps allowed value.
- * @param array<int,int> $votesById Vote values keyed by image ID.
- * @param array<int,list<array{id:int,name:string,slug:string}>> $quickTagsById Direct image tags keyed by image ID.
- * @param bool $quickTagEnabled Whether authorized administrators may quick-tag these photos.
- * @return void Renders hidden source metadata for eligible images.
- */
-function render_lightbox_source_nodes(
-    array $allImages,
-    array $gallery,
-    bool $mapsAllowed,
-    array $votesById,
-    array $quickTagsById = [],
-    bool $quickTagEnabled = false,
-): void {
-    $nodes = [];
-    foreach ($allImages as $image) {
-        if (
-            !current_user()
-            && image_nsfw_restricted($image, $gallery)
-            && !visitor_can_access_nsfw_content()
-        ) {
-            continue;
-        }
-        // Variable $mediaUrl stores this steps working value.
-        $mediaUrl = image_public_media_url($image, $gallery);
-        // Variable $imagePageUrl stores this steps working value.
-        $imagePageUrl = image_public_url($image, $gallery);
-        // Hidden source nodes are metadata for fullscreen order only. Keep their
-        // preview empty so paginated galleries do not resolve a large thumbnail
-        // for every non-rendered image during normal page render.
-        $previewUrl = '';
-        // Variable $displayTitle stores this steps working value.
-        $displayTitle = public_image_display_title($image, $gallery);
-        // Variable $vote stores this steps working value.
-        $vote = $votesById[(int) $image['id']] ?? 0;
-        // Variable $imageMapPoint stores this steps working value.
-        $imageMapPoint = $mapsAllowed && image_has_gps($image)
-            ? public_render_profile_with_thumbnail_purpose('hidden source map metadata no thumb', static fn(): array => image_map_point(
-                $image,
-                $gallery,
-                false,
-            )) : null;
-        // $sourceAttribute stores a separate marker from visible cards so JavaScript can preserve the full image order.
-        $sourceAttribute = 'data-lightbox-source';
-        // $votingAllowed stores whether this hidden source needs a reusable server-rendered vote widget.
-        $votingAllowed = gallery_voting_allowed($gallery);
-        $nodes[] = [
-            'attributes' => lightbox_image_data_attributes(
-                $image,
-                $gallery,
-                $mediaUrl,
-                $previewUrl,
-                $imagePageUrl,
-                $displayTitle,
-                (int) $image['score'],
-                $vote,
-                $imageMapPoint,
-                $sourceAttribute,
-                $votingAllowed,
-                null,
-                null,
-                null,
-                $quickTagEnabled,
-                $quickTagsById[(int) $image['id']] ?? [],
-            ),
-            'vote_form_html' => render_vote_form_html(
-                (int) $image['id'],
-                (int) $image['score'],
-                $vote,
-                $votingAllowed,
-            ),
-        ];
-    }
-    view_render_lightbox_source_nodes($nodes);
 }
 
 /**

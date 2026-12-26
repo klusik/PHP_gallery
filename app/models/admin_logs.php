@@ -836,44 +836,6 @@ function admin_log_model_group_member_summary(
 }
 
 /**
- * Return raw rows belonging to the requested grouped hashes.
- * @param list<string> $groupHashes Group hashes whose raw rows are requested.
- * @param int $limit Maximum rows returned before the model safety clamp.
- * @return list<array<string,int|string|null>> Descending raw rows matching the requested group hashes.
- */
-function admin_log_model_group_member_rows(
-    array $groupHashes,
-    int $limit,
-): array {
-    $normalized = [];
-    foreach ($groupHashes as $groupHash) {
-        $groupHash = trim((string) $groupHash);
-        if ($groupHash !== '')
-            $normalized[$groupHash] = true;
-    }
-    $hashes = array_keys($normalized);
-    if ($hashes === [])
-        return [];
-    $hashSql = admin_log_model_group_hash_sql('l');
-    $sql =
-        'SELECT l.*, u.username, '
-        . $hashSql
-        . ' AS group_hash FROM admin_logs l'
-        . ' LEFT JOIN users u ON u.id = l.user_id'
-        . ' WHERE '
-        . $hashSql
-        . ' IN ('
-        . implode(', ', array_fill(0, count($hashes), '?'))
-        . ')'
-        . ' ORDER BY l.created_at DESC, l.id DESC'
-        . ' LIMIT '
-        . max(1, min(2000, $limit));
-    $stmt = db()->prepare($sql);
-    $stmt->execute($hashes);
-    return $stmt->fetchAll();
-}
-
-/**
  * Return every Admin log row for full exports.
  * @return list<array<string,int|string|null>> All raw log rows joined with usernames in chronological order.
  */
