@@ -158,14 +158,13 @@ slots. Canceled slots remain active until their promises settle. Neither queue
 cancellation nor a new foreground generation can cancel a shared decode while
 another current consumer still owns it.
 
-The window contains up to four previews per direction. On eligible desktop
-connections, fullscreen queues the two immediate previews first, then the
-original in the latest navigation direction, farther previews and the
-opposite original. Reversing direction reorders that same window. The queue
-limits speculative originals to one active slot, leaving capacity for
-previews. Save-Data, slow connections and mobile viewport policy reduce the
-preview window and suppress speculative originals. Foreground navigation can
-still acquire its requested original. Missing metadata uses the existing
+The window contains up to four previews per direction. Manual fullscreen
+queues one original per direction, behind the previews and only after the
+current photo's foreground preparation settles. The latest navigation
+direction ranks its original first. The queue permits one active speculative
+original. Save-Data and slow connections suppress speculative originals.
+On mobile the explicit fullscreen mode admits originals under the smaller
+resource budget. Slideshow retains its own lookahead policy. Missing metadata uses the existing
 authorized range endpoint, deduplicated by range. Preview speculation uses
 separately authorized preview URLs. Both public thumbnail renderers feed
 this same card-source adapter.
@@ -188,12 +187,18 @@ attempt has an eight-second load/decode deadline, with at most one four-second
 foreground retry. A preparation lease protects a required resource through
 cache settlement and presentation handoff, including the automatic lookahead
 hold. The live and fading layers account for the separate compositor reserve.
-Explicit zoom still assigns the displayed original in the input task and
-forgets the old cache key before mutating the live node. An owned error restores
-the authorized preview and clears progress. Fullscreen entry can adopt a
+Explicit zoom starts or joins the tracked original in the input task and
+retains the decoded preview until installation. An owned error leaves the
+authorized preview visible and clears foreground loading. Fullscreen entry can adopt a
 tracked same-photo load within the shared 12-second wait budget. A terminal
 manual promotion keeps the existing frame. A terminal slideshow preparation
 exits playback and displays the owned recovery status.
+
+Tracked loads drain cacheable responses into the browser's HTTP cache before
+native image decode. A response declaring `no-store` or `Vary: *` is decoded
+natively from an object URL using its unchanged response bytes. The resource
+owner preserves the authorized URL identity on that node and revokes the
+temporary URL when load and decode settle. No transformed raster is created.
 
 The cache uses 12 desktop and six mobile reusable entries. Its estimated byte
 budget is 256 MiB by default, 384 MiB on desktops reporting at least 8 GiB of
@@ -276,7 +281,7 @@ Use hosted [Lightbox browser owner](../tests/lightbox_race_browser_test.mjs) at 
 
 - Exercise crop/aspect/manual and automatic handoff, mixed axes and captions, true native/CSS fullscreen and touch, Smart/physical metadata, 320/390 px and rotating mobile. The screenshot fixture pauses real decode acknowledgment, verifies actual outgoing/incoming geometry outside both photo boxes with equal raster scaling, compares flat 5×5 patches within one 8-bit channel value and keeps per-frame opacity/paint evidence plus failure PNG/geometry/RGB. Preserve same transparent isolated figure and `#050505` backing. Smart source link unchanged does not mutate DOM; update destination/name in place when changed. Isolated styles do not prove authenticated Theme/Safari/GPU/device behavior.
 - Review current Chromium/Edge, Firefox, Safari/WebKit where available and actual iPhone Safari/Chrome and Android Chrome. Exercise 100%/400% bounds, 125/200/400% hit targets, pointer alignment through repeated 120 ms zoom, drag/pinch, independent Command+wheel, Ctrl+physical pinch, Safari GestureEvents, outside-stage activity and cancelled/two-to-one finger handoff. Preserve one-finger swipe only at fitted mode and map/view focus returns. Use public/Admin, password/share and direct/paginated routes; narrow controls keep 44px and never cover keyboard/hit targets.
-- Compare protected deliberate source promotion with actual network throttling. Expect numeric transferred/total progress for tracked responses with a known size. Manual fullscreen foreground originals prepared by the native image loader use indeterminate progress in the same stage, independent of HUD visibility. Verify the indicator clears on promotion, failure, cancellation and superseding navigation. Keep decoded preview while busy, no adjacent original prefetch, exact stale fences/later reset, safe fallback and no leaked requests/listeners/pointer/decoded cache/history. Use `presentation=1&presentation_music=0` or verify soundtrack off for image-only observation. Separately test navigation/music behavior when enabled.
+- Compare deliberate zoom and manual fullscreen promotion with controlled streaming. For an identity-encoded response with a valid length, the stage indicator shows received bytes as a percentage. Encoded responses and missing lengths remain indeterminate until completion. Keep 100% visible through native decode and installation. Assert that an adjacent slot turns green only while its exact decoded original remains reusable. Check both tracks after navigation and eviction, with the HUD hidden, and keep prepared previews usable during an unfinished original. Measure server transfers and bytes, including cache-disabled or non-cacheable responses. Use `presentation=1&presentation_music=0` for image-only observation and separately exercise music-enabled navigation.
 - A fullscreen split reserves a presentation generation before waiting for gallery data, Leaflet or layout. The map toggle also closes pending presentations. Photo commits supersede pending work unless popup navigation retains the split. Shared payload requests stay available to other consumers. Unavailable state and teardown invalidate stale callbacks, and map and observer disposal detach ownership before releasing resources.
 - Exercise current/off-page markers, fallback canonical photo-page URL with scripting off, repeated loaded marker without a new target request, held lookup and rapid switch/close. Split map remains mounted for fullscreen photo changes and hides on first exit to normal Lightbox; later Escape closes, restores opener and M remains scoped. Verify header/footer/Theme with real cascade and device/assistive gaps reported. On a parent gallery with no capable photos, two side-panel create/delete cycles must update in place without early-return hidden-cleanup errors. No fixture or CSS-only approval closes installed, Safari physical gestures or broader GPU evidence.
 
@@ -314,16 +319,11 @@ above the transformed media layer for hit
 testing.
 
 At exactly 100%, passive quality selection may choose a larger authorized
-candidate for a large or high-DPI stage. Any
-deliberate zoom above 100% must synchronously assign the already-authorized
-active card `data-full-src` to the live
-`data-lightbox-img` in that same input task. It must not wait for fullscreen,
-resize, a debounce, detached decode,
-`requestAnimationFrame`, or another mode transition. Cancel pending preview
-cross-fades first, keep navigation/quality
-tokens scoped to the current image, restore the protected preview on failure,
-and never prefetch neighboring originals
-merely because the active photo is zoomed.
+candidate for a large or high-DPI stage. Deliberate zoom above 100% starts
+or joins the active card's authorized `data-full-src` transfer in the input
+task. It preserves current geometry, cancels preview cross-fades, and keeps
+the decoded preview until the token-owned replacement can be installed.
+Zoom alone does not admit adjacent originals.
 
 After changing zoom markup, geometry, quality promotion, fullscreen CSS, or
 event routing, run the seven PHP

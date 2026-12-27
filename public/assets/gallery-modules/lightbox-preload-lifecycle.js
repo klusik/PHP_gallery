@@ -84,11 +84,11 @@ const LIGHTBOX_PRELOAD_MAX_ACTIVE_ORIGINALS = 1;
  * module owns only queue generations, concurrency, scheduling, and cancellation;
  * it never selects media, changes the DOM, or owns foreground navigation tokens.
  *
- * @param {{signal:AbortSignal, preload:function(string, {signal:AbortSignal}, string):Promise<unknown>|unknown, concurrency:function():number, onError?:function(unknown, string):void, scheduler?:LightboxPreloadScheduler}} options Lifecycle owner signal, authorized preload operation, concurrency provider and optional scheduler/diagnostics hooks.
- * @returns {{enqueue:function(string, string, number=):void, rebase:function(Array<{src:string,reason:string,kind:'full'|'preview',width:number,height:number,priority:number}>):void, reset:function({abortActive?:boolean=}):void, dispose:function():void, generation:number, signal:AbortSignal, snapshot:function():{queued:number, queuedSources:number, active:number, generation:number, scheduled:boolean, disposed:boolean}}} Frozen queue lifecycle API.
+ * @param {{signal:AbortSignal, preload:function(string, {signal:AbortSignal}, string):Promise<unknown>|unknown, concurrency:function():number, canStartOriginal?:function():boolean, onError?:function(unknown, string):void, scheduler?:LightboxPreloadScheduler}} options Lifecycle owner signal, authorized preload operation, concurrency provider and optional scheduler/diagnostics hooks.
+ * @returns {{enqueue:function(string, string, number=):void, resume:function():void, rebase:function(Array<{src:string,reason:string,kind:'full'|'preview',width:number,height:number,priority:number}>):void, reset:function({abortActive?:boolean=}):void, dispose:function():void, generation:number, signal:AbortSignal, snapshot:function():{queued:number, queuedSources:number, active:number, generation:number, scheduled:boolean, disposed:boolean}}} Frozen queue lifecycle API.
  */
 export function createLightboxPreloadLifecycle(options) {
-    const {signal, preload, concurrency, onError = () => {}, scheduler = globalThis} = options;
+    const {signal, preload, concurrency, canStartOriginal = () => true, onError = () => {}, scheduler = globalThis} = options;
     // lightboxPreloadQueue holds nearby preview work so opening a photo does not start all downloads at once.
     const lightboxPreloadQueue = [];
     // lightboxQueuedSources prevents duplicate queued work while still allowing cached image reuse.
@@ -232,7 +232,7 @@ export function createLightboxPreloadLifecycle(options) {
             lightboxPreloadQueue.sort((a, b) => b.priority - a.priority || Number(b.kind === 'full') - Number(a.kind === 'full'));
             const nextIndex = lightboxPreloadQueue.findIndex((item) =>
                 item.kind === 'preview'
-                || activeOriginalPreloads < LIGHTBOX_PRELOAD_MAX_ACTIVE_ORIGINALS);
+                || (activeOriginalPreloads < LIGHTBOX_PRELOAD_MAX_ACTIVE_ORIGINALS && canStartOriginal()));
             if (nextIndex < 0) return;
             const [item] = lightboxPreloadQueue.splice(nextIndex, 1);
             lightboxQueuedSources.delete(item.src);
@@ -312,6 +312,7 @@ export function createLightboxPreloadLifecycle(options) {
     return Object.freeze({
         enqueue: queueDecodedLightboxPreload,
         rebase,
+        resume: scheduleLightboxPreloadDrain,
         reset: resetLightboxPreloadQueue,
         dispose,
         /** Current generation; reset advances it to invalidate stale queue entries. @returns {number} Monotonic generation for this lifecycle instance. */

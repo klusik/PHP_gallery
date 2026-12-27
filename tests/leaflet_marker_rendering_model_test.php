@@ -381,12 +381,12 @@ leaflet_marker_assert_contains(
 );
 leaflet_marker_assert_contains(
     $galleryEntrypoint,
-    './gallery-modules/lightbox-deferred.js?v=20261226-hdr-progress-v1',
+    './gallery-modules/lightbox-deferred.js?v=20261227-shared-full-progress-v1',
     'authenticated entrypoint cache revision',
 );
 leaflet_marker_assert_contains(
     $publicEntrypoint,
-    './gallery-modules/lightbox-deferred.js?v=20261226-hdr-progress-v1',
+    './gallery-modules/lightbox-deferred.js?v=20261227-shared-full-progress-v1',
     'public entrypoint cache revision',
 );
 leaflet_marker_assert_not_contains(

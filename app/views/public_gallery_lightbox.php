@@ -513,6 +513,11 @@ function view_render_lightbox(array $viewModel): void
         "\n                " . '<button type="button" class="lightbox-nav lightbox-previous lightbox-hud" data-lightbox-action="previous" aria-label="'
             . e(t('lightbox.previous_image', 'Previous image'))
             . '">&lt;</button>';
+    echo '<template data-lightbox-neighbor-icon="-1">'
+        . view_music_control_icon('previous-photo')
+        . '</template><template data-lightbox-neighbor-icon="1">'
+        . view_music_control_icon('next-photo')
+        . '</template>';
     echo
         "\n\n                <!-- Image stage and progressive loading -->\n"
             . '                <figure>'
@@ -685,7 +690,7 @@ function view_render_lightbox(array $viewModel): void
 
 /**
  * Return one conventional compact player symbol from the fixed presentation set.
- * @param string $action Fixed playback, download, search, add or editor action symbol.
+ * @param string $action Fixed playback, neighboring photo, download, search, add or editor symbol.
  * @return string Decorative SVG markup; unknown actions return an empty string.
  */
 function view_music_control_icon(string $action): string
@@ -700,6 +705,10 @@ function view_music_control_icon(string $action): string
             . ' fill="currentColor" stroke="none"/>',
         'previous' => '<path d="M5 5v14m13-14L7 12l11 7Z"/>',
         'next' => '<path d="M19 5v14M6 5l11 7-11 7Z"/>',
+        'previous-photo' => '<path d="m6 8-4 4 4 4M9 15l4-4 4 4 2-2 3 3"/>'
+            . '<rect x="9" y="6" width="13" height="12" rx="2"/>',
+        'next-photo' => '<path d="m18 8 4 4-4 4M2 16l4-4 4 4 2-2 3 3"/>'
+            . '<rect x="2" y="6" width="13" height="12" rx="2"/>',
         'download' => '<path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/>',
         'upload' => '<path d="M12 16V3m-5 5 5-5 5 5M5 16v5h14v-5"/>',
         'share' => '<path d="M12 15V2m-5 5 5-5 5 5M7 11H4v10h16V11h-3"/>',
