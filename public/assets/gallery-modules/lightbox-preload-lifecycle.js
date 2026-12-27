@@ -84,11 +84,11 @@ const LIGHTBOX_PRELOAD_MAX_ACTIVE_ORIGINALS = 1;
  * module owns only queue generations, concurrency, scheduling, and cancellation;
  * it never selects media, changes the DOM, or owns foreground navigation tokens.
  *
- * @param {{signal:AbortSignal, preload:function(string, {signal:AbortSignal}, string):Promise<unknown>|unknown, concurrency:function():number, canStartOriginal?:function():boolean, onError?:function(unknown, string):void, scheduler?:LightboxPreloadScheduler}} options Lifecycle owner signal, authorized preload operation, concurrency provider and optional scheduler/diagnostics hooks.
- * @returns {{enqueue:function(string, string, number=):void, resume:function():void, rebase:function(Array<{src:string,reason:string,kind:'full'|'preview',width:number,height:number,priority:number}>):void, reset:function({abortActive?:boolean=}):void, dispose:function():void, generation:number, signal:AbortSignal, snapshot:function():{queued:number, queuedSources:number, active:number, generation:number, scheduled:boolean, disposed:boolean}}} Frozen queue lifecycle API.
+ * @param {{signal:AbortSignal, preload:function(string, {signal:AbortSignal}, string):Promise<unknown>|unknown, concurrency:function():number, canStartOriginal?:function():boolean, onSettled?:function():void, onError?:function(unknown, string):void, scheduler?:LightboxPreloadScheduler}} options Lifecycle owner signal, authorized preload operation, concurrency provider and optional scheduler/diagnostics hooks.
+ * @returns {{enqueue:function(string, string, number=):void, resume:function():void, hasPending:function(string):boolean, rebase:function(Array<{src:string,reason:string,kind:'full'|'preview',width:number,height:number,priority:number}>):void, reset:function({abortActive?:boolean=}):void, dispose:function():void, generation:number, signal:AbortSignal, snapshot:function():{queued:number, queuedSources:number, active:number, generation:number, scheduled:boolean, disposed:boolean}}} Frozen queue lifecycle API.
  */
 export function createLightboxPreloadLifecycle(options) {
-    const {signal, preload, concurrency, canStartOriginal = () => true, onError = () => {}, scheduler = globalThis} = options;
+    const {signal, preload, concurrency, canStartOriginal = () => true, onSettled = () => {}, onError = () => {}, scheduler = globalThis} = options;
     // lightboxPreloadQueue holds nearby preview work so opening a photo does not start all downloads at once.
     const lightboxPreloadQueue = [];
     // lightboxQueuedSources prevents duplicate queued work while still allowing cached image reuse.
@@ -265,6 +265,16 @@ export function createLightboxPreloadLifecycle(options) {
     }
 
     /**
+     * Check whether the queue still owns work for an exact authorized source.
+     * @param {string} src Exact source URL supplied to the current queue.
+     * @return {boolean} True for an active interest or a queued source.
+     */
+    function hasPending(src) {
+        const active = activeItems.get(src);
+        return lightboxQueuedSources.has(src) || Boolean(active && !active.controller.signal.aborted);
+    }
+
+    /**
      * Release one settled preload slot and schedule remaining work for a live owner.
      * @param {string} src Exact source URL for the settled queue item.
      * @param {LightboxActivePreload} record Identity of the active queue slot.
@@ -274,6 +284,13 @@ export function createLightboxPreloadLifecycle(options) {
         if (activeItems.get(src) === record) activeItems.delete(src);
         activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);
         if (record.item.kind === 'full') activeOriginalPreloads -= 1;
+        if (!disposed) {
+            try {
+                onSettled();
+            } catch (error) {
+                reportError(error, src);
+            }
+        }
     }
 
     /** Report a synchronous preload failure without letting diagnostics interrupt the queue.
@@ -313,6 +330,7 @@ export function createLightboxPreloadLifecycle(options) {
         enqueue: queueDecodedLightboxPreload,
         rebase,
         resume: scheduleLightboxPreloadDrain,
+        hasPending,
         reset: resetLightboxPreloadQueue,
         dispose,
         /** Current generation; reset advances it to invalidate stale queue entries. @returns {number} Monotonic generation for this lifecycle instance. */

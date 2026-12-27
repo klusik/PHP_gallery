@@ -73,7 +73,7 @@ function i18n(key, fallback, parameters = {}) {
 }
 export { setupTagSuggestions } from './tag-suggestions.js?v=20261214-stage5b-qualification-r3';
 import { currentLightboxVoteForm, syncLightboxVote, updateLightboxVoteButtons } from './lightbox-votes.js?v=20260512-modular-lightbox-v1-20261203-r1';
-import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20261227-shared-full-progress-v1';
+import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20261227-full-progress-idle-v1';
 import { createLightboxNavigationLifecycle } from './lightbox-navigation-lifecycle.js?v=20261006-lightbox-navigation-v1';
 import {
     createLightboxResourceLifecycle,
@@ -1125,6 +1125,8 @@ export function setupGalleryLightbox() {
     const adjacentProgress = [];
     let adjacentProgressStatus = null;
     let currentProgressStatus = null;
+    let lightboxProgressIdleTimer = null;
+    let lightboxProgressIdleHidden = false;
     if (stageLink instanceof HTMLElement) {
         qualityProgress = document.createElement('span');
         qualityProgress.className = 'lightbox-quality-progress';
@@ -1187,6 +1189,13 @@ export function setupGalleryLightbox() {
     const initialLoaderCount = overlay.querySelector('[data-lightbox-initial-loader-count]');
     // lightboxMeta stores state or configuration for the gallery front-end flow.
     const lightboxMeta = overlay.querySelector('.lightbox-meta');
+    // Keep the compact meter above the caption even when the HUD is hidden.
+    const progressCaptionObserver = qualityProgress && lightboxMeta && typeof ResizeObserver === 'function'
+        ? new ResizeObserver(([entry]) => {
+            const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight;
+            qualityProgress.style.setProperty('--lightbox-progress-caption-height', `${height}px`);
+        }) : null;
+    progressCaptionObserver?.observe(lightboxMeta);
     // lightboxDefaultTransitionDuration stores the quick manual viewer blend duration.
     const lightboxDefaultTransitionDuration = 80;
     // lightboxRapidNavigationThreshold skips blend waits when the visitor outruns decoding.
@@ -1239,6 +1248,13 @@ export function setupGalleryLightbox() {
     };
     // lightboxPreviewPreloadRadius limits how many nearby preview images are warmed after a photo opens.
     const lightboxPreviewPreloadRadius = 4;
+    /**
+     * Keep completed progress visible briefly before clearing the photo surface.
+     * Type: number. Units: milliseconds. Scope: idle manual fullscreen progress.
+     * Consumers: syncLightboxAdjacentProgress(). Rationale: allow the visitor to
+     * see completion without leaving status UI over the photograph.
+     */
+    const LIGHTBOX_PROGRESS_IDLE_HIDE_MS = 1800;
     /**
      * Warm one neighbor on each side of fullscreen and presentation photos.
      * Type: number. Units: photos per direction. Scope: explicit fullscreen and eligible presentation connections.
@@ -1358,6 +1374,7 @@ export function setupGalleryLightbox() {
         signal: controller.signal,
         scheduler: window,
         concurrency: lightboxPreloadConcurrency,
+        onSettled: syncLightboxAdjacentProgress,
         canStartOriginal: () => !isManualLightboxFullscreen() || lightboxSlideshowActive
             || (lightboxNavigation.phase === 'displayed' && !lightboxModePreparation
                 && !pendingLightboxQualitySource),
@@ -1711,9 +1728,11 @@ export function setupGalleryLightbox() {
         cards = [];
         clearPendingLightboxQualityUpgrade();
         if (lightboxModePreparation) cancelLightboxModePreparation();
+        progressCaptionObserver?.disconnect();
         qualityProgress?.remove();
         adjacentProgressStatus?.remove();
         currentProgressStatus?.remove();
+        clearLightboxProgressIdleTimer();
         clearLightboxNavigationPending();
         clearLightboxHudTimer();
         activeLightboxTransitionToken += 1;
@@ -3003,6 +3022,7 @@ export function setupGalleryLightbox() {
         preloadedSources.clear();
         lightboxPreloads.reset(options);
         lightboxResources?.setPreloadWindow([]);
+        syncLightboxAdjacentProgress();
     }
 
     /**
@@ -6733,20 +6753,35 @@ export function setupGalleryLightbox() {
     }
 
     /**
+     * Cancel the one pending fullscreen progress visibility deadline.
+     * @returns {void} Clears the timer without changing foreground or queue ownership.
+     */
+    function clearLightboxProgressIdleTimer() {
+        if (lightboxProgressIdleTimer === null) return;
+        window.clearTimeout(lightboxProgressIdleTimer);
+        lightboxProgressIdleTimer = null;
+    }
+
+    /**
      * Render the two exact authorized neighbor states for the displayed fullscreen photo.
      * @returns {void} Updates the existing stage progress surface without taking cache ownership.
      */
     function syncLightboxAdjacentProgress() {
         if (!qualityProgress) return;
         const photo = displayedLightboxPhoto;
-        const visible = Boolean(!overlay.hidden && photo && isManualLightboxFullscreen()
-            && !lightboxSlideshowActive && !lightboxPresentationIntro);
-        qualityProgress.classList.toggle('has-neighbor-progress', visible);
-        adjacentProgressStatus.hidden = !visible;
-        currentProgressStatus.hidden = overlay.hidden || overlay.matches('.is-initial-loading, .is-slideshow')
-            || (!visible && qualityProgress.hidden);
-        if (!visible) return;
-        qualityProgress.hidden = false;
+        const fullscreen = Boolean(!controller.signal.aborted && !overlay.hidden && photo
+            && isManualLightboxFullscreen() && !lightboxSlideshowActive && !lightboxPresentationIntro);
+        const foreground = overlay.matches('.is-quality-loading, .is-navigation-loading, .is-navigation-error');
+        if (!fullscreen) {
+            clearLightboxProgressIdleTimer();
+            lightboxProgressIdleHidden = false;
+            qualityProgress.classList.remove('has-neighbor-progress');
+            adjacentProgressStatus.hidden = true;
+            currentProgressStatus.hidden = overlay.hidden || qualityProgress.hidden
+                || overlay.matches('.is-initial-loading, .is-slideshow');
+            return;
+        }
+        let busy = foreground || Boolean(lightboxModePreparation);
         const descriptions = adjacentProgress.map(({item, fill, direction}) => {
             const index = normalizeLightboxIndex(photo.index + direction);
             const src = index === photo.index ? '' : cards[index]?.dataset.fullSrc;
@@ -6756,10 +6791,13 @@ export function setupGalleryLightbox() {
             const failed = Boolean(transfer?.failed);
             const decoding = cached === 'pending' && transfer?.complete;
             const downloading = cached === 'pending' && !decoding;
+            const queued = Boolean(src && !ready && !failed && cached !== 'pending'
+                && lightboxPreloads.hasPending(src));
+            busy ||= decoding || downloading || queued;
             const fraction = ready || decoding ? 1 : downloading && transfer?.total
                 ? Math.min(1, transfer.loaded / transfer.total) : 0;
             item.dataset.state = !src ? 'unavailable' : ready ? 'ready' : failed ? 'failed'
-                : decoding ? 'decoding' : downloading ? 'downloading' : 'queued';
+                : decoding ? 'decoding' : downloading ? 'downloading' : queued ? 'queued' : 'idle';
             fill.classList.toggle('is-indeterminate', Boolean(downloading && transfer && !transfer.total));
             fill.style.transform = downloading && transfer && !transfer.total ? '' : `scaleX(${fraction})`;
             const name = direction < 0
@@ -6773,9 +6811,27 @@ export function setupGalleryLightbox() {
                 : i18n('lightbox.dev.idle', 'Not prepared');
             return `${name} — ${status}`;
         });
+        if (busy) {
+            clearLightboxProgressIdleTimer();
+            lightboxProgressIdleHidden = false;
+        } else if (!lightboxProgressIdleHidden && lightboxProgressIdleTimer === null) {
+            const timer = window.setTimeout(() => {
+                if (lightboxProgressIdleTimer !== timer) return;
+                lightboxProgressIdleTimer = null;
+                lightboxProgressIdleHidden = true;
+                syncLightboxAdjacentProgress();
+            }, LIGHTBOX_PROGRESS_IDLE_HIDE_MS);
+            lightboxProgressIdleTimer = timer;
+        }
+
+        const visible = !lightboxProgressIdleHidden;
+        qualityProgress.classList.toggle('has-neighbor-progress', visible);
+        qualityProgress.hidden = !visible;
+        adjacentProgressStatus.hidden = !visible;
+        currentProgressStatus.hidden = !visible || overlay.matches('.is-initial-loading, .is-slideshow');
         const description = descriptions.join('. ');
         if (adjacentProgressStatus.textContent !== description) adjacentProgressStatus.textContent = description;
-        if (!overlay.matches('.is-quality-loading, .is-navigation-loading, .is-navigation-error')) {
+        if (visible && !foreground) {
             const src = photo.card.dataset.fullSrc;
             const complete = src && lightboxHasReadySource(src) ? 1 : 0;
             setLightboxQualityProgress(complete, complete);
@@ -6794,8 +6850,10 @@ export function setupGalleryLightbox() {
      * @returns {void} Updates queue and cache retention for authorized neighbor URLs.
      */
     function preloadAdjacentImages(index, fetchMissing = true) {
-        syncLightboxAdjacentProgress();
-        if (cards.length <= 1 || document.hidden) return;
+        if (cards.length <= 1 || document.hidden) {
+            syncLightboxAdjacentProgress();
+            return;
+        }
         const token = lightboxNavigation.generation;
         const items = new Map();
         const missing = new Map();
@@ -6836,6 +6894,7 @@ export function setupGalleryLightbox() {
         orderedSources.forEach((src) => preloadedSources.add(src));
         lightboxResources.setPreloadWindow(orderedSources);
         lightboxPreloads.rebase(orderedItems);
+        syncLightboxAdjacentProgress();
         if (!fetchMissing) return;
         missing.forEach((neighborIndex) => {
             fetchLightboxWindowAround(neighborIndex).then((loaded) => {
@@ -7385,6 +7444,7 @@ export function setupGalleryLightbox() {
         mode?.controller.abort();
         lightboxModePreparation = null;
         if (mode?.showProgress) setLightboxQualityLoading();
+        else if (mode) syncLightboxAdjacentProgress();
         if (mode && !overlay.hidden) lightboxPreloads.resume();
     }
 

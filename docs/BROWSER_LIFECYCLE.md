@@ -214,6 +214,13 @@ relevant neighbors and releases unpinned originals outside its current window.
 Close, context replacement and teardown revoke cache ownership. Hidden and idle
 expiry release unpinned settled entries through the resource owner.
 
+The fullscreen progress surface remains visible while foreground or adjacent
+original work is queued, transferring, decoding or installing. When it
+settles, the surface hides after a short readability delay independently of
+HUD activity. On narrow fullscreen stages, reserve the measured caption
+height independently of HUD visibility. New work cancels the hide deadline
+and reveals progress. Fullscreen exit and viewer teardown clear the timer.
+
 A retired detached load releases its listeners, source and application-owned
 node references even when native decode is still pending. The resource owner
 also runs the DOM removal lifecycle for a retired parentless image in a

@@ -889,9 +889,10 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 /* Navigation and quality promotion share one progress surface. Fast stepping therefore
    never falls back to the old center spinner while an adjacent preview is decoding. */
 .lightbox-quality-progress {
+    --lightbox-progress-caption-bottom: calc(max(0.8rem, env(safe-area-inset-bottom)) + var(--lightbox-progress-caption-height, 4.5rem));
     position: absolute;
     left: 50%;
-    bottom: 1.1rem;
+    bottom: var(--lightbox-progress-bottom, 1.1rem);
     z-index: 9;
     display: none;
     width: min(15.625rem, calc(100% - 2rem));
@@ -900,6 +901,9 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
     color: #fffdf8;
     text-shadow: 0 1px 3px #080c14;
     pointer-events: none;
+}
+.lightbox.is-mobile-fullscreen .lightbox-quality-progress.has-neighbor-progress {
+    --lightbox-progress-bottom: var(--lightbox-progress-caption-bottom);
 }
 .lightbox-quality-progress[hidden] {
     display: none !important;
@@ -1015,7 +1019,10 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 }
 @media (max-width: 560px) {
     .lightbox-quality-progress {
-        bottom: 0.8rem;
+        --lightbox-progress-bottom: 0.8rem;
+    }
+    .lightbox.is-fullscreen .lightbox-quality-progress.has-neighbor-progress {
+        --lightbox-progress-bottom: var(--lightbox-progress-caption-bottom);
     }
     .lightbox-quality-progress-metrics {
         gap: 0.7rem;

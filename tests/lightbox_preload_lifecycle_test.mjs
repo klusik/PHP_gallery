@@ -175,10 +175,14 @@ test('foreground preparation gates originals while nearby previews keep their sl
         ]);
         f.scheduler.run();
         assert.deepEqual(f.calls.map(call => call.src), ['next-preview']);
+        assert.equal(f.queue.hasPending('next-preview'), true);
+        assert.equal(f.queue.hasPending('next-full'), true);
         f.calls[0].resolve({});
         await settle();
         f.scheduler.run();
         assert.equal(f.queue.snapshot().active, 0);
+        assert.equal(f.queue.hasPending('next-preview'), false);
+        assert.equal(f.queue.hasPending('next-full'), true);
         f.policy.foregroundBusy = false;
         f.queue.resume();
         f.scheduler.run();
@@ -187,6 +191,9 @@ test('foreground preparation gates originals while nearby previews keep their sl
         await settle();
         f.scheduler.run();
         assert.deepEqual(f.calls.map(call => call.src), ['next-preview', 'next-full', 'previous-full']);
+        assert.equal(f.queue.hasPending('next-full'), false);
+        f.queue.reset();
+        assert.equal(f.queue.hasPending('previous-full'), false);
     } finally {
         f.owner.abort();
         await settle();

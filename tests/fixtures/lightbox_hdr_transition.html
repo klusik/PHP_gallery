@@ -728,6 +728,29 @@ License: MIT License (see LICENSE file in repository)
             fullRequestCount: fullRequests.length,
             dynamicRangeQuery: matchMedia('(dynamic-range: high)').matches,
             qualification: 'Source/geometry/lifecycle only; no physical HDR output claim.'};
+        if (mode === 'warm' && !reportHighDynamicRange) {
+            const readyNeighbors = () => [...qualityProgress().querySelectorAll('.lightbox-quality-neighbor')]
+                .every(item => item.dataset.state === 'ready');
+            await waitFor(readyNeighbors, 'both adjacent originals ready after a warmed step');
+            check(!qualityProgress().hidden, 'Finished work must briefly retain the progress surface');
+            await waitFor(() => qualityProgress().hidden, 'settled progress auto-hides in fullscreen');
+            check(box.classList.contains('is-fullscreen') && shows(nextCard, nextCard.dataset.fullSrc),
+                'Hiding settled progress must preserve fullscreen and the installed original');
+
+            const previousOriginal = nextCard.dataset.fullSrc;
+            const replacement = `${previousOriginal}&resume=1&hold`;
+            nextCard.dataset.fullSrc = replacement;
+            click('zoom-in');
+            await waitFor(async () => !qualityProgress().hidden
+                && (await mediaGate('hdr-pending', replacement)).pending === 1,
+            'new authorized original work reopens the idle progress surface');
+            check(shows(nextCard, previousOriginal),
+                'A held replacement must retain the current original');
+            await mediaGate('release-hdr', replacement);
+            await waitFor(() => shows(nextCard, replacement) && qualityProgress().hidden,
+                'replacement settled and progress hid again');
+            nextCard.dataset.fullSrc = previousOriginal;
+        }
         box.querySelector('[data-lightbox-action="close"]').click();
         data.closed = {hidden: box.hidden, transition: !!transitionImage()};
         if (ordinary.source !== '/__lightbox_hdr_media/preview.jpg') {
