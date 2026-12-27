@@ -1683,35 +1683,6 @@ function admin_log_export_group_header_text(
 }
 
 /**
- * Update one admin-log status through the constrained legacy predicate bridge.
- *
- * @param string $whereSql Legacy predicate, accepted only as `id = ?`.
- * @param list<int|string> $whereParams Single log identifier parameter.
- * @param string $status Target workflow status key.
- * @return int Number of rows updated (zero or one).
- */
-function admin_log_update_status_where(
-    string $whereSql,
-    array $whereParams,
-    string $status,
-): int {
-    // Compatibility bridge retained for historical internal callers. New code must
-    // use semantic status operations instead of passing SQL predicates across layers.
-    if (trim($whereSql) === 'id = ?' && count($whereParams) === 1) {
-        $logId = (int) $whereParams[0];
-        if ($logId <= 0) {
-            return 0;
-        }
-        return admin_log_model_update_status($logId, $status, now_sql())
-            ? 1
-            : 0;
-    }
-    throw new RuntimeException(
-        'Direct Admin log SQL predicates are no longer supported by the service layer.',
-    );
-}
-
-/**
  * Update one Admin log's workflow status, failing when the status, schema, or row update is invalid.
  *
  * @param int $logId Admin log identifier.

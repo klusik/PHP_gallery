@@ -715,20 +715,6 @@ function description_overlay_photo_schema_ready(): bool
     );
 }
 
-/** Refuse an explicit photo override write unless its storage is verified.
- * @param string $operation Stable operation name for diagnostics.
- * @return void Returns only when the column is available.
- * @throws PresentationSchemaUnavailableException When storage is missing/unknown.
- */
-function description_overlay_photo_assert_writable(string $operation): void
-{
-    presentation_schema_assert_write_available(
-        presentation_image_description_overlay_schema_status(),
-        $operation,
-        t('presentation.migration'),
-    );
-}
-
 /**
  * Refuse explicit preference writes before any database or filesystem effects.
  * @param string $operation Stable editor/import operation for safe diagnostics.

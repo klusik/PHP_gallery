@@ -233,19 +233,6 @@ function application_update_fetch_github_content(
 }
 
 /**
- * Read the remote version marker that identifies the newest branch version.
- *
- * @param string $branch Branch value.
- * @return list<array<string,mixed>> Candidate version records returned by the branch probe, or an empty list when none are available.
- */
-function application_update_remote_version_candidates(string $branch): array
-{
-    // $result stores the richer branch probe while preserving the legacy return shape for callers.
-    $result = application_update_remote_version_result($branch);
-    return (array) ($result['candidates'] ?? []);
-}
-
-/**
  * Use the legacy update HTTP timeout when the caller provides no deadline.
  * @var int
  * Units: seconds. Scope: one remote update request.
@@ -392,69 +379,6 @@ function application_update_remote_version_result(
         'budget_exhausted' =>
             application_update_remote_timeout_seconds($deadline, 12) < 1,
     ];
-}
-
-/**
- * Return the highest semantic version from remote version candidates.
- *
- * @param array<string,string> $versionCandidates Version markers keyed by
- *     remote file path.
- * @return string Text result for the caller.
- */
-function application_update_highest_version(array $versionCandidates): string
-{
-    // $highestVersion stores an intermediate value used by the surrounding gallery workflow.
-    $highestVersion = null;
-    foreach ($versionCandidates as $version) {
-        // $normalizedVersion stores an intermediate value used by the surrounding gallery workflow.
-        $normalizedVersion = application_update_normalize_version(
-            (string) $version,
-        );
-        if ($normalizedVersion === null) {
-            continue;
-        }
-        if (
-            $highestVersion === null
-            || version_compare($normalizedVersion, $highestVersion, '>')
-        ) {
-            // $highestVersion stores an intermediate value used by the surrounding gallery workflow.
-            $highestVersion = $normalizedVersion;
-        }
-    }
-
-    if ($highestVersion === null) {
-        throw new RuntimeException(
-            'Remote version candidates did not contain a valid version number.',
-        );
-    }
-
-    return $highestVersion;
-}
-
-/**
- * Return a readable label for the remote source that provided the selected version.
- *
- * @param array<string,string> $versionCandidates Version markers keyed by
- *     remote file path.
- * @param string $latestVersion Latest version value.
- * @return string Text result for the caller.
- */
-function application_update_version_source_label(
-    array $versionCandidates,
-    string $latestVersion,
-): string {
-    // $labels stores an intermediate value used by the surrounding gallery workflow.
-    $labels = [];
-    foreach ($versionCandidates as $source => $version) {
-        // $normalizedVersion stores an intermediate value used by the surrounding gallery workflow.
-        $normalizedVersion = application_update_normalize_version(
-            (string) $version,
-        );
-        if ($normalizedVersion === $latestVersion) {
-            $labels[] = (string) $source;
-        }
-    }
-    return implode(', ', $labels);
 }
 
 /**

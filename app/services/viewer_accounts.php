@@ -1340,16 +1340,6 @@ function current_viewer(): ?array
 }
 
 /**
- * Return true when the independent viewer principal is currently authenticated.
- *
- * @return bool True only when current_viewer() resolves a valid viewer session.
- */
-function viewer_is_authenticated(): bool
-{
-    return current_viewer() !== null;
-}
-
-/**
  * Revoke the current viewer session without logging out an administrator in the same PHP session.
  *
  * @return void
@@ -1574,20 +1564,6 @@ function viewer_account_suspend(int $viewerAccountId): bool
     return viewer_account_transition_status(
         $viewerAccountId,
         VIEWER_ACCOUNT_STATUS_SUSPENDED,
-    );
-}
-
-/**
- * Disable one viewer account and revoke all prior viewer authority.
- *
- * @param int $viewerAccountId Viewer account identifier.
- * @return bool True when disabled.
- */
-function viewer_account_disable(int $viewerAccountId): bool
-{
-    return viewer_account_transition_status(
-        $viewerAccountId,
-        VIEWER_ACCOUNT_STATUS_DISABLED,
     );
 }
 

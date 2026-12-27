@@ -1109,22 +1109,6 @@ function regenerate_gallery_image_public_slugs(int $galleryId): int
 }
 
 /**
- * Regenerate unique public slugs for every image in gallery order.
- *
- * @param PDO $pdo Active application database connection.
- * @return int Number of image records assigned a public slug.
- */
-function regenerate_image_public_slugs(PDO $pdo): int
-{
-    $images = public_path_model_image_regeneration_rows($pdo);
-    return public_path_model_apply_image_slugs(
-        image_public_slug_assignments($images),
-        now_sql(),
-        $pdo,
-    );
-}
-
-/**
  * Build deterministic gallery-local public image slug assignments.
  *
  * @param array<int,array<string,mixed>> $images Image rows in gallery/display order.

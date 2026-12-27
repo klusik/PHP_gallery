@@ -67,29 +67,6 @@ function admin_log_archive_admission_path(): string
 }
 
 /**
- * Read the durable retry fence without opening any archive payload.
- * @return int Unix time of the next admitted attempt, zero if no fence is present.
- */
-function admin_log_archive_admission_retry_at(): int
-{
-    $path = admin_log_archive_admission_path();
-    if (!is_file($path)) {
-        return 0;
-    }
-    $json = @file_get_contents($path, false, null, 0, ADMIN_LOG_ARCHIVE_ADMISSION_BYTES + 1);
-    if (!is_string($json) || strlen($json) > ADMIN_LOG_ARCHIVE_ADMISSION_BYTES) {
-        throw new RuntimeException('Archive attempt state unavailable.');
-    }
-    $state = json_decode($json, true);
-    if (($state['schema'] ?? null) !== 'php-gallery-archive-attempt-v1'
-        || !is_int($state['retry_not_before'] ?? null)
-    ) {
-        throw new RuntimeException('Archive attempt state invalid.');
-    }
-    return max(0, $state['retry_not_before']);
-}
-
-/**
  * Persist the snapshot and retry fence while holding the archive worker lease.
  * @param array<string,mixed> $snapshot Archive day, eligible bounds, IDs and row count.
  * @return void Returns after the attempt record has been published atomically.

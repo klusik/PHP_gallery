@@ -236,8 +236,14 @@ function query(string $root, string $command, string $subject, array $options): 
     if (isset($options['contracts']) && !$componentMode) {
         throw new \InvalidArgumentException('Use --contracts with review --group-by=component.');
     }
+    if (isset($options['contract-lines']) && !isset($options['contracts'])) {
+        throw new \InvalidArgumentException('Use --contract-lines with --contracts.');
+    }
     if (isset($options['component-id']) && !$componentMode) {
         throw new \InvalidArgumentException('Use --component-id with review --group-by=component.');
+    }
+    if (isset($options['unresolved-details']) && !$componentMode) {
+        throw new \InvalidArgumentException('Use --unresolved-details with review --group-by=component.');
     }
     if (isset($options['provenance']) && $command !== 'critical-edges') {
         throw new \InvalidArgumentException('Use --provenance with critical-edges.');
@@ -366,6 +372,8 @@ function query(string $root, string $command, string $subject, array $options): 
                         $memberLimit,
                         isset($options['contracts']) ? $root : null,
                         $options['component-id'] ?? [],
+                        isset($options['contract-lines']),
+                        isset($options['unresolved-details']),
                     ),
                     'uncertainty' => $index['coverage']['uncertainty'], 'root_gaps' => $index['coverage']['root_gaps'],
                 ]];
@@ -550,8 +558,20 @@ function output(array $result, bool $machine): void
             foreach ($row['members'] as $id) {
                 echo '  ', $id, "\n";
             }
+            if (isset($row['owned_unresolved_details'])) {
+                $details = $row['owned_unresolved_details'];
+                echo '  owned unresolved executable: ', $details['executable'], "\n";
+                foreach ($details['examples'] as $site) {
+                    echo '  unresolved site: ', $site['path'], ':', $site['line'], ' ',
+                        $site['kind'], '/', $site['reason'], "\n";
+                }
+            }
             foreach ($row['contract_matches'] ?? [] as $match) {
-                echo '  contract hint (', $match['kind'], '): ', $match['path'], "\n";
+                echo '  contract hint (', $match['kind'], '): ', $match['path'];
+                if (!empty($match['lines'])) {
+                    echo ':', implode(',', $match['lines']);
+                }
+                echo "\n";
             }
         } elseif (isset($row['members'])) {
             echo $row['size'], ' symbols · ', $row['matching_size'], ' matching', $row['truncated'] ? ' (truncated)' : '', "\n";
@@ -588,7 +608,8 @@ Options: --json --depth=N --limit=N --context=CONTEXT --kind=KIND
          --source-context=CONTEXT --runtime-context=CONTEXT|test-only
          --reference-context=CONTEXT --incoming=none|known
          --group-by=directory|file|component --member-limit=N --orphans-only
-         --contracts --component-id=ID (review --group-by=component only, ID repeatable)
+         --contracts [--contract-lines] --component-id=ID (grouped component review, ID repeatable)
+         --unresolved-details (grouped component review)
 Exit: 0 success, 1 no exact match, 2 usage, 3 ambiguity, 4 missing/stale, 5 analysis or I/O error.
 
 HELP;
@@ -602,7 +623,7 @@ try {
         if ($argument === '--json') {
             continue;
         }
-        if (in_array($argument, ['--unresolved', '--orphans-only', '--contracts'], true)) {
+        if (in_array($argument, ['--unresolved', '--orphans-only', '--contracts', '--contract-lines', '--unresolved-details'], true)) {
             $options[substr($argument, 2)] = 'yes';
             continue;
         }

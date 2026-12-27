@@ -600,7 +600,7 @@ function thumbnail_maintenance_notice_is_dismissed(array $summary): bool
         return false;
     }
 
-    // $currentInventory stores the current fingerprint supplied by thumbnail_maintenance_summary().
+    // $currentInventory stores the fingerprint in the maintenance result or the live inventory.
     $currentInventory = (string) (
         $summary['inventory_fingerprint'] ?? thumbnail_inventory_fingerprint()
     );

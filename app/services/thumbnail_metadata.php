@@ -378,51 +378,6 @@ function thumbnail_metadata_relative_path(
 }
 
 /**
- * Return a compact source EXIF and GPS summary already stored on the image row.
- *
- * @param array<string,mixed> $image Image row containing the compact stored EXIF and GPS fields.
- * @return ?string Text result for the caller.
- */
-function thumbnail_metadata_source_exif_json(array $image): ?string
-{
-    $keys = [
-        'exif_taken_at',
-        'exif_camera_make',
-        'exif_camera_model',
-        'exif_lens_model',
-        'exif_focal_length',
-        'exif_aperture',
-        'exif_exposure_time',
-        'exif_iso',
-        'gps_lat',
-        'gps_lng',
-        'gps_altitude',
-        'gps_extracted_at',
-    ];
-
-    $summary = [];
-    foreach ($keys as $key) {
-        if (
-            array_key_exists($key, $image)
-            && $image[$key] !== null
-            && $image[$key] !== ''
-        ) {
-            $summary[$key] = $image[$key];
-        }
-    }
-
-    if (!$summary) {
-        return null;
-    }
-
-    $json = json_encode(
-        $summary,
-        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-    );
-    return is_string($json) ? $json : null;
-}
-
-/**
  * Return source metadata used for validating durable thumbnail rows.
  *
  * @param array<string,mixed> $image Persisted image row with source dimensions and EXIF fields.

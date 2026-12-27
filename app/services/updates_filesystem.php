@@ -818,80 +818,6 @@ function application_update_remove_obsolete_managed_paths(
 }
 
 /**
- * Remove stale ZIP files and temporary update extraction folders from cache.
- *
- * @param string $root Root value.
- * @param string $activeBackupPath Active backup path filesystem path.
- * @return array{zip_files_removed:int,temporary_paths_removed:list<string>} Removed ZIP count and project-relative temporary paths.
- */
-function application_update_clean_cache_artifacts(
-    string $root,
-    string $activeBackupPath = '',
-): array {
-    // $cacheRoot stores the cache directory whose generated archives can be safely cleaned.
-    $cacheRoot = $root . '/cache';
-    if (!is_dir($cacheRoot)) {
-        return ['zip_files_removed' => 0, 'temporary_paths_removed' => []];
-    }
-    // $activeBackupRealPath stores the current rollback backup, which must survive the reinstall.
-    $activeBackupRealPath = $activeBackupPath !== ''
-        ? realpath($activeBackupPath)
-        : false;
-    // $zipFilesRemoved stores how many generated ZIP files were deleted.
-    $zipFilesRemoved = 0;
-    // $temporaryPathsRemoved stores cache/update working directories removed after extraction.
-    $temporaryPathsRemoved = [];
-    // $iterator stores all cache entries, deepest first for safe directory cleanup.
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator(
-            $cacheRoot,
-            FilesystemIterator::SKIP_DOTS,
-        ),
-        RecursiveIteratorIterator::CHILD_FIRST,
-    );
-    foreach ($iterator as $item) {
-        // $path stores the absolute cache item path.
-        $path = $item->getPathname();
-        // $pathRealPath stores a canonical path used to avoid deleting the active backup.
-        $pathRealPath = realpath($path);
-        if (
-            $activeBackupRealPath !== false
-            && $pathRealPath !== false
-            && $activeBackupRealPath === $pathRealPath
-        ) {
-            continue;
-        }
-        if ($item->isFile() && preg_match('/\.zip$/i', $item->getFilename())) {
-            if (!unlink($path)) {
-                throw new RuntimeException('Could not remove cached ZIP file: '
-                    . $path);
-            }
-            $zipFilesRemoved++;
-            continue;
-        }
-        if (
-            $item->isDir()
-            && preg_match(
-                '/^(extract|beta-extract|stable-restore)-[0-9]{8}-[0-9]{6}$/',
-                $item->getFilename(),
-            )
-        ) {
-            application_update_remove_path($path);
-            $temporaryPathsRemoved[] = str_replace(
-                '\\',
-                '/',
-                substr($path, strlen($root) + 1),
-            );
-        }
-    }
-    sort($temporaryPathsRemoved);
-    return [
-        'zip_files_removed' => $zipFilesRemoved,
-        'temporary_paths_removed' => $temporaryPathsRemoved,
-    ];
-}
-
-/**
  * Return persistent cache paths whose contents are derived from application code or remote metadata.
  *
  * User assets, generated image derivatives, diagnostics, installation locks, OIDC keys,
@@ -1533,54 +1459,6 @@ function application_update_remove_path(string $path): void
     if (!rmdir($path)) {
         throw new RuntimeException('Could not remove misplaced updater directory: '
             . $path);
-    }
-}
-
-/**
- * Remove stale temporary extraction directories from cache/updates.
- *
- * @param string $updateDir Update dir value.
- * @param string $activeExtractDir Active extract dir value.
- * @return void Removes stale extraction folders while preserving the active extraction directory and backups.
- */
-function application_update_cleanup_transient_extracts(
-    string $updateDir,
-    string $activeExtractDir = '',
-): void {
-    if (!is_dir($updateDir)) {
-        return;
-    }
-
-    // $entries stores an intermediate value used by the surrounding gallery workflow.
-    $entries = scandir($updateDir) ?: [];
-    foreach ($entries as $entry) {
-        if ($entry === '.' || $entry === '..' || $entry === 'backups') {
-            continue;
-        }
-        if (!preg_match(
-            '/^(extract|beta-extract|stable-restore)-[0-9]{8}-[0-9]{6}$/',
-            $entry,
-        )) {
-            continue;
-        }
-        // $path stores an intermediate value used by the surrounding gallery workflow.
-        $path = $updateDir . '/' . $entry;
-        // $activeExtractRealPath stores an intermediate value used by the surrounding gallery workflow.
-        $activeExtractRealPath = $activeExtractDir !== ''
-            ? realpath($activeExtractDir)
-            : false;
-        // $pathRealPath stores an intermediate value used by the surrounding gallery workflow.
-        $pathRealPath = realpath($path);
-        if (
-            $activeExtractRealPath !== false
-            && $pathRealPath !== false
-            && $activeExtractRealPath === $pathRealPath
-        ) {
-            continue;
-        }
-        if (is_dir($path)) {
-            application_update_remove_path($path);
-        }
     }
 }
 

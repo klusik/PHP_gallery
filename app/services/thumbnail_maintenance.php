@@ -322,84 +322,10 @@ function thumbnail_maintenance_status(
 }
 
 /**
- * Summarize missing thumbnail derivatives across the selected direct-image inventory.
- *
- * @param ?list<int|string> $galleryIds Optional gallery scope; null selects the full inventory.
- * @param int $maxImagesToScan Maximum image rows to scan; non-positive means no cap.
- * @return array{images_scanned:int,images_with_missing:int,missing_variants:int,webp_skipped:int,limited:bool,inventory_fingerprint:string} Bounded scan totals and inventory fingerprint.
- */
-function thumbnail_maintenance_summary(
-    ?array $galleryIds = null,
-    int $maxImagesToScan = 1000,
-): array {
-    if ($galleryIds !== null) {
-        $galleryIds = array_values(array_unique(array_filter(
-            array_map('intval', $galleryIds),
-            static fn(int $id): bool => $id > 0,
-        )));
-        if ($galleryIds === []) {
-            return [
-                'images_scanned' => 0,
-                'images_with_missing' => 0,
-                'missing_variants' => 0,
-                'webp_skipped' => 0,
-                'limited' => false,
-                'inventory_fingerprint' =>
-                    thumbnail_inventory_fingerprint($galleryIds),
-            ];
-        }
-    }
-    $queryLimit = $maxImagesToScan > 0 ? max(1, $maxImagesToScan + 1) : null;
-    $rows = thumbnail_maintenance_model_rows($galleryIds, $queryLimit, false);
-    // $limited stores an intermediate value used by the surrounding gallery workflow.
-    $limited = $maxImagesToScan > 0 && count($rows) > $maxImagesToScan;
-    if ($limited) {
-        array_pop($rows);
-    }
-    // Variable $galleryCache stores this steps working value.
-    $galleryCache = [];
-    // Variable $imagesWithMissing stores this steps working value.
-    $imagesWithMissing = 0;
-    // Variable $missingVariants stores this steps working value.
-    $missingVariants = 0;
-    // Variable $webpSkipped stores this steps working value.
-    $webpSkipped = 0;
-    foreach ($rows as $image) {
-        // $galleryId stores an intermediate value used by the surrounding gallery workflow.
-        $galleryId = (int) $image['gallery_id'];
-        if (!isset($galleryCache[$galleryId])) {
-            $galleryCache[$galleryId] = find_gallery($galleryId);
-        }
-        if (!$galleryCache[$galleryId]) {
-            continue;
-        }
-        // $status stores an intermediate value used by the surrounding gallery workflow.
-        $status = thumbnail_maintenance_status(
-            $image,
-            $galleryCache[$galleryId],
-        );
-        if ($status['missing'] > 0) {
-            $imagesWithMissing++;
-            $missingVariants += $status['missing'];
-        }
-        $webpSkipped += $status['webp_skipped'];
-    }
-    return [
-        'images_scanned' => count($rows),
-        'images_with_missing' => $imagesWithMissing,
-        'missing_variants' => $missingVariants,
-        'webp_skipped' => $webpSkipped,
-        'limited' => $limited,
-        'inventory_fingerprint' => thumbnail_inventory_fingerprint($galleryIds),
-    ];
-}
-
-/**
  * Return image IDs that need thumbnail regeneration for the current maintenance warning.
  *
- * This mirrors thumbnail_maintenance_summary() but returns only the images with
- * missing or stale thumbnail files so the admin can rebuild the affected set
- * without scanning or processing every image in the library.
+ * The result includes only images with missing or stale thumbnail files so the
+ * admin can rebuild the affected set without processing the entire library.
  *
  * @param ?list<int|string> $galleryIds Optional gallery scope; null selects all galleries.
  * @param int $maxImagesToScan Max images to scan value.
@@ -1039,91 +965,11 @@ function thumbnail_maintenance_debug_image_statuses(array $imageIds): array
 }
 
 /**
- * Return a short-lived thumbnail maintenance summary for admin dashboards.
- *
- * The expensive part of thumbnail maintenance is checking source files and
- * generated variants on disk. The image inventory fingerprint keeps this cache
- * tied to the current set of indexed direct images, while explicit cache
- * generation invalidation makes thumbnail creation and deletion visible on the
- * next admin load.
- *
- * @param ?list<int|string> $galleryIds Optional gallery scope; null selects the full inventory.
- * @param int $maxImagesToScan Maximum image rows to inspect when rebuilding;
- *     defaults to the existing 1000-image dashboard scan bound.
- * @param int $ttlSeconds Maximum cache age in seconds; defaults to the
- *     summary cache policy and retains the existing 30-second floor.
- * @return array{images_scanned:int,images_with_missing:int,missing_variants:int,webp_skipped:int,limited:bool,inventory_fingerprint:string} Fresh or cached scan totals tied to the inventory fingerprint.
- */
-function cached_thumbnail_maintenance_summary(
-    ?array $galleryIds = null,
-    int $maxImagesToScan = 1000,
-    int $ttlSeconds = THUMBNAIL_MAINTENANCE_SUMMARY_CACHE_TTL_SECONDS,
-): array {
-    // $galleryIds stores the normalized optional gallery scope used by both cache keys and summary queries.
-    $galleryIds = $galleryIds === null
-        ? null
-        : array_values(array_unique(array_filter(
-            array_map('intval', $galleryIds),
-            static fn(int $id): bool => $id > 0,
-        )));
-    if ($galleryIds !== null && $galleryIds === []) {
-        return thumbnail_maintenance_summary([], $maxImagesToScan);
-    }
-
-    // $scopeKey stores a compact stable key for the dashboard-wide or gallery-scoped summary.
-    $scopeKey = $galleryIds === null ? 'all' : implode(',', $galleryIds);
-    // $cacheKey stores the DB setting that contains the cached summary payload.
-    $cacheKey =
-        'thumbnail_maintenance_summary_'
-        . substr(hash('sha256', $scopeKey . '|' . $maxImagesToScan), 0, 16);
-    // $generation stores the invalidation marker changed after thumbnail creation or deletion.
-    $generation = (string) app_setting(
-        'thumbnail_maintenance_summary_generation',
-        '0',
-    );
-    // $fingerprint stores the cheap image inventory state. It changes when images are imported.
-    $fingerprint = thumbnail_inventory_fingerprint($galleryIds);
-    // $cachedJson stores the previous summary payload, if any.
-    $cachedJson = (string) app_setting($cacheKey, '');
-
-    if ($cachedJson !== '') {
-        // $cachedPayload stores the decoded summary cache candidate.
-        $cachedPayload = json_decode($cachedJson, true);
-        if (
-            is_array($cachedPayload)
-            && (string) ($cachedPayload['generation'] ?? '') === $generation
-            && (string) ($cachedPayload['fingerprint'] ?? '') === $fingerprint
-            && (time() - (int) ($cachedPayload['created_at'] ?? 0)) <= max(
-                30,
-                $ttlSeconds,
-            )
-            && is_array($cachedPayload['summary'] ?? null)
-        ) {
-            $cachedPayload['summary']['inventory_fingerprint'] = $fingerprint;
-            return $cachedPayload['summary'];
-        }
-    }
-
-    // $summary stores the fresh filesystem-backed maintenance state.
-    $summary = thumbnail_maintenance_summary($galleryIds, $maxImagesToScan);
-    set_app_setting($cacheKey, json_encode([
-        'created_at' => time(),
-        'generation' => $generation,
-        'fingerprint' => (string) (
-            $summary['inventory_fingerprint'] ?? $fingerprint
-        ),
-        'summary' => $summary,
-    ], JSON_UNESCAPED_SLASHES));
-
-    return $summary;
-}
-
-/**
  * Return a cached thumbnail maintenance summary without warming the cache.
  *
  * The admin dashboard calls this helper so the first page after login does not
- * spend seconds checking thumbnail files on disk. Explicit thumbnail maintenance
- * actions still use thumbnail_maintenance_summary() and can refresh the cache.
+ * spend seconds checking thumbnail files on disk. Explicit maintenance uses the
+ * targeted image selection in thumbnail_maintenance_image_ids().
  *
  * @param ?list<int|string> $galleryIds Optional gallery scope; null selects the full inventory.
  * @param int $maxImagesToScan Maximum image rows to inspect when rebuilding;

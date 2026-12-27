@@ -47,17 +47,6 @@ use function Gallery\Core\storage_observer_call;
 require_once __DIR__ . '/../runtime/storage_observer.php';
 
 /**
- * Count physical galleries independently of indexed photographs.
- * @return int Number of registered physical galleries, including empty ones.
- */
-function admin_storage_statistics_model_gallery_count(): int
-{
-    $statement = db()->prepare('SELECT COUNT(*) FROM galleries');
-    $statement->execute();
-    return (int) $statement->fetchColumn();
-}
-
-/**
  * Return aggregate image/gallery values used for the storage cache fingerprint.
  * @return array{0:array{image_count:int|string,original_bytes:int|string,newest_image_id:int|string,newest_image_update:string},1:array{gallery_count:int|string,newest_gallery_update:string}} Image and gallery aggregate rows used to fingerprint the storage snapshot.
  */

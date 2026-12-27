@@ -24,12 +24,15 @@ namespace Gallery\Tools\SymbolCatalogue;
  * @param int $memberLimit Maximum member IDs and contract files shown per group.
  * @param string|null $contractRoot Checkout to search for hints, or null to leave text search off.
  * @param list<string> $componentIds Exact component IDs to display, or an empty list for all groups.
+ * @param bool $contractLines Include matching line numbers for displayed contract hints.
+ * @param bool $unresolvedDetails Include kinds, reasons and examples for sites owned by a group.
  * @return array{rows:list<array{
  *     id:string,size:int,members:list<string>,paths:list<string>,
  *     declaration_lines:int,runtime_contexts:list<string>,incoming_executable:int,
  *     incoming_other:int,owned_unresolved:int,ambiguous_incoming:int,cycles:int,
+ *     owned_unresolved_details?:array{executable:int,reasons:list<array{reason:string,count:int}>,examples:list<array<string,string|int>>},
  *     contract_files?:list<string>,contract_file_count?:int,contract_members_truncated?:bool,
- *     contract_symbol_file_count?:int,contract_matches?:list<array{path:string,kind:'symbol'|'source_path'}>,
+ *     contract_symbol_file_count?:int,contract_matches?:list<array{path:string,kind:'symbol'|'source_path',lines?:list<int>}>,
  *     truncated:bool
  * }>,group_count:int,truncated:bool} Ranked group page and unbounded group count.
  */
@@ -40,6 +43,8 @@ function componentReview(
     int $memberLimit,
     ?string $contractRoot,
     array $componentIds = [],
+    bool $contractLines = false,
+    bool $unresolvedDetails = false,
 ): array
 {
     $forward = $reverse = $undirected = [];
@@ -129,6 +134,9 @@ function componentReview(
 
     $rows = array_slice($groups, 0, $limit);
     foreach ($rows as &$row) {
+        if ($unresolvedDetails) {
+            $row['owned_unresolved_details'] = reviewOwnedUnresolved($index, $row['members']);
+        }
         if ($contractRoot !== null) {
             $probedMembers = array_slice($row['members'], 0, min($memberLimit, DEFAULT_LIMIT));
             $hints = reviewContractFiles($contractRoot, $index['symbols'], $probedMembers);
@@ -144,6 +152,18 @@ function componentReview(
                 ],
                 array_slice($prioritized, 0, $memberLimit),
             );
+            if ($contractLines) {
+                $filesByKind = ['symbol' => [], 'source_path' => []];
+                foreach ($row['contract_matches'] as $match) {
+                    $filesByKind[$match['kind']][] = $match['path'];
+                }
+                $locations = contractPatternLines($contractRoot, $hints['names'], $filesByKind['symbol'])
+                    + contractPatternLines($contractRoot, $hints['paths'], $filesByKind['source_path']);
+                foreach ($row['contract_matches'] as &$match) {
+                    $match['lines'] = $locations[$match['path']] ?? [];
+                }
+                unset($match);
+            }
             $row['contract_members_truncated'] = count($probedMembers) < $row['size'];
         }
         $row['members'] = array_slice($row['members'], 0, $memberLimit);
@@ -154,12 +174,56 @@ function componentReview(
 }
 
 /**
+ * Explain unresolved sites owned by the displayed group.
+ * @param array<string,mixed> $index Fresh snapshot and forward adjacency.
+ * @param list<string> $members Complete occurrence IDs for this group.
+ * @return array{executable:int,reasons:list<array{reason:string,count:int}>,examples:list<array<string,string|int>>}
+ *     Executable subtotal, reason counts, and up to three examples with executable sites first.
+ */
+function reviewOwnedUnresolved(array $index, array $members): array
+{
+    $executable = 0;
+    $reasons = [];
+    $examples = [[], []];
+    foreach ($members as $id) {
+        foreach ($index['forward'][$id] ?? [] as $offset) {
+            $edge = $index['references'][$offset];
+            if ($edge['status'] !== 'unresolved') {
+                continue;
+            }
+            $isExecutable = execution($edge);
+            $executable += (int) $isExecutable;
+            $reason = $edge['reason'];
+            $reasons[$reason] = ($reasons[$reason] ?? 0) + 1;
+            $bucket = $isExecutable ? 0 : 1;
+            if (count($examples[$bucket]) < 3) {
+                $examples[$bucket][] = array_intersect_key($edge, [
+                    'caller' => true, 'path' => true, 'line' => true,
+                    'kind' => true, 'reason' => true,
+                ]);
+            }
+        }
+    }
+    ksort($reasons, SORT_STRING);
+    $reasonCounts = [];
+    foreach ($reasons as $reason => $count) {
+        $reasonCounts[] = ['reason' => $reason, 'count' => $count];
+    }
+    return [
+        'executable' => $executable,
+        'reasons' => $reasonCounts,
+        'examples' => array_slice([...$examples[0], ...$examples[1]], 0, 3),
+    ];
+}
+
+/**
  * Locate tracked contract text that mentions a declaration name or its source path.
  *
  * @param string $root Checkout whose working source is searched.
  * @param array<string,array<string,mixed>> $symbols Fresh symbol records indexed by occurrence ID.
  * @param list<string> $members Bounded occurrence IDs for this group.
- * @return array{files:list<string>,symbol_files:array<string,true>} Sorted possible contract files and the subset that mentions a symbol name.
+ * @return array{files:list<string>,symbol_files:array<string,true>,paths:array<string,true>,names:array<string,true>}
+ *     Sorted possible contract files, the symbol-name subset and their search patterns.
  */
 function reviewContractFiles(string $root, array $symbols, array $members): array
 {
@@ -175,6 +239,8 @@ function reviewContractFiles(string $root, array $symbols, array $members): arra
     return [
         'files' => contractPatternFiles($root, $paths + $names),
         'symbol_files' => array_fill_keys(contractPatternFiles($root, $names), true),
+        'paths' => $paths,
+        'names' => $names,
     ];
 }
 
@@ -199,4 +265,31 @@ function contractPatternFiles(string $root, array $patterns): array
     $paths = $found === '' ? [] : explode("\0", rtrim($found, "\0"));
     sort($paths, SORT_STRING);
     return $paths;
+}
+
+/**
+ * Collect the first three matching text lines for each displayed contract file.
+ * @param string $root Checkout whose working source is searched.
+ * @param array<string,true> $patterns Source paths or short declaration names to match.
+ * @param list<string> $paths Already selected contract files.
+ * @return array<string,list<int>> Matching line numbers by repository-relative path.
+ */
+function contractPatternLines(string $root, array $patterns, array $paths): array
+{
+    if ($patterns === [] || $paths === []) {
+        return [];
+    }
+    $arguments = ['grep', '-ziInFw', '--no-color', '-m', '3'];
+    foreach ($patterns as $pattern => $_) {
+        $arguments[] = '-e';
+        $arguments[] = $pattern;
+    }
+    $pathspecs = array_map(static fn (string $path): string => ':(literal)' . $path, $paths);
+    $found = git($root, [...$arguments, '--', ...$pathspecs], true);
+    preg_match_all('/([^\x00]+)\x00([1-9][0-9]*)\x00[^\n]*\n/', $found, $sites, PREG_SET_ORDER);
+    $lines = [];
+    foreach ($sites as [, $path, $line]) {
+        $lines[$path][] = (int) $line;
+    }
+    return $lines;
 }

@@ -595,36 +595,6 @@ function seo_request_guard_home_redirect_location(array $query): string
 }
 
 /**
- * Return a bounded request target safe for security logging.
- *
- * Query-string values are intentionally omitted because public routes may carry
- * bearer credentials such as download capabilities or share/access tokens. The
- * unexpected parameter-name list is logged separately, so retaining query
- * values adds credential-exposure risk without useful diagnostic value.
- *
- * @param string $requestUri Original request URI; query values are omitted.
- * @return string Request path with a marker when a query string was present.
- */
-function seo_request_guard_safe_request_target_for_log(string $requestUri): string
-{
-    $requestUri = (string) $requestUri;
-    if ($requestUri === '') {
-        return '';
-    }
-
-    $queryPosition = strpos($requestUri, '?');
-    $hasQuery = $queryPosition !== false;
-    $path = $hasQuery ? substr($requestUri, 0, $queryPosition) : $requestUri;
-    if ($path === '') {
-        $path = '/';
-    }
-
-    $suffix = $hasQuery ? '?[query-redacted]' : '';
-    $maxPathLength = max(0, 500 - strlen($suffix));
-    return substr($path, 0, $maxPathLength) . $suffix;
-}
-
-/**
  * Log sampled query rejections without allowing crawler floods to fill the log table.
  *
  * @param string $page Page number or page data.
