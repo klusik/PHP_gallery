@@ -55,7 +55,6 @@ use function Gallery\Models\ai_image_analysis_model_gallery_branch_ids;
 use function Gallery\Models\ai_image_analysis_model_heartbeat;
 use function Gallery\Models\ai_image_analysis_model_image_ids_for_galleries;
 use function Gallery\Models\ai_image_analysis_model_latest_metadata;
-use function Gallery\Models\ai_image_analysis_model_release_expired_claims;
 use function Gallery\Models\ai_image_analysis_model_reprocess_pairs;
 use function Gallery\Models\ai_image_analysis_model_reset_images;
 use function Gallery\Models\ai_image_analysis_model_validate_claim;
@@ -313,24 +312,6 @@ function ai_image_analysis_enqueue_missing_jobs(
         $modelName,
         $modelVersion,
         $limit,
-        now_sql(),
-    );
-}
-
-/**
- * Return expired claimed jobs to the queued state for one gallery.
- *
- * @param int $galleryId Gallery identifier.
- * @return int Integer result for the caller.
- */
-function ai_image_analysis_release_expired_claims(int $galleryId): int
-{
-    if (!ai_image_analysis_write_schema_ready('ai_analysis_release_expired')) {
-        return 0;
-    }
-
-    return ai_image_analysis_model_release_expired_claims(
-        $galleryId,
         now_sql(),
     );
 }

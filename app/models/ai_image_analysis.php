@@ -114,28 +114,6 @@ function ai_image_analysis_model_enqueue_missing_jobs(
 }
 
 /**
- * Release expired claimed jobs for one gallery.
- *
- * @param int $galleryId Gallery identifier.
- * @param string $now Current SQL timestamp.
- * @return int Number of released jobs.
- */
-function ai_image_analysis_model_release_expired_claims(
-    int $galleryId,
-    string $now,
-): int {
-    $stmt = db()->prepare(
-        "UPDATE image_ai_analysis_jobs
-        SET state = 'queued', claim_owner = NULL, claim_token_hash = NULL,
-            claim_expires_at = NULL, progress_message = 'Lease expired before completion.', updated_at = ?
-        WHERE gallery_id = ? AND state = 'claimed'
-          AND claim_expires_at IS NOT NULL AND claim_expires_at < ?",
-    );
-    $stmt->execute([$now, $galleryId, $now]);
-    return max(0, (int) $stmt->rowCount());
-}
-
-/**
  * Atomically claim one eligible queue job.
  *
  * @param int $galleryId Gallery identifier.
