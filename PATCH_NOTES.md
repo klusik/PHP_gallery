@@ -1,5 +1,136 @@
 # Patch notes
 
+## Version 1.16.12
+
+This maintenance release improved the evidence available when reviewing PHP
+dependencies and removed unused code paths across the updater, gallery,
+administration and background services. It covers the eleven source commits
+added after the previous main release.
+
+### Highlights
+
+#### PHP symbol catalogue review
+
+- Added `--contract-lines` for component review with `--contracts`. Each
+  displayed hint can show the first three matching line numbers per tracked
+  file. Symbol hints locate declaration-name mentions and source-path hints
+  locate path mentions. Reviewers can jump directly to the relevant test or
+  documentation text. [PR #705](https://github.com/klusik/PHP_gallery/pull/705)
+- Added `--unresolved-details` for component review. It reports the executable
+  subtotal, counts by reason in JSON, and up to three source examples with
+  executable sites first. Counts cover every member of each displayed
+  component, including members omitted from the display. This makes it easier
+  to distinguish dynamic calls from documentation references while reviewing
+  dependencies. [PR #709](https://github.com/klusik/PHP_gallery/pull/709)
+- Continued the PHP symbol catalogue cleanup across updater, gallery, Admin
+  and Viewer code using reviewed dependency evidence.
+  [#668](https://github.com/klusik/PHP_gallery/issues/668)
+
+### Technical Details
+
+#### Application updates and database inspection
+
+- Removed the unused branch-based candidate lookup, highest-version selector
+  and source-label formatter from `app/services/updates_remote.php`. These
+  belonged to the old branch-driven version discovery path.
+  [PR #704](https://github.com/klusik/PHP_gallery/pull/704)
+- Removed the superseded recursive cache archive cleanup and temporary
+  extraction cleanup helpers from `app/services/updates_filesystem.php`.
+  [PR #711](https://github.com/klusik/PHP_gallery/pull/711)
+- Removed the unused beta backup-path accessor from
+  `app/services/updates_install.php`.
+  [PR #713](https://github.com/klusik/PHP_gallery/pull/713)
+- Removed the unused bounded migration-ledger reader from
+  `app/models/schema_inspection.php`. This was a model helper removal. The
+  release contains no schema migration.
+  [PR #710](https://github.com/klusik/PHP_gallery/pull/710)
+
+#### Gallery imports, paths and presentation
+
+- Removed unused single-gallery wrappers from
+  `app/services/gallery_migration/manifest.php` and
+  `app/services/gallery_migration/versions.php`. The wrappers selected an entry
+  by source gallery ID and projected the compatibility result into a boolean.
+  [PR #707](https://github.com/klusik/PHP_gallery/pull/707)
+- Removed the old all-imported-gallery scan loop from
+  `app/services/image_scanning.php` and the bulk image slug regeneration
+  helper from `app/services/public_paths.php`. The removed scan loop enumerated
+  imported galleries and aggregated per-gallery counts. The removed slug
+  helper assigned public slugs across the full image inventory.
+  [PR #708](https://github.com/klusik/PHP_gallery/pull/708)
+- Removed the unused per-photo description overlay write assertion, duplicate
+  photo ledger table-name constants and Viewer authentication predicate.
+  [PR #710](https://github.com/klusik/PHP_gallery/pull/710)
+- Removed the unused gallery password-policy predicate from
+  `app/services/gallery_access.php` and the obsolete URL-path formatter for
+  SEO request logs from `app/services/seo_request_guard.php`.
+  [PR #713](https://github.com/klusik/PHP_gallery/pull/713)
+
+#### Thumbnail maintenance and image analysis
+
+- Removed the unused source WebP availability predicate and source EXIF JSON
+  accessor from `app/services/thumbnail_compatibility.php` and
+  `app/services/thumbnail_metadata.php`, along with the unused legacy JPG
+  variant-count wrapper.
+  [PR #706](https://github.com/klusik/PHP_gallery/pull/706)
+- Removed the unused aggregate thumbnail scan and cached summary chain from
+  `app/services/thumbnail_maintenance.php` and the corresponding stale
+  controller comment in `app/controllers/admin_thumbnails.php`. The old
+  summary performed synchronous variant inventory checks and cached the totals
+  against an inventory fingerprint.
+  [PR #714](https://github.com/klusik/PHP_gallery/pull/714)
+- Removed the unused image-analysis path that requeued expired claims one
+  gallery at a time, including its service wrapper, model update and import.
+  [PR #714](https://github.com/klusik/PHP_gallery/pull/714)
+
+#### Administration, telemetry and Viewer
+
+- Removed the unused setup wizard theme constant.
+  [PR #710](https://github.com/klusik/PHP_gallery/pull/710)
+- Removed the unused standalone Admin storage gallery-count query, the
+  superseded telemetry retention entry point and its deletion helper, and
+  unused Viewer wrappers for account disablement and rate-limit bucket
+  cleanup. These removals concern internal entry points.
+  [PR #712](https://github.com/klusik/PHP_gallery/pull/712)
+- Removed the unused conditional Admin log status-update accessor and the
+  archive-admission helper that read the persisted retry timestamp.
+  [PR #711](https://github.com/klusik/PHP_gallery/pull/711)
+
+#### Tool output and tests
+
+- Updated `tools/symbol-catalogue/cli.php` and
+  `tools/symbol-catalogue/review.php` to validate the new options and add detail
+  to the selected review rows. Contract line lookup searches only the
+  displayed files using case-insensitive, literal whole-word matching.
+  [PR #705](https://github.com/klusik/PHP_gallery/pull/705)
+- Kept owned unresolved-reference reporting scoped to outgoing sites of the
+  selected component. Incoming ambiguity and catalogue-wide uncertainty retain
+  their separate indicators.
+  [PR #709](https://github.com/klusik/PHP_gallery/pull/709)
+- Extended `tests/symbol_catalogue_test.php` to verify symbol and source-path
+  hint locations, case-insensitive matching and the three-line cap. Added
+  coverage for mixed PHPDoc and dynamic-call reasons, complete reason counts,
+  executable-first sampling and equality of the existing row fields with the
+  option enabled. Documented both options in
+  `tools/symbol-catalogue/README.md`.
+  [PR #705](https://github.com/klusik/PHP_gallery/pull/705)
+  [PR #709](https://github.com/klusik/PHP_gallery/pull/709)
+
+### User Impact
+
+#### For visitors and administrators
+
+- This release preserves the existing gallery and Admin interface, including
+  ordinary import, update, thumbnail and account workflows. The source changes
+  are internal cleanup and developer tooling.
+
+#### For maintainers
+
+- Component reviews can pinpoint tracked contract mentions and prioritize
+  executable sites that still need investigation before a declaration is
+  removed. The options provide evidence for review and leave the underlying
+  dependency classifications intact.
+
 ## Version 1.16.11
 
 This patch restored fullscreen loading feedback for original images and
