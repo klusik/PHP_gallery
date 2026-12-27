@@ -280,6 +280,11 @@ Share repeated SVG shapes through existing owners. The PDF panel shares the
 View and Download shapes within each rendered panel and retains the existing
 named controls.
 
+The gallery viewer's compact stage progress surface uses the previous/next
+photo glyphs from the shared gallery control icon renderer. The two
+non-interactive neighbor tracks share the foreground track styles.
+The Theme positive feedback token marks decoded originals ready for reuse.
+
 Run the production consumer census from the existing PHP contract owner.
 
 ```sh

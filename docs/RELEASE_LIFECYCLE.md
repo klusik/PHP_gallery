@@ -5,10 +5,9 @@
 The owner-selected **Integrate into develop** workflow owns complete source
 qualification. The GitHub workflow-ref selector may select main or a feature.
 That immutable revision supplies the workflow, central audit and tests,
-including
-changed fixtures/registries. Explicit owner dispatch, fresh BASIC, complete
-FULL,
-candidate/base leases and server branch protection authorize the eventual FF.
+including changed fixtures and registries. Authenticated owner dispatch,
+fresh BASIC, complete FULL, candidate/base leases and server branch protection
+authorize the eventual fast-forward.
 
 Protected develop is the authoritative qualified source. Release assembly does
 not repeat BASIC/FULL, inspect old evaluator versions, require archived
@@ -49,8 +48,10 @@ successful attempt. The bot cannot initialize a release without that proof.
 Existing tag/origin/source checks remain mandatory; no source audit is repeated.
 Unchanged release refs permit retry after lost dispatch acknowledgement, and a
 matching active assembly avoids duplicate dispatch. Advanced release refs are
-never overwritten; resume their existing assembly directly. Feature implementation
-does not authorize release/tag/publication or protected branch writes. Main
+never overwritten; resume their existing assembly directly. In-scope feature
+work includes guarded develop integration. Release assembly requires scoped
+release work. Main integration, tagging and publication also require approval
+of the exact release PR. Main
 review, develop's non-force/check protections and no-bypass rules remain
 mandatory. The target develop policy admits reviewed main merges;
 ordinary feature integration still requires one direct child of develop.
@@ -159,9 +160,9 @@ expired Actions artifacts from a preceding release.
 ## Approval and automatic completion
 
 After assembly/assets succeed, open/reuse the exact bot PR to main. The owner
-submits one real approval of Q. Stale reviews, changed Q/P or a closed unmerged
-PR
-stop the operation. The workflow never approves itself.
+submits one real approval of Q covering its integration and publication as the
+reviewed version. Stale reviews, changed Q/P or a closed unmerged PR stop the
+operation. The workflow never approves itself.
 
 The automatic observer is dispatched only after assembly with the prepared
 release ref and exact
@@ -244,16 +245,14 @@ the normal maintainer process before resuming completion for the successor.
 ### Draft publication
 
 Only complete verified assets permit **DRAFT_READY**. **DRAFT_CREATED** and
-**TAGGED / DRAFT_PENDING** are intermediate states. Publication requires an
-explicit maintainer instruction covering the intended release version. PR
-approval and successful assembly authorize draft preparation only.
+**TAGGED / DRAFT_PENDING** are intermediate states. The maintainer's exact
+release PR approval covers publication of that reviewed version. Observe any
+explicit hold and revalidate the approval when the reviewed candidate changes.
 
-When the maintainer explicitly instructs an agent to publish the intended
-release, that instruction is publication approval. Verify the **DRAFT_READY**
-evidence, tag, notes and complete asset inventory, then publish the existing
-draft through GitHub and verify its published state. Proceed without another
-confirmation. If completion is still running, wait for **DRAFT_READY** before
-publishing. Production smoke tests and Pages deployment are separate actions.
+Wait for **DRAFT_READY**, verify its retained evidence, tag, notes and complete
+asset inventory, then publish the existing draft through GitHub and verify its
+published state. Use the same approval for this step. Production smoke tests
+and Pages deployment retain their own execution and qualification contracts.
 
 ## Automatic ready draft branch retirement
 

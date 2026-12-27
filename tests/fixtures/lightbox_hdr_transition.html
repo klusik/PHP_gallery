@@ -16,6 +16,7 @@ License: MIT License (see LICENSE file in repository)
 <html lang="en"><meta charset="utf-8"><title>Lightbox HDR transition fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
 <link rel="stylesheet" href="/public/assets/styles/public.css">
+<link rel="stylesheet" href="/public/assets/styles/public-shared.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
 <link rel="stylesheet" href="/public/assets/styles/lightbox.css">
 <link rel="stylesheet" href="/public/assets/styles/mobile-gallery.css">
@@ -28,6 +29,8 @@ License: MIT License (see LICENSE file in repository)
 <div id="cards"></div>
 <div data-lightbox-config data-lightbox-endpoint="/metadata" data-lightbox-total="2" data-lightbox-window-size="2"></div>
 <div class="lightbox" data-lightbox data-lightbox-slideshow-enabled="0" hidden>
+    <template data-lightbox-neighbor-icon="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 8-4 4 4 4M9 15l4-4 4 4 2-2 3 3"/><rect x="9" y="6" width="13" height="12" rx="2"/></svg></template>
+    <template data-lightbox-neighbor-icon="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m18 8 4 4-4 4M2 16l4-4 4 4 2-2 3 3"/><rect x="2" y="6" width="13" height="12" rx="2"/></svg></template>
     <div class="lightbox-toolbar">
         <button data-lightbox-action="close">Close</button>
         <button data-lightbox-action="previous">Previous</button>
@@ -66,8 +69,10 @@ License: MIT License (see LICENSE file in repository)
     const mode = query.get('mode') || 'cold';
     const caseId = query.get('case') || '';
     result.dataset.hdrCase = caseId;
+    const captureProgress = query.has('progress-screenshots');
     const progressive = ['progressive', 'preview-failure'].includes(mode);
-    const nativeProgress = mode === 'native-progress';
+    const nonCacheable = mode === 'native-no-store';
+    const nativeProgress = mode === 'native-progress' || nonCacheable;
     const qualityProgress = () => box.querySelector('.lightbox-quality-progress');
     const zoomSurface = box.querySelector('[data-lightbox-zoom-surface]');
     const photoOpenEvents = [];
@@ -169,7 +174,8 @@ License: MIT License (see LICENSE file in repository)
         let releaseGate;
         const gate = new Promise(resolve => { releaseGate = resolve; });
         HTMLImageElement.prototype.decode = function () {
-            const matches = (this.currentSrc || this.src) === expected;
+            const actual = this.currentSrc || this.src;
+            const matches = actual === expected || (nonCacheable && actual.startsWith('blob:'));
             return nativeDecode.call(this).then(() => {
                 if (!matches) return;
                 entered = true;
@@ -241,6 +247,16 @@ License: MIT License (see LICENSE file in repository)
         check(zoomSurface.style.transform !== initial, 'The enlarged preview must allow panning');
     }
 
+    /** Hold a real rendered progress sample until its optional screenshot is captured.
+     * @param {string} name Named progress checkpoint.
+     * @returns {Promise<void>} Resolves after acknowledgement from the browser driver.
+     */
+    async function screenshotProgress(name) {
+        if (!captureProgress) return;
+        result.dataset.progressScreenshot = name;
+        await waitFor(() => !result.dataset.progressScreenshot, 'progress screenshot acknowledgement');
+    }
+
     /** Verify the shared indicator is rendered inside the clipped stage during a held original.
      * @returns {void} Throws with the observed DOM and cascade when progress is invisible.
      */
@@ -255,7 +271,7 @@ License: MIT License (see LICENSE file in repository)
             && rect.left >= Math.max(0, stageRect.left) && rect.right <= Math.min(innerWidth, stageRect.right)
             && rect.top >= Math.max(0, stageRect.top) && rect.bottom <= Math.min(innerHeight, stageRect.bottom)
             && stage.contains(progress) && style.pointerEvents === 'none'
-            && progress.querySelector('.lightbox-quality-progress-percent').textContent === '...'
+            && progress.querySelector('.lightbox-quality-progress-percent').textContent === '…'
             && stage.getAttribute('aria-busy') === 'true',
         `Held original must show non-interactive progress: ${JSON.stringify({
             hidden: progress.hidden, display: style.display, rect, stageRect,
@@ -283,7 +299,7 @@ License: MIT License (see LICENSE file in repository)
         const transitionStarts = lifecycle().events.filter(event => event.type === 'transition_start').length;
         const hudVisible = box.classList.contains('is-ui-visible');
         await mediaGate('release-hdr', target.dataset.fullSrc);
-        await waitFor(() => shows(target, target.dataset.fullSrc) && qualityProgress().hidden,
+        await waitFor(() => shows(target, target.dataset.fullSrc) && !box.classList.contains('is-quality-loading'),
             'same-size HDR original promotion and progress cleanup');
         const full = snapshot(liveImage());
         check(full.width === preview.width && full.height === preview.height,
@@ -296,7 +312,7 @@ License: MIT License (see LICENSE file in repository)
             && transitionStarts === lifecycle().events.filter(event => event.type === 'transition_start').length,
         'Same-photo promotion must not start a second navigation transition');
         check(box.classList.contains('is-ui-visible') === hudVisible
-            && box.querySelector('.lightbox-quality-progress').hidden,
+            && !qualityProgress().hidden,
         'A completed quality upgrade must leave the HUD and its progress indicator alone');
         check(photoOpenEvents.filter(event => String(event[0]) === target.dataset.imageId).length === 1,
             'Quality promotion must leave the photo-open event count at one');
@@ -361,7 +377,7 @@ License: MIT License (see LICENSE file in repository)
         await waitFor(() => lifecycle().events.some(event =>
             event.type === 'image_load_error' && event.source === failedPath),
         'original-quality failure for the displayed preview');
-        await waitFor(() => qualityProgress().hidden, 'indicator clearing after original failure');
+        await waitFor(() => !box.classList.contains('is-quality-loading'), 'foreground indicator clearing after original failure');
         check(shows(failed, failed.dataset.previewSrc) && kept === liveImage()
             && !box.classList.contains('is-navigation-error'),
         'A failed original must leave the successful preview and its navigation intact');
@@ -395,7 +411,7 @@ License: MIT License (see LICENSE file in repository)
             click('previous');
         }
         click('next');
-        await waitFor(() => shows(first, first.dataset.fullSrc) && qualityProgress().hidden
+        await waitFor(() => shows(first, first.dataset.fullSrc) && !box.classList.contains('is-quality-loading')
             && photoOpenEvents.length > start, 'newest frame and cleared progress after repeated reversals');
         check(photoOpenEvents.slice(start).every(event => String(event[0]) === first.dataset.imageId),
             'Each committed event through the burst must belong to the newest intent');
@@ -478,12 +494,64 @@ License: MIT License (see LICENSE file in repository)
                 && (await mediaGate('hdr-pending', first.dataset.fullSrc)).pending === 1,
             'native fullscreen with the original held');
             checkOriginalProgress();
-            await document.exitFullscreen();
-            await waitFor(() => !box.classList.contains('is-fullscreen'), 'native fullscreenchange after exit');
-            check(qualityProgress().hidden && shows(first, first.dataset.previewSrc),
-                'Native exit must clear the cancelled progress and retain the preview');
+            const original = first.dataset.fullSrc;
+            const source = new URL(original, location.href);
+            const percent = qualityProgress().querySelector('.lightbox-quality-progress-percent');
+            const metric = percent.parentElement;
+            const track = qualityProgress().querySelector('.lightbox-quality-progress-track');
+            const row = qualityProgress().querySelector('.lightbox-quality-neighbors');
+            const [previous, next] = row.querySelectorAll('.lightbox-quality-progress-track');
+            const initialBounds = [metric, track, row, previous, next].map(node => node.getBoundingClientRect());
+            const center = bounds => (bounds.left + bounds.right) / 2;
+            check(Math.abs(center(initialBounds[0]) - center(initialBounds[1])) < 0.5
+                && Math.abs(initialBounds[1].width - initialBounds[2].width) < 0.5
+                && Math.abs(initialBounds[3].width - initialBounds[4].width) < 0.5,
+            'Foreground and adjacent tracks must be centered and optically symmetric');
+            const gate = holdDecodedSource(original);
+            try {
+                for (const fraction of [0, 0.09, 0.99]) {
+                    const params = new URLSearchParams({path: source.pathname + source.search, fraction});
+                    const chunk = await fetch(`/__fixture/hdr-chunk?${params}`).then(response => response.json());
+                    check(chunk.ok, 'The fixture must deliver the requested part of its original');
+                    const label = `${Math.floor(100 * chunk.offset / chunk.total)}%`;
+                    await waitFor(() => percent.textContent === label, `actual byte progress ${label}`);
+                    await screenshotProgress(`current-${label.slice(0, -1)}`);
+                    check([metric, track, row, previous, next].every((node, index) => {
+                        const bounds = node.getBoundingClientRect();
+                        return bounds.width === initialBounds[index].width
+                            && bounds.left === initialBounds[index].left;
+                    }), 'Progress digits must preserve the layout');
+                }
+                await mediaGate('release-hdr', original);
+                await waitFor(gate.entered, 'native decode held after receiving all original bytes');
+                check(percent.textContent === '100%' && box.classList.contains('is-quality-loading')
+                    && shows(first, first.dataset.previewSrc),
+                'A complete transfer must keep its indicator and decoded preview until native decode is ready');
+                await screenshotProgress('current-100');
+                const transfers = performance.getEntriesByName(source.href).filter(entry => entry.transferSize > 0);
+                check(transfers.length === 1 && transfers[0].encodedBodySize > 0,
+                    'Fullscreen must use one actual transfer for the original');
+                if (nonCacheable) {
+                    gate.release();
+                    await waitFor(() => liveImage()?.currentSrc.startsWith('blob:')
+                        && liveImage().naturalWidth === 480 && liveImage().dataset.lightboxImageId === startId
+                        && !box.classList.contains('is-quality-loading'), 'installed native decode of the fetched JPEG bytes');
+                    const server = await mediaGate('hdr-count', original);
+                    check(server.count === 1,
+                        'A no-store original must be decoded without re-requesting its authorized URL');
+                }
+                await document.exitFullscreen();
+                await waitFor(() => !box.classList.contains('is-fullscreen'), 'native fullscreenchange after exit');
+                check(qualityProgress().hidden && (nonCacheable
+                    ? liveImage()?.currentSrc.startsWith('blob:') && liveImage().naturalWidth === 480
+                    : shows(first, first.dataset.previewSrc)),
+                'Native exit must clear the foreground surface and preserve the installed image');
+                await screenshotProgress('windowed');
+            } finally {
+                gate.release();
+            }
             click('close');
-            result.textContent = 'BROWSER PASS: native fullscreen original progress and cancellation.';
+            result.textContent = `BROWSER PASS: ${mode} original byte progress and native fullscreen exit.`;
         } else {
             await verifyFullscreenScenario(cards, ordinary, openingEventsBeforeNavigation);
         }
@@ -511,7 +579,7 @@ License: MIT License (see LICENSE file in repository)
             await mediaGate('release-hdr', first.dataset.fullSrc);
         }
         await waitFor(() => box.classList.contains('is-css-fullscreen')
-            && shows(cards[startIndex], cards[startIndex].dataset.fullSrc) && qualityProgress().hidden,
+            && shows(cards[startIndex], cards[startIndex].dataset.fullSrc) && !box.classList.contains('is-quality-loading'),
         'fullscreen full-source promotion');
         const manualControl = box.querySelector('[data-lightbox-manual-transition]');
         await waitFor(() => manualControl && !manualControl.hidden,
@@ -652,7 +720,7 @@ License: MIT License (see LICENSE file in repository)
             .map(entry => ({url: new URL(entry.name).pathname, initiator: entry.initiatorType,
                 ms: Math.round(entry.duration), transfer: entry.transferSize,
                 body: entry.encodedBodySize}));
-        const fullRequests = resources.filter(entry => entry.url.endsWith('/hdr.jpg'));
+        const fullRequests = resources.filter(entry => entry.url.endsWith('/hdr.jpg') && entry.transfer > 0);
         const data = {mode, ordinary, before, manualOptions, manualDurationIndex,
             openingEventsBeforeNavigation, failedPendingIdentity, pendingObservation, observations, final,
             photoOpenEvents,
@@ -660,6 +728,29 @@ License: MIT License (see LICENSE file in repository)
             fullRequestCount: fullRequests.length,
             dynamicRangeQuery: matchMedia('(dynamic-range: high)').matches,
             qualification: 'Source/geometry/lifecycle only; no physical HDR output claim.'};
+        if (mode === 'warm' && !reportHighDynamicRange) {
+            const readyNeighbors = () => [...qualityProgress().querySelectorAll('.lightbox-quality-neighbor')]
+                .every(item => item.dataset.state === 'ready');
+            await waitFor(readyNeighbors, 'both adjacent originals ready after a warmed step');
+            check(!qualityProgress().hidden, 'Finished work must briefly retain the progress surface');
+            await waitFor(() => qualityProgress().hidden, 'settled progress auto-hides in fullscreen');
+            check(box.classList.contains('is-fullscreen') && shows(nextCard, nextCard.dataset.fullSrc),
+                'Hiding settled progress must preserve fullscreen and the installed original');
+
+            const previousOriginal = nextCard.dataset.fullSrc;
+            const replacement = `${previousOriginal}&resume=1&hold`;
+            nextCard.dataset.fullSrc = replacement;
+            click('zoom-in');
+            await waitFor(async () => !qualityProgress().hidden
+                && (await mediaGate('hdr-pending', replacement)).pending === 1,
+            'new authorized original work reopens the idle progress surface');
+            check(shows(nextCard, previousOriginal),
+                'A held replacement must retain the current original');
+            await mediaGate('release-hdr', replacement);
+            await waitFor(() => shows(nextCard, replacement) && qualityProgress().hidden,
+                'replacement settled and progress hid again');
+            nextCard.dataset.fullSrc = previousOriginal;
+        }
         box.querySelector('[data-lightbox-action="close"]').click();
         data.closed = {hidden: box.hidden, transition: !!transitionImage()};
         if (ordinary.source !== '/__lightbox_hdr_media/preview.jpg') {
@@ -669,18 +760,20 @@ License: MIT License (see LICENSE file in repository)
             || final.id !== expectedFinalId) {
             throw new Error(`Fullscreen must commit the exact FULL source: ${JSON.stringify(data)}`);
         }
+        const requestedOriginal = await mediaGate('hdr-count', nextCard.dataset.fullSrc);
         if (mode === 'failure'
-            ? fullRequests.length < 1 || fullRequests.length > 3
+            ? requestedOriginal.count < 1 || requestedOriginal.count > 3
                 || fullRequests.some(entry => entry.body >= 10000)
-            : fullRequests.length !== 1) {
+            : fullRequests.length !== 1 || requestedOriginal.count !== 1) {
             const details = lifecycle().events.filter(event =>
                 event.source?.endsWith('/hdr.jpg') || event.type === 'navigate');
-            throw new Error(`FULL request ownership must reuse successful decodes and retain only bounded failed responses: ${JSON.stringify({data, details})}`);
+            throw new Error(`FULL request ownership must reuse successful decodes and retain only bounded failed responses: ${JSON.stringify({data, details, requestedOriginal})}`);
         }
         if (mode === 'warm') {
             const exactFull = new URL(nextCard.dataset.fullSrc, location.href).href;
             const warmed = performance.getEntriesByName(exactFull);
-            check(warmed.length === 1 && warmed[0].responseEnd < startedAt,
+            check(warmed.filter(entry => entry.transferSize > 0).length === 1
+                && warmed.every(entry => entry.responseEnd < startedAt),
                 'A decoded original must be reused without a new media request');
         }
         if (observations.some(item => item.incoming

@@ -124,15 +124,6 @@ $qualityOwnershipPosition = strpos(
     $explicitUpgradeSource,
     'activeLightboxQualityAbortController = qualityAbortController;',
 );
-$failureRestorePosition = strpos(
-    $explicitUpgradeSource,
-    'const restoreProtectedPreviewIfCurrent = () =>',
-);
-$liveErrorAbortPosition = strpos(
-    $explicitUpgradeSource,
-    'qualityAbortController.abort();',
-    $failureRestorePosition === false ? 0 : $failureRestorePosition,
-);
 $setZoomStart = strpos($lightboxSource, 'function setLightboxZoomScale(');
 $setZoomEnd = $setZoomStart === false
     ? false
@@ -154,28 +145,17 @@ lightbox_zoom_quality_lifecycle_assert(
     $setZoomRequestPosition !== false
         && $setZoomRenderPosition !== false
         && $setZoomRequestPosition < $setZoomRenderPosition,
-    'Discrete zoom must complete its same-task source promotion before enlarging the preview layout, while retaining pre-source-change geometry.',
+    'Discrete zoom must start its same-task original transfer before enlarging the preview layout, while retaining pre-source-change geometry.',
 );
 
 lightbox_zoom_quality_lifecycle_assert(
     $liveImageOwnershipPosition !== false
         && $qualityOwnershipPosition !== false
-        && $liveOriginalAssignmentPosition !== false
+        && $liveOriginalAssignmentPosition === false
         && $trackedDownloadStartPosition !== false
         && $liveImageOwnershipPosition < $qualityOwnershipPosition
-        && $qualityOwnershipPosition < $liveOriginalAssignmentPosition
-        && $liveOriginalAssignmentPosition < $trackedDownloadStartPosition
-        && str_contains(
-            $explicitUpgradeSource,
-            'requestImage.addEventListener(\'error\', onLiveQualityImageError',
-        )
-        && str_contains(
-            $explicitUpgradeSource,
-            'requestImage.removeEventListener(\'error\', onLiveQualityImageError)',
-        )
-        && $failureRestorePosition !== false
-        && $liveErrorAbortPosition !== false,
-    'Deliberate zoom must assign the active authorized original synchronously after ownership is established, before tracked Fetch/decode, and restore the protected preview immediately on a current live-node error.',
+        && $qualityOwnershipPosition < $trackedDownloadStartPosition,
+    'Deliberate zoom must start the owned tracked transfer in the input task and retain the decoded preview until installation.',
 );
 
 lightbox_zoom_quality_lifecycle_assert(
@@ -200,10 +180,6 @@ lightbox_zoom_quality_lifecycle_assert(
         && str_contains(
             $explicitUpgradeSource,
             'image.dataset.lightboxExplicitZoomQuality === imageId',
-        )
-        && str_contains(
-            $explicitUpgradeSource,
-            'if (image.getAttribute(\'src\') !== fullSrc)',
         )
         && str_contains(
             $lightboxSource,
@@ -252,7 +228,8 @@ lightbox_zoom_quality_lifecycle_assert(
         && substr_count(
             $lightboxSource,
             'activeLightboxQualityAbortController.abort();',
-        ) >= 2
+        ) >= 1
+        && str_contains($explicitUpgradeSource, 'previousQuality?.abort();')
         && str_contains($lightboxSource, "if (error?.name !== 'AbortError') {")
         && str_contains(
             $lightboxSource,
@@ -393,10 +370,10 @@ lightbox_zoom_quality_lifecycle_assert(
     'Teardown, navigation, and close must invalidate pending quality work.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261226-hdr-progress-v1')
+    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261227-full-progress-idle-v1')
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261226-hdr-progress-v1',
+            'lightbox-deferred.js?v=20261227-full-progress-idle-v1',
         )
         && str_contains(
             $lightboxSource,

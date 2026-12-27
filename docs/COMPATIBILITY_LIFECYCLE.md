@@ -2137,7 +2137,7 @@ Preserve immutable origins whose FULL-selected develop advanced outside integrat
 
 ### CI-1 — Local maintainer recovery after CI-first migration
 
-Maintain canonical local diagnosis and generators only for actual GitHub unavailability or explicitly requested environment diagnosis; red/slow CI is not unavailability. AGENTS owns execution, RELEASE and existing scripts own emergency recovery. Local PASS cannot act as hosted approval. Feature commits/push use expressly authorized branch; protected workflows own authorized promotion. Production-host smoke stays manual. `hosted_release_policy_test.mjs` covers missing/stale/red evidence, overrides and branch restrictions. Live write acceptance still needs configured protections and separate approval; usage unknown. [Transition evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3957-L4009).
+Maintain canonical local diagnosis and generators only for actual GitHub unavailability or explicitly requested environment diagnosis; red/slow CI is not unavailability. AGENTS owns execution, RELEASE and existing scripts own emergency recovery. Local PASS cannot replace hosted qualification. In-scope development covers feature pushes and protected develop integration with the installed safeguards. The exact release PR approval covers the reviewed version. Production-host smoke stays manual. `hosted_release_policy_test.mjs` covers missing/stale/red evidence, overrides and branch restrictions. [Transition evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3957-L4009).
 
 ### UI-3 — Clipboard exposure and writable FileList availability
 

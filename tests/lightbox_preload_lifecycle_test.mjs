@@ -136,9 +136,10 @@ function fixture(options = {}) {
     const owner = new AbortController();
     const scheduler = schedulerFixture(idle);
     const calls = [];
-    const policy = {limit};
+    const policy = {limit, foregroundBusy: false};
     const queue = createLightboxPreloadLifecycle({
         signal: owner.signal, scheduler, concurrency: () => policy.limit, onError,
+        canStartOriginal: () => !policy.foregroundBusy,
         preload: preload || ((src, {signal, kind, priority}, reason) => new Promise((resolve, reject) => {
             const call = {src, signal, kind, priority, reason,
                 resolve: finish(resolve), reject: finish(reject)};
@@ -162,6 +163,42 @@ function fixture(options = {}) {
     });
     return {owner, scheduler, calls, policy, queue};
 }
+
+test('foreground preparation gates originals while nearby previews keep their slots', async () => {
+    const f = fixture();
+    f.policy.foregroundBusy = true;
+    try {
+        f.queue.rebase([
+            {src: 'next-full', kind: 'full', priority: 1},
+            {src: 'previous-full', kind: 'full', priority: 0},
+            {src: 'next-preview', kind: 'preview', priority: 2},
+        ]);
+        f.scheduler.run();
+        assert.deepEqual(f.calls.map(call => call.src), ['next-preview']);
+        assert.equal(f.queue.hasPending('next-preview'), true);
+        assert.equal(f.queue.hasPending('next-full'), true);
+        f.calls[0].resolve({});
+        await settle();
+        f.scheduler.run();
+        assert.equal(f.queue.snapshot().active, 0);
+        assert.equal(f.queue.hasPending('next-preview'), false);
+        assert.equal(f.queue.hasPending('next-full'), true);
+        f.policy.foregroundBusy = false;
+        f.queue.resume();
+        f.scheduler.run();
+        assert.deepEqual(f.calls.map(call => call.src), ['next-preview', 'next-full']);
+        f.calls[1].resolve({});
+        await settle();
+        f.scheduler.run();
+        assert.deepEqual(f.calls.map(call => call.src), ['next-preview', 'next-full', 'previous-full']);
+        assert.equal(f.queue.hasPending('next-full'), false);
+        f.queue.reset();
+        assert.equal(f.queue.hasPending('previous-full'), false);
+    } finally {
+        f.owner.abort();
+        await settle();
+    }
+});
 
 for (const idle of [true, false]) {
     test(`FIFO, deduplication, bounded concurrency, and ${idle ? 'idle' : 'timeout'} scheduling`, async () => {
@@ -468,6 +505,9 @@ for (const renderer of ['progressive', 'responsive']) {
             lightboxNavigation: {generation: 17},
             overlay: {hidden: false},
             lightboxNeedsFullSource: () => policy.fullRequired,
+            isManualLightboxFullscreen: () => policy.fullRequired,
+            syncLightboxAdjacentProgress: () => {},
+            lightboxSlideshowActive: false,
             normalizeLightboxIndex: index => ((index % cards.length) + cards.length) % cards.length,
             lightboxWindowForIndex: index => ({offset: Math.floor(index / 4) * 4}),
             lightboxQualityCandidatesForCard: card => [
@@ -503,11 +543,12 @@ for (const renderer of ['progressive', 'responsive']) {
         const fullscreen = JSON.parse(JSON.stringify(rebases.at(-1)));
         assert.equal(fullscreen.filter(item => item.kind === 'full').length, 2,
             'Manual fullscreen warms only previous and next full originals.');
-        assert.deepEqual(fullscreen.slice(0, 3).map(item => item.src), [
+        assert.deepEqual(fullscreen.slice(0, 2).map(item => item.src), [
             '/authorized/photo-5/preview.jpg',
             '/authorized/photo-3/preview.jpg',
-            '/authorized/photo-5/original.jpg',
-        ], 'Both immediate previews precede the likely next original.');
+        ], 'Both immediate previews lead the fullscreen queue.');
+        assert.equal(fullscreen.at(-2).src, '/authorized/photo-5/original.jpg',
+            'The likely next original leads speculation after the previews.');
         assert.equal(fullscreen.at(-1).src, '/authorized/photo-3/original.jpg',
             'The reverse original waits behind useful previews.');
         assert.deepEqual(JSON.parse(JSON.stringify(cacheWindows.at(-1))),
@@ -532,10 +573,11 @@ for (const renderer of ['progressive', 'responsive']) {
         vm.runInContext('lightboxPreloadDirection = -1;', context);
         vm.runInContext('preloadAdjacentImages(4, false);', context);
         const reversed = JSON.parse(JSON.stringify(rebases.at(-1)));
-        assert.deepEqual(reversed.slice(0, 3).map(item => item.src), [
+        assert.deepEqual(reversed.slice(0, 2).map(item => item.src), [
             '/authorized/photo-3/preview.jpg',
             '/authorized/photo-5/preview.jpg',
-            '/authorized/photo-3/original.jpg',
-        ], 'Reversing direction immediately changes preview and original priority.');
+        ], 'Reversing direction changes preview priority.');
+        assert.equal(reversed.at(-2).src, '/authorized/photo-3/original.jpg',
+            'Reversing direction changes original priority.');
     });
 }

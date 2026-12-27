@@ -1,5 +1,23 @@
 # Patch notes
 
+## Version 1.16.13
+
+This patch improved fullscreen photo loading and refined the contributor release workflow.
+
+### Highlights
+
+- Added measured Full/HDR transfer progress and bounded preloading of neighboring originals in fullscreen. [#716](https://github.com/klusik/PHP_gallery/issues/716)
+- Hid the progress display shortly after loading settled, restored it when new work started, and reserved caption space on narrow screens. [#720](https://github.com/klusik/PHP_gallery/issues/720)
+
+### Technical Details
+
+- Shared authorized transfers and decoded images between preloading and navigation. Marked neighbors ready after decoding and kept the preview available while the full-quality image loaded. [#716](https://github.com/klusik/PHP_gallery/issues/716)
+- Updated the contributor guidelines to allow autonomous development and protected develop integration with the existing checks. Kept approval of the exact release PR for main integration and publication, and required UTC timestamps from the first user-facing update. [#718](https://github.com/klusik/PHP_gallery/issues/718)
+
+### User Impact
+
+- Visitors can move to a prepared neighboring photo immediately. After transfers and decoding settle, the progress display clears from the fullscreen view. [#716](https://github.com/klusik/PHP_gallery/issues/716) · [#720](https://github.com/klusik/PHP_gallery/issues/720)
+
 ## Version 1.16.12
 
 This maintenance release improved the evidence available when reviewing PHP

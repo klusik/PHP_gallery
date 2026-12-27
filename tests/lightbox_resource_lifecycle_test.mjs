@@ -1243,6 +1243,82 @@ test('tracked Fetch reports real byte progress, decodes the exact URL, and isola
     f.owner.dispose();
 });
 
+test('foreground joins a tracked preload and replays its bytes while readiness waits for decode', async () => {
+    const src = '/approved/shared-full.jpg';
+    let finishTransfer;
+    const remainder = new Promise(resolve => { finishTransfer = resolve; });
+    let requests = 0;
+    let reads = 0;
+    const f = createFixture({fetchImpl: async () => {
+        requests += 1;
+        return {
+            ok: true,
+            headers: {get: (name) => name === 'Content-Length' ? '4' : null},
+            body: {getReader: () => ({
+                read: () => {
+                    reads += 1;
+                    if (reads === 1) return Promise.resolve({value: new Uint8Array(2)});
+                    if (reads === 2) return remainder;
+                    return Promise.resolve({done: true});
+                },
+                cancel: () => finishTransfer({done: true}),
+                releaseLock: () => {},
+            })},
+        };
+    }});
+    const background = new AbortController();
+    const samples = [];
+    try {
+        f.owner.setPreloadWindow([src]);
+        const preload = f.owner.preload(src, {
+            signal: background.signal, kind: 'full', width: 800, height: 600, priority: 'low',
+            onProgress: () => {},
+        });
+        await settlePromises();
+        assert.equal(f.owner.cacheStatus(src), 'pending');
+        const foreground = f.owner.loadDecoded(src, {
+            priority: 'high', onProgress: (loaded, total) => samples.push([loaded, total]),
+        });
+        assert.deepEqual(samples, [[2, 4]]);
+        background.abort();
+        assert.equal(await preload, null);
+        assert.equal(requests, 1);
+
+        finishTransfer({value: new Uint8Array(2)});
+        await settlePromises();
+        assert.deepEqual(f.owner.transferStatus(src), {loaded: 4, total: 4, complete: true, failed: false});
+        assert.equal(f.owner.cacheStatus(src), 'pending');
+        f.images.images[0].finish();
+        assert.equal(await foreground, f.images.images[0]);
+        assert.equal(f.owner.cacheStatus(src), 'cached');
+        assert.equal(requests, 1);
+        f.owner.setPreloadWindow([]);
+        assert.equal(f.owner.cacheStatus(src), null);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+test('tracked Fetch excludes compressed Content-Length from decoded chunk progress', async () => {
+    const f = createFixture({fetchImpl: async () => {
+        const response = responseFor([new Uint8Array(2), new Uint8Array(4)], 3);
+        response.headers = {get: (name) => name === 'Content-Encoding' ? 'gzip' : '3'};
+        return response;
+    }});
+    const samples = [];
+    try {
+        const load = f.owner.loadTracked('/approved/compressed-full.jpg', {
+            onProgress: (loaded, total) => samples.push([loaded, total]),
+        });
+        await settlePromises();
+        assert.deepEqual(samples, [[0, 0], [2, 0], [6, 0], [6, 6]]);
+        f.images.images[0].finish();
+        await load;
+    } finally {
+        f.owner.dispose();
+    }
+});
+
 test('clear and terminal dispose cancel tracked Fetch readers before a detached Image can start', async () => {
     let readPending;
     let fetchSignal;

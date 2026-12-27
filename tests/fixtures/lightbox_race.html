@@ -61,7 +61,7 @@ License: MIT License (see LICENSE file in repository)
     <p class="quick-photo-tag-status" data-quick-photo-tag-status id="quick-photo-tag-status" role="status" aria-live="polite"></p>
 </section>
 <script type="module">
-    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261226-hdr-progress-v1';
+    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261227-full-progress-idle-v1';
     import {setupQuickPhotoTags} from '/public/assets/gallery-modules/quick-photo-tags.js?v=20261220-stage5-adoption-v1';
 
     // Type: integer. Units: CSS pixels.
@@ -492,20 +492,16 @@ License: MIT License (see LICENSE file in repository)
         check(activePresentation().image?.dataset.lightboxImageId === '3', 'late image callbacks must not change the live image owner');
 
         const activeImageBeforeZoom = activePresentation().image;
-        const expectedActiveOriginal = new URL(fullSources.get('C'), location.href).href;
+        const expectedActivePreview = activeImageBeforeZoom?.getAttribute('src');
         document.querySelector('[data-lightbox-action="zoom-in"]').click();
-        const imageImmediatelyAfterZoomInput = activePresentation().image;
-        const immediateZoomSourceMatches = imageImmediatelyAfterZoomInput?.getAttribute('src') === expectedActiveOriginal;
-        const immediateZoomSourceFailure = immediateZoomSourceMatches
-            ? ''
-            : 'zoom above 100% must assign the active card original to the live image in the same click task';
-        check(Boolean(activeImageBeforeZoom?.dataset.lightboxImageId === '3'), 'same-task original promotion must keep the active image identity');
-        check(immediateZoomSourceMatches, immediateZoomSourceFailure);
+        check(activePresentation().image === activeImageBeforeZoom
+            && activeImageBeforeZoom.dataset.lightboxImageId === '3',
+        'Same-task original transfer must keep the active decoded preview and image identity');
         await waitForImageRequest(mediaKey(fullSources.get('C')));
         document.querySelector('[data-lightbox-action="zoom-in"]').click();
         document.querySelector('[data-lightbox-action="zoom-in"]').click();
-        check(activePresentation().image?.getAttribute('src') === expectedActiveOriginal,
-            'repeated zoom input must keep the same active original assigned to the live image');
+        check(activePresentation().image?.getAttribute('src') === expectedActivePreview,
+            'Repeated zoom input must retain the decoded preview while its original is held');
         check(trackedMediaFetchCounts.get(mediaKey(fullSources.get('C'))) === 1,
             'repeated zoom input while the active original is pending must reuse its tracked Fetch');
 
@@ -610,18 +606,19 @@ License: MIT License (see LICENSE file in repository)
         const reopenedOriginalKey = mediaKey(reopenedOriginal);
         const reopenedPreviewKey = mediaKey(reopenSourceThree);
         document.querySelector('[data-lightbox-action="zoom-in"]').click();
-        check(activePresentation().image?.getAttribute('src') === reopenedOriginal,
-            'reopened photo zoom must synchronously select that photo original in the live image');
+        check(activePresentation().image?.getAttribute('src') === reopenSourceThree,
+            'Reopened photo zoom must retain the decoded preview during its original transfer');
         await waitForImageRequest(reopenedOriginalKey);
         const failedOriginalResponses = await failImage(reopenedOriginalKey);
         check(failedOriginalResponses >= 1, 'the current photo original request must be held before inducing its decode failure');
         try {
             await waitFor(() => activePresentation().title === 'Photo A'
                 && activePresentation().image?.dataset.lightboxImageId === '1'
+            && !overlay.classList.contains('is-quality-loading')
             && activePresentation().image?.getAttribute('src') === new URL(reopenSourceThree, location.href).href
             && activePresentation().image.complete
             && activePresentation().image.naturalWidth > 0,
-            'a failed original load/decode must restore the protected preview for the still-current photo', 2200);
+            'A failed original load/decode must retain the protected preview for the still-current photo', 2200);
         } catch (error) {
             const failedImage = activePresentation().image;
             const progress = overlay.querySelector('.lightbox-quality-progress');

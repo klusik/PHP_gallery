@@ -28,6 +28,8 @@ import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = process.argv[2];
+const progressScreenshotDirectory = process.env.PHP_GALLERY_LIGHTBOX_SCREENSHOTS;
+if (progressScreenshotDirectory) await mkdir(progressScreenshotDirectory, {recursive: true});
 // Purpose: Bound each fixture synchronization step while real viewer transitions settle.
 // Type: integer.
 // Units: milliseconds.
@@ -77,6 +79,7 @@ if (!executable || executable.startsWith('--')) {
 const imageResponses = [];
 const failedImagePaths = new Set();
 const heldHdrResponses = new Map();
+const hdrRequests = new Map();
 const releasedHdrPaths = new Map();
 const hdrFixtureMediaRoot = path.join(root, 'tests', 'fixtures', 'lightbox-hdr');
 const hdrFixtureMedia = Object.fromEntries(await Promise.all(
@@ -155,13 +158,14 @@ function failImageResponses(response, requestPath) {
 /** Deliver the selected real JPEG bytes with the same cache policy for every representation.
  * @param {import('node:http').ServerResponse} response Browser media response.
  * @param {Buffer} body Original or derivative fixture bytes.
+ * @param {boolean} cacheable Whether the response can enter the browser HTTP cache.
  * @returns {void} Completes the released or ungated image response.
  */
-function sendHdrMedia(response, body) {
+function sendHdrMedia(response, body, cacheable = true) {
     response.writeHead(200, {
         'Content-Type': 'image/jpeg',
         'Content-Length': body.length,
-        'Cache-Control': 'private, max-age=600',
+        'Cache-Control': cacheable ? 'private, max-age=600' : 'private, no-store',
     });
     response.end(body);
 }
@@ -182,6 +186,7 @@ const server = createServer(async (request, response) => {
         const kind = hdrMediaMatch[1];
         const body = hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
         const source = url.pathname + url.search;
+        hdrRequests.set(source, (hdrRequests.get(source) || 0) + 1);
         const version = url.searchParams.get('v');
         if (releasedHdrPaths.get(source) === 'fail'
             || (kind === 'hdr' && version === 'failure')
@@ -189,18 +194,46 @@ const server = createServer(async (request, response) => {
             failHdrMedia(response);
             return;
         }
+        const cacheable = version !== 'native-no-store';
         if (url.searchParams.has('hold') && !releasedHdrPaths.has(source)) {
-            heldHdrResponses.set(response, {source, body});
+            heldHdrResponses.set(response, {source, body, cacheable});
             response.once('close', () => heldHdrResponses.delete(response));
             return;
         }
-        sendHdrMedia(response, body);
+        sendHdrMedia(response, body, cacheable);
+        return;
+    }
+    if (url.pathname === '/__fixture/hdr-count') {
+        sendJson(response, {count: hdrRequests.get(url.searchParams.get('path')) || 0});
         return;
     }
     if (url.pathname === '/__fixture/hdr-pending') {
         const source = url.searchParams.get('path');
         const pending = [...heldHdrResponses.values()].filter(item => item.source === source);
         sendJson(response, {pending: pending.length});
+        return;
+    }
+    if (url.pathname === '/__fixture/hdr-chunk') {
+        const source = url.searchParams.get('path');
+        const fraction = Number(url.searchParams.get('fraction'));
+        const pending = [...heldHdrResponses].find(([, item]) => item.source === source);
+        if (!pending || fraction < 0 || fraction >= 1) {
+            sendJson(response, {ok: false});
+            return;
+        }
+        const [mediaResponse, item] = pending;
+        if (!mediaResponse.headersSent) {
+            mediaResponse.writeHead(200, {
+                'Content-Type': 'image/jpeg',
+                'Content-Length': item.body.length,
+                'Cache-Control': item.cacheable ? 'private, max-age=600' : 'private, no-store',
+            });
+            mediaResponse.flushHeaders();
+        }
+        const offset = Math.ceil(item.body.length * fraction);
+        mediaResponse.write(item.body.subarray(item.offset || 0, offset));
+        item.offset = offset;
+        sendJson(response, {ok: true, offset, total: item.body.length});
         return;
     }
     if (url.pathname === '/__fixture/release-hdr') {
@@ -212,7 +245,8 @@ const server = createServer(async (request, response) => {
             heldHdrResponses.delete(mediaResponse);
             if (!mediaResponse.destroyed && !mediaResponse.writableEnded) {
                 if (outcome === 'fail') failHdrMedia(mediaResponse);
-                else sendHdrMedia(mediaResponse, item.body);
+                else if (mediaResponse.headersSent) mediaResponse.end(item.body.subarray(item.offset));
+                else sendHdrMedia(mediaResponse, item.body, item.cacheable);
             }
         });
         sendJson(response, {released: pending.length});
@@ -540,10 +574,11 @@ try {
         {mode: 'cold'}, {mode: 'warm'}, {mode: 'zero'},
         {mode: 'warm', dynamicRange: 'high', target: 'hdr'},
         {mode: 'warm', dynamicRange: 'high', target: 'sdr'},
-        {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'}, {mode: 'native-progress'},
+        {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'}, {mode: 'native-progress'}, {mode: 'native-no-store', target: 'sdr'},
     ].map((scenario, index) => {
         const parameters = new URLSearchParams(scenario);
         const caseId = String(index);
+        if (progressScreenshotDirectory && scenario.mode !== 'native-no-store') parameters.set('progress-screenshots', '1');
         parameters.set('case', caseId);
         parameters.set('benchmark_token', 'lightbox-hdr-fixture');
         return {caseId, parameters,
@@ -552,7 +587,7 @@ try {
     const hdrTransition = await runHeadlessBrowserFixture(executable, hdrScenarios[0].url,
         'lightbox-hdr-transition-profile-', {
             viewport: {width: 1440, height: 900},
-            interact: async ({evaluate, key, readPage}) => {
+            interact: async ({evaluate, key, readPage, captureScreenshot}) => {
                 for (const [index, scenario] of hdrScenarios.entries()) {
                     if (index > 0) {
                         // Load a fresh owned document after the previous viewer
@@ -566,12 +601,19 @@ try {
                         const observed = await readPage(`(() => {
                             const marker = document.getElementById('results');
                             return {caseId: marker?.dataset.hdrCase, result: marker?.textContent,
-                                input: marker?.dataset.hdrInput};
+                                input: marker?.dataset.hdrInput, checkpoint: marker?.dataset.progressScreenshot};
                         })()`);
                         if (observed?.caseId === scenario.caseId && observed.input === 'fullscreen' && !fullscreenRequested) {
                             fullscreenRequested = true;
                             await key('keyDown', 'f');
                             await key('keyUp', 'f');
+                        }
+                        if (progressScreenshotDirectory && observed?.caseId === scenario.caseId
+                            && /^(?:current-(0|9|99|100)|windowed)$/.test(observed.checkpoint || '')) {
+                            const screenshot = await captureScreenshot({fullPage: false});
+                            await writeFile(path.join(progressScreenshotDirectory, `${observed.checkpoint}.png`),
+                                Buffer.from(screenshot, 'base64'));
+                            await evaluate("delete document.querySelector('#results').dataset.progressScreenshot");
                         }
                         if (observed?.caseId === scenario.caseId && /^BROWSER (PASS|FAIL)/.test(observed.result)) {
                             result = observed.result;

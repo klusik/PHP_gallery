@@ -54,7 +54,8 @@ where prerequisites exist. Report [portable and native coverage separately](../d
 Qualify the exact candidate through the authoritative hosted check.
 
 Keep the independent WinApp version unless explicitly requested, including for
-CMS-only changes. Authorize installer generation, qualification and publication
-as distinct operations. Follow the
+CMS-only changes. Qualify generated installers autonomously. Verify each
+generation, qualification and publication step. Publish only under the
+approved release PR for that version. Follow the
 [installer contract](../RELEASE.md#windows-installer-change-detection) and
 [artifact policy](../docs/AGENTS.md#release-preparation-artifact-policy).
