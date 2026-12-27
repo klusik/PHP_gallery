@@ -53,9 +53,10 @@ Before any visible public or Admin change, read and apply relevant
   and readability in light and dark Themes.
 - Compare identical content, locale, Theme and viewport at 100% zoom. Measure
   usable rows, control/header heights and effective content width.
-- Require the implementer and an independent reviewer to name reused owners,
-  rule out duplicate visuals and compare production renderings. Class names
-  and isolated fixtures alone are insufficient.
+- Have the implementer and an independent reviewer or review agent name reused
+  owners, rule out duplicate visuals and compare production renderings. Resolve
+  findings within scope without asking the user for routine signoff. Class
+  names and isolated fixtures alone are insufficient.
 - Keep stable focused computed-style/interaction assertions with existing
   owners. Retain [production cascade/viewport review](../../docs/ADMIN_DESIGN.md#implementation-review)
   and [contrast checks](../../docs/UI_COMPONENT_CATALOG.md#enforcement-and-verification).

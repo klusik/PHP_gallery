@@ -1,7 +1,8 @@
 # Maintainer checklist: feature to published release
 
-Feature agents prepare and push only their working branch. The maintainer
-owns protected integration, release and publication. Use the
+Feature agents complete in-scope review, testing, qualification and protected
+develop integration. The maintainer approves the exact release PR once before
+main integration and publication. Use the
 [release lifecycle](RELEASE_LIFECYCLE.md#qualification-boundary) for guards.
 Retirement planning needs explicit `ELIGIBLE` before the separate approval.
 
@@ -46,7 +47,7 @@ Retirement planning needs explicit `ELIGIBLE` before the separate approval.
   main-branch UI does not yet expose the button. Large changes bypass Copilot;
   missing allowance/provider failure exports the same complete evidence.
   A pending handoff has no qualification or PR. Changed evidence needs a new
-  bundle; continuation preserves PR review and manual publication.
+  bundle; continuation preserves the exact release PR review and draft checks.
 
 ## Review and approve the release PR
 
@@ -70,9 +71,10 @@ Retirement planning needs explicit `ELIGIBLE` before the separate approval.
   Incomplete develop synchronization skips and retains branch. Cleanup
   failure retries only that job; prepared draft and publication remain valid.
   Immutable-SHA retry handles already deleted ref.
-- [ ] Review open browser/PDF/manual checks and click **Publish release**.
-  Actions artifacts are diagnostic; ordinary release needs no manual upload,
-  asset attachment or ZIP extraction.
+- [ ] Under the exact release PR approval, check outstanding release evidence
+  and publish the verified draft. Verify publication through GitHub. Actions
+  artifacts are diagnostic; ordinary release needs no manual upload, asset
+  attachment or ZIP extraction.
 - [ ] On **TAGGED / DRAFT_PENDING**, repair the reported asset/provenance
   prerequisite and rerun same completion. Keep draft unpublished until
   **DRAFT_READY**. Existing identical assets and merge/tag stay intact;

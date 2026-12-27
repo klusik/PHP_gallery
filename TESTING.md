@@ -138,8 +138,9 @@ Review every outgoing commit, its message, binary content and bytes deleted by
 later commits. Exclude credentials, private configuration, workstation state
 and private fixture data. Push shareable authorized checkpoints even when
 application checks are pending or failing. BASIC supplies source feedback.
-Preserve authorized checkpoints. Squash only with approval and exact old-head
-lease. Refresh develop at integration, verify prepared artifacts and reevaluate
+Preserve reviewed checkpoints. Squash in-scope feature work with an exact
+old-head lease and verify the resulting tree. Refresh develop at integration,
+verify prepared artifacts and reevaluate
 affected evidence. Private staging or push does not authorize protected
 publication, release or source cleanup. Use the checked push example only on
 an already authorized ref with reviewed `branch` and `expected` values.
@@ -501,11 +502,12 @@ bounded notes handoff/validation, exact Q assets including four PDFs, and
 one real owner review of unchanged Q against observed P. Authenticate actual
 protected merge M=[P,Q]/tree(Q), create-only tag and unchanged A→M non-force
 synchronization. No equality-only replay on new schema 4. Require uploaded
-original exact assets and completion report for **DRAFT_READY**. The maintainer
-alone publishes the draft. Parallel develop or an ambiguous write requires
+original exact assets and completion report for **DRAFT_READY**. Publish the
+exact draft covered by the release PR approval. Parallel develop or an ambiguous
+write requires
 readback and guard reconciliation; no write retry based on a timeout alone.
-Branch retirement uses the exact Q lease after verified synchronization,
-separate from manual publication, and does not authorize deleting legacy refs.
+Branch retirement uses the exact Q lease after verified synchronization. The
+lease does not authorize deleting legacy refs.
 Use [maintainer checklist](docs/MAINTAINER_RELEASE_CHECKLIST.md).
 `release-bootstrap.yml` has historical format consumers and current source
 contract checks. It is workflow-call-only and ordinary schema-4 assembly never

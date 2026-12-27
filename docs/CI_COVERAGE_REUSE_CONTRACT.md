@@ -32,7 +32,8 @@ through a nested owner is invalid.
 Develop integration and release preparation require no capacity dispatch,
 wait, decision or historical proof, including for archive and export changes.
 Report meaningful capacity impact and recommend specific workloads to the
-owner. Only an explicit owner request can start them.
+owner. Start capacity work only when the task explicitly includes it. Dispatch
+through the authorized owner identity without a separate routine confirmation.
 
 Use direct **Isolated gallery workflows** dispatch from the current policy
 revision with `log_capacity` (`archive`, `export` or `all`), the exact prepared
@@ -54,12 +55,11 @@ status does not establish BASIC success. The selected preparation run's own
 `check_suite_id`, completed successful suite and unique `Basic source checks`
 job remain the execution authority.
 
-For an authorized develop integration, use the existing authenticated repository
-owner account to dispatch the intended workflow ref with the authorized source
-branch. Verify the actual GitHub login before dispatch. The workflow checks
-the provider-recorded actor and triggering actor and the owner's live repository
-permission. A conversation approval and workflow inputs cannot supply that
-identity. Missing owner dispatch access blocks dispatch.
+For in-scope develop integration, dispatch the intended workflow ref with the
+source branch through the authenticated repository owner account. Verify the
+GitHub login before dispatch. The workflow checks the provider-recorded actor,
+triggering actor and live repository permissions. Missing owner dispatch
+access blocks dispatch.
 
 ```bash
 gh api user --jq .login
@@ -179,9 +179,9 @@ does not authorize the write. GitHub branch protections remain enforced.
 ## Prepared candidate checkpoint
 
 After maintainer-controlled installation of the automatic mode, the integration
-input `auto_squash_generated` defaults to true. It authorizes only the exact
-selected feature-ref replacement after read-only preparation of only the three
-allowlisted generated files. Preserve the original message, record
+input `auto_squash_generated` defaults to true. In-scope development covers
+the exact selected feature-ref replacement after read-only preparation of the
+three allowlisted generated files. Preserve the original message, record
 `Prepared-From`, and bind fresh BASIC/native checks and FULL to the new SHA.
 No-op preparation preserves SHA. Recovery and CI-authority updates retain their
 existing paths. Failure, timeout or moved refs stop; do not retry writes
@@ -190,7 +190,7 @@ Feature source alone does not install this behavior into main.
 
 Count every generated bot commit. Only when installed automatic mode is disabled
 or unavailable and preparation publishes a child, stop before expensive FULL and
-use the separately authorized manual checkpoint: fetch its head, preserve the
+perform the in-scope manual checkpoint: fetch its head, preserve the
 prepared tree, squash the feature onto the same observed develop base, and
 verify
 tree identity (plus reviewed fixes), exact parent, one commit and clean
@@ -495,9 +495,9 @@ provider trees confirm that every protected policy input is unchanged.
 Publication still needs the exact candidate's successful native owners,
 retained evidence and live ref leases. The original report stays in the seal.
 
-Prior authorization to implement and integrate covers normal protected develop
-publication after mandatory qualification and independent admission. Reserve a
-new owner decision for unresolved protected changes and operations outside scope.
+The development request covers normal protected develop publication after
+mandatory qualification and independent admission. Escalate only unresolved
+blockers or operations requiring a material scope change.
 
 The installed PHP equivalence proof compares complete immutable provider trees
 and blobs. The frozen comparator must pass with the identical generated runtime

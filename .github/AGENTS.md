@@ -25,10 +25,10 @@ workload. Follow the [owner dispatch and evidence contract](../docs/CI_COVERAGE_
 
 ## Current operational sequence
 
-- Push on authorized refs with exact-SHA BASIC. Select the authorized feature
-  workflow and its single source commit above observed develop. Prepare,
-  qualify and seal the exact final candidate before protected publication.
-  Invalidate affected evidence on parent/source changes. Follow
+- Carry in-scope feature work through exact-SHA BASIC, preparation, FULL,
+  sealing and protected develop integration without routine user approval.
+  Select the feature workflow and its single source commit above observed
+  develop. Invalidate affected evidence on parent/source changes. Follow
   [installed admission](../docs/CI_COVERAGE_REUSE_CONTRACT.md#exact-source-admission).
 - Reconcile authoritative provider state after ambiguous dispatch or protected
   writes before mutating again. Never blindly redispatch.
@@ -50,9 +50,9 @@ workload. Follow the [owner dispatch and evidence contract](../docs/CI_COVERAGE_
 ## Squash checkpoint after preparation
 
 Follow the [prepared-candidate checkpoint](../docs/CI_COVERAGE_REUSE_CONTRACT.md#prepared-candidate-checkpoint).
-Require separate authority and exact leases for automatic replacement and manual
-recovery. Count every bot commit. Stop before FULL for a required manual
-checkpoint. Retain the final one-commit prepared source.
+Use exact leases for automatic replacement and manual recovery within scope.
+Count every bot commit. Resolve any required manual squash checkpoint before
+FULL, preserve the prepared tree, and retain the final one-commit source.
 
 ## Workflow authoring and evidence
 
@@ -78,17 +78,18 @@ checkpoint. Retain the final one-commit prepared source.
 
 ## Authority changes and release controls
 
-- Require explicit owner dispatch of the selected feature workflow/test
-  revision, real native FULL owners and independent final-SHA BASIC. Candidate
-  audit or registry bytes need not equal main/develop. Keep historical
+- Dispatch the selected feature workflow/test revision through the authorized
+  GitHub owner identity. Require real native FULL owners and independent
+  final-SHA BASIC. Candidate audit or registry bytes need not equal main/develop. Keep historical
   `authority_update` readers scoped to records from their original workflow.
 - Use the runtime-plan comparator, route budgets and snapshot from immutable
   develop P. Keep paired P/A request evidence in native FULL. Review structural
   and policy changes against dependency diff and measured resources.
 - Use the installed [equivalence proof](../docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence)
-  to complete authorized develop integration after mandatory qualification.
-  Request exact candidate/report review for unresolved protected changes or
-  decisions outside scope. Keep publisher authority and required GitHub status.
+  to complete develop integration after mandatory qualification. Arrange
+  independent exact candidate/report review where required. Escalate unresolved
+  protected changes or material scope changes. Keep publisher authority and
+  required GitHub status.
 - For [authorized CI-only main installation](../docs/CI_COVERAGE_REUSE_CONTRACT.md#ci-only-installation-on-main),
   retain the stable predecessor and actual main base. Archive erroneous
   unpublished attempt/source under explicit refs before authorized leased replacement.
@@ -101,13 +102,14 @@ checkpoint. Retain the final one-commit prepared source.
   assembly checks plus immutable source/base, release ref, tag and evidence
   identities. After approval, fast-forward unchanged develop to the tagged main commit.
   Never invent maintenance tags, move published tags or add release SHA
-  exceptions. Require separate authority to create release branches.
+  exceptions. Create release branches only for scoped release work.
 - Read the complete [release lifecycle](../docs/RELEASE_LIFECYCLE.md) for
   lifecycle changes. Keep human exact-candidate approval, protected merge
   M/tree(Q), immutable tag and idempotent unpublished draft distinct. Preserve
   create-only verified assets, bounded transport retries, lost-response readback
   and post-tag recovery without rollback. Parallel develop work blocks
   reconciliation, never the completed tag.
-- Apply the [draft publication authorization](../docs/RELEASE_LIFECYCLE.md#draft-publication)
-  when a maintainer directs an agent to publish. Never bypass policy or write
-  protected refs directly. Use English for GitHub issue titles, bodies and comments.
+- Publish the exact [verified draft](../docs/RELEASE_LIFECYCLE.md#draft-publication)
+  covered by the maintainer's release PR approval after all completion gates.
+  Never bypass policy or write protected refs directly. Use English for
+  GitHub issue titles, bodies and comments.

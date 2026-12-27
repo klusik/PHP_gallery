@@ -1,6 +1,6 @@
 {
     "version": "1.16.12",
-    "generated_at": "2026-12-27T15:31:02+00:00",
+    "generated_at": "2026-12-27T15:55:45+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -817,7 +817,7 @@
         "index.php": "sha256:0031e3349e6cc01e2b8909cb77ed92008552299de4d4075ef62b45689edd7942",
         "install.php": "sha256:b03d8d0910c246d7ffbae9b70f4ed9b97607ead9714f6b5a030fd3df5c408789",
         "public/.htaccess": "sha256:9ba32f1495b6a32f21f82256daab26cd9c1a0d00c9cc98e767dc64725f422409",
-        "public/assets/AGENTS.md": "sha256:eaa8a3e1c8d08e57fdad9dc1fb06bd88ee22984d06c97b5d2b1a7cc7272590df",
+        "public/assets/AGENTS.md": "sha256:7cc9a9503f8f6e9c89d5efd9d928f643e06d878e412aff4cd5a880cab0c70e2a",
         "public/assets/cooperative-gallery.css": "sha256:fba582007cdeda862792605e4e4261ea6599b72b7b27c479050aa90318e30e82",
         "public/assets/cooperative-gallery.js": "sha256:722448b291a8a899ccd37cf1f7d7e47dff4a70d823439c4f54a4bb48390a6696",
         "public/assets/flags/LICENSE.flag-icons.md": "sha256:8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
