@@ -204,7 +204,7 @@ export function setupStorageInspector(dialog) {
                 } else if (Array.isArray(result.rows) && result.rows.length) {
                     body.replaceChildren(renderStorageTable(dialog, result.rows, result.source === true, result.thumbnails === true, result.estimated === true, result.masters === true));
                     if (result.masters) body.querySelector('caption').textContent = dialog.getAttribute('data-inspector-label-masters');
-                    else if (result.source && !result.thumbnails) body.querySelector('caption').textContent = entry.title;
+                    else if (result.source && !result.thumbnails) body.querySelector('caption').hidden = true;
                 } else if (result.thumbnail && Object.keys(result.thumbnail.details).length) {
                     const available = result.thumbnail.details.verified !== '—';
                     const stream = available ? 'thumbnail-preview' : undefined;
@@ -235,11 +235,6 @@ export function setupStorageInspector(dialog) {
                         preview.append(renderInspectorMediaActions(dialog, entry, stream, navigate,
                             result.masterDetail ? thumbnailPreview : undefined));
                     }
-                    if (!result.masterDetail && thumbnailPreview) {
-                        const alternate = inspectorMediaButton(dialog, 'preview', thumbnailPreview.title);
-                        alternate.addEventListener('click', () => navigate(thumbnailPreview));
-                        preview.append(alternate);
-                    }
                     body.replaceChildren(renderStorageStatistics(dialog, result.sourceDetail, result, entry, stream, preview));
                     if (!result.masterDetail) body.append(verify);
                     if (result.masterDetail) {
@@ -257,7 +252,8 @@ export function setupStorageInspector(dialog) {
                         const action = document.createElement('button');
                         action.type = 'button';
                         action.className = 'ui-button ui-button--quiet';
-                        action.textContent = link.name;
+                        action.textContent = link.context === 'source-gallery'
+                            ? dialog.getAttribute('data-inspector-label-source') : link.name;
                         action.addEventListener('click', () => navigate(link.context === 'source-record'
                             ? {context: 'table-data', table: 'images', title: 'images', transient: true,
                                 options: {filters: [{column: 'id', operator: '=', value: link.id}]}}
@@ -289,6 +285,7 @@ export function setupStorageInspector(dialog) {
                         void show(entry);
                     }));
                 }
+                setupInspectorListPreviews(dialog, body, controller.signal);
                 visibleEntry = entry;
                 dialog.scrollTop = entry.scrollTop || 0;
                 if (entry.focusKey) {
@@ -410,14 +407,194 @@ export function setupStorageInspector(dialog) {
 
 
 /**
+ * Hover intent. Type: number. Units: milliseconds. Scope: one pointed thumbnail.
+ * Consumers: inspector popover. Rationale: avoid loading previews for transient pointer crossings.
+ * @type {number}
+ */
+const INSPECTOR_HOVER_DELAY = 250;
+
+/**
+ * Read one indexed variant through the inspector's existing read-only stream.
+ * @param {HTMLDialogElement} dialog Authorized request endpoint and CSRF owner.
+ * @param {string} image Exact indexed variant identity.
+ * @param {AbortSignal} signal Request lifetime.
+ * @returns {Promise<Blob>} Existing image bytes.
+ */
+async function fetchInspectorVariant(dialog, image, signal) {
+    const response = await fetch(dialog.dataset.endpoint, {
+        method: 'POST', credentials: 'same-origin', signal,
+        body: new URLSearchParams({csrf_token: dialog.dataset.csrf, context: 'thumbnail-preview', image}),
+    });
+    if (!response.ok) throw new Error('Inspector variant unavailable');
+    return response.blob();
+}
+
+/**
+ * Load only visible thumbnails and keep one top-layer hover preview per view.
+ * @param {HTMLDialogElement} dialog Current inspector workspace.
+ * @param {HTMLElement} body Current context contents.
+ * @param {AbortSignal} signal Context lifetime.
+ * @returns {void}
+ */
+function setupInspectorListPreviews(dialog, body, signal) {
+    const slots = body.querySelectorAll('[data-inspector-miniature][data-small]');
+    if (!slots.length || typeof IntersectionObserver !== 'function') return;
+    const visible = new Set();
+    const urls = new Map();
+    const attempted = new Set();
+    const popup = document.createElement('div');
+    popup.className = 'ui-surface ui-surface--elevated';
+    popup.setAttribute('popover', 'manual');
+    popup.setAttribute('data-inspector-hover-preview', '');
+    popup.setAttribute('aria-hidden', 'true');
+    const larger = document.createElement('img');
+    larger.alt = '';
+    popup.append(larger);
+    if (typeof popup.showPopover === 'function') body.append(popup);
+    let loading = false;
+    let timer;
+    let hoverRequest;
+    let hoverUrl;
+
+    /**
+     * Release one visible thumbnail and restore its neutral image icon.
+     * @param {HTMLElement} slot Reserved image box.
+     * @returns {void}
+     */
+    function release(slot) {
+        const image = slot.querySelector('img');
+        image.hidden = true;
+        image.removeAttribute('src');
+        if (urls.has(slot)) URL.revokeObjectURL(urls.get(slot));
+        urls.delete(slot);
+    }
+
+    /**
+     * Drain visible thumbnail requests sequentially for this view.
+     * @returns {Promise<void>} Resolves when the current visible queue drains.
+     */
+    async function loadVisible() {
+        if (loading) return;
+        loading = true;
+        try {
+            for (const slot of visible) {
+                if (signal.aborted) return;
+                if (attempted.has(slot)) continue;
+                attempted.add(slot);
+                try {
+                    const blob = await fetchInspectorVariant(dialog, slot.dataset.small, signal);
+                    if (signal.aborted || !visible.has(slot)) continue;
+                    const image = slot.querySelector('img');
+                    const url = URL.createObjectURL(blob);
+                    urls.set(slot, url);
+                    image.src = url;
+                    await image.decode();
+                    if (!signal.aborted && urls.get(slot) === url) image.hidden = false;
+                } catch {
+                    release(slot);
+                }
+            }
+        } finally {
+            loading = false;
+        }
+    }
+
+    const observer = new IntersectionObserver(records => {
+        for (const {target, isIntersecting} of records) {
+            if (isIntersecting) visible.add(target);
+            else {
+                visible.delete(target);
+                attempted.delete(target);
+                release(target);
+            }
+        }
+        void loadVisible();
+    }, {root: dialog});
+
+    /**
+     * Cancel pending hover work and clear the associated temporary resource.
+     * @returns {void}
+     */
+    function closeHover() {
+        clearTimeout(timer);
+        hoverRequest?.abort();
+        hoverRequest = null;
+        if (popup.matches(':popover-open')) popup.hidePopover();
+        larger.removeAttribute('src');
+        if (hoverUrl) URL.revokeObjectURL(hoverUrl);
+        hoverUrl = null;
+    }
+
+    /**
+     * Display the selected variant beside its anchor after loading it on demand.
+     * @param {HTMLElement} slot Image box being pointed at.
+     * @returns {Promise<void>} Resolves after placement or cancellation.
+     */
+    async function showHover(slot) {
+        const request = new AbortController();
+        hoverRequest = request;
+        try {
+            const miniature = urls.get(slot);
+            if (miniature && slot.dataset.small === slot.dataset.large) {
+                larger.src = miniature;
+            } else {
+                try {
+                    const blob = await fetchInspectorVariant(dialog, slot.dataset.large, request.signal);
+                    if (request.signal.aborted || signal.aborted) return;
+                    hoverUrl = URL.createObjectURL(blob);
+                    larger.src = hoverUrl;
+                } catch (error) {
+                    if (!miniature || request.signal.aborted) throw error;
+                    larger.src = miniature;
+                }
+            }
+            await larger.decode();
+            if (request.signal.aborted || signal.aborted || !dialog.open) return;
+            popup.showPopover();
+            const anchor = slot.getBoundingClientRect();
+            const bounds = popup.getBoundingClientRect();
+            const viewport = document.documentElement;
+            const margin = parseFloat(getComputedStyle(popup).paddingInlineStart) || 0;
+            const left = Math.max(margin, Math.min(anchor.left, viewport.clientWidth - bounds.width - margin));
+            const below = anchor.bottom + margin;
+            const top = below + bounds.height <= viewport.clientHeight - margin ? below
+                : Math.max(margin, anchor.top - bounds.height - margin);
+            popup.style.left = left + 'px';
+            popup.style.top = top + 'px';
+        } catch {
+            if (hoverRequest === request) closeHover();
+        }
+    }
+
+    for (const slot of slots) {
+        observer.observe(slot);
+        if (!popup.isConnected) continue;
+        slot.addEventListener('pointerenter', event => {
+            if (event.pointerType === 'touch') return;
+            closeHover();
+            timer = setTimeout(() => void showHover(slot), INSPECTOR_HOVER_DELAY);
+        }, {signal});
+        slot.addEventListener('pointerleave', closeHover, {signal});
+    }
+    dialog.addEventListener('scroll', closeHover, {capture: true, signal});
+    window.addEventListener('resize', closeHover, {signal});
+    signal.addEventListener('abort', () => {
+        observer.disconnect();
+        closeHover();
+        for (const slot of urls.keys()) release(slot);
+        visible.clear();
+    }, {once: true});
+}
+
+/**
  * Present bounded storage estimates in the standard UI table.
  * @param {HTMLDialogElement} dialog Shell with localized column labels.
- * @param {{name:string, size:string, inspectable?:boolean, id?:string, context?:string}[]} rows Prepared metadata estimates.
+ * @param {{name:string, size:string, inspectable?:boolean, id?:string, context?:string,preview?:{small:string,large:string}|null}[]} rows Prepared metadata estimates.
  * @param {boolean} source Whether these are indexed source files.
  * @param {boolean} thumbnails Whether the rows represent indexed thumbnail variants.
  * @param {boolean} [estimated] Whether the amount is an estimated row count.
  * @param {boolean} [masters] Whether these rows are candidates for an explicit master check.
- * @returns {HTMLTableElement} Text-only table of estimates.
+ * @returns {HTMLTableElement} Navigable storage estimates.
  */
 function renderStorageTable(dialog, rows, source, thumbnails, estimated = false, masters = false) {
     const table = document.createElement('table');
@@ -426,7 +603,7 @@ function renderStorageTable(dialog, rows, source, thumbnails, estimated = false,
         ? dialog.getAttribute(thumbnails ? 'data-inspector-label-thumbnails' : 'data-inspector-label-source')
         : dialog.dataset.tableCaption;
     const headings = table.createTHead().insertRow();
-    for (const label of [source ? dialog.getAttribute('data-inspector-label-source-column') : dialog.dataset.tableLabel, estimated ? dialog.dataset.statRows : dialog.dataset.sizeLabel]) {
+    for (const label of [source ? dialog.getAttribute(thumbnails ? 'data-inspector-label-variant' : 'data-inspector-label-source-column') : dialog.dataset.tableLabel, estimated ? dialog.dataset.statRows : dialog.dataset.sizeLabel]) {
         const heading = document.createElement('th');
         heading.className = 'ui-table__heading';
         heading.scope = 'col';
@@ -434,7 +611,7 @@ function renderStorageTable(dialog, rows, source, thumbnails, estimated = false,
         headings.append(heading);
     }
     const body = table.createTBody();
-    for (const {name, size, inspectable, id, context} of rows) {
+    for (const {name, size, inspectable, id, context, preview} of rows) {
         const row = body.insertRow();
         row.className = 'ui-table__row';
         const cell = row.insertCell();
@@ -448,15 +625,22 @@ function renderStorageTable(dialog, rows, source, thumbnails, estimated = false,
             else if (context) button.dataset.storageInspectorTarget = id;
             else if (source) button.dataset.storageInspectorImage = id;
             else button.dataset.storageInspectorTable = name;
-            const objectRow = source || ['attachment-detail', 'source-gallery', 'source-pdf-gallery', 'source-music-gallery'].includes(context);
-            if (objectRow) {
-                const inspect = dialog.getAttribute('data-inspector-label-inspect');
-                button.textContent = inspect;
-                button.setAttribute('aria-label', inspect + ' · ' + name);
-                button.dataset.storageInspectorTitle = name;
-                cell.append(document.createTextNode(name + ' '));
-            } else {
-                button.textContent = name;
+            button.textContent = name;
+            if (source && !thumbnails && !masters && !context) {
+                const miniature = document.createElement('span');
+                button.setAttribute('data-inspector-photo', '');
+                miniature.setAttribute('data-inspector-miniature', '');
+                miniature.setAttribute('aria-hidden', 'true');
+                miniature.append(dialog.querySelector('[data-inspector-icon="photo"]').content.cloneNode(true));
+                if (preview) {
+                    const image = document.createElement('img');
+                    image.alt = '';
+                    image.hidden = true;
+                    miniature.dataset.small = preview.small;
+                    miniature.dataset.large = preview.large;
+                    miniature.append(image);
+                }
+                button.prepend(miniature);
             }
             button.dataset.inspectorFocus = (context || 'detail') + ':' + (id || name);
             if (masters) button.title = dialog.getAttribute('data-inspector-label-master-verify');
@@ -464,7 +648,9 @@ function renderStorageTable(dialog, rows, source, thumbnails, estimated = false,
         } else {
             cell.textContent = name;
         }
-        row.insertCell().textContent = size;
+        const amount = row.insertCell();
+        if (source) amount.setAttribute('data-inspector-amount', '');
+        amount.textContent = size;
     }
     return table;
 }
@@ -483,6 +669,7 @@ function renderStorageTable(dialog, rows, source, thumbnails, estimated = false,
 function renderStorageStatistics(dialog, statistics, targets = {}, entry, stream, preview) {
     const table = document.createElement('table');
     table.className = 'ui-table';
+    table.setAttribute('data-inspector-metadata', '');
     const body = table.createTBody();
     for (const [field, value] of Object.entries(statistics)) {
         const label = dialog.getAttribute('data-stat-' + field);
@@ -499,24 +686,33 @@ function renderStorageStatistics(dialog, statistics, targets = {}, entry, stream
         const filename = field === (statistics.name ? 'name' : 'path');
         const open = gallery ? targets.galleryUrl : (filename ? targets.attachmentUrl : undefined);
         const edit = gallery ? targets.galleryEditUrl : (filename ? targets.sourceEditUrl : undefined);
-        if (filename && preview) cell.append(preview);
+        const actions = document.createElement('span');
+        actions.setAttribute('data-inspector-actions', '');
+        const compare = filename ? preview?.querySelector('[data-inspector-compare]') : null;
+        compare?.remove();
+        if (filename && preview) actions.append(preview);
         if (open) {
-            cell.append(inspectorExternalLink(dialog, open, 'open-external', value, true));
+            const name = inspectorExternalLink(dialog, open, 'open-external', value, true);
+            name.setAttribute('data-inspector-value', '');
+            cell.append(name);
+            actions.append(inspectorExternalLink(dialog, open, 'open-external', value, false));
         } else if (filename && stream && entry) {
-            for (const icon of [false, true]) {
-                const button = icon ? inspectorMediaButton(dialog, 'open-external', value) : inspectorButton(dialog, 'open-external');
-                if (!icon) {
-                    button.textContent = value;
-                    button.title = dialog.getAttribute('data-inspector-label-open-external');
-                    button.dataset.inspectorFocus = 'open-name:' + value;
-                }
-                button.addEventListener('click', () => submitInspectorMedia(dialog, entry, stream));
-                cell.append(button);
-            }
+            const name = inspectorButton(dialog, 'open-external');
+            name.textContent = value;
+            name.title = dialog.getAttribute('data-inspector-label-open-external');
+            name.dataset.inspectorFocus = 'open-name:' + value;
+            name.addEventListener('click', () => submitInspectorMedia(dialog, entry, stream));
+            name.setAttribute('data-inspector-value', '');
+            cell.append(name);
+            const button = inspectorMediaButton(dialog, 'open-external', value);
+            button.addEventListener('click', () => submitInspectorMedia(dialog, entry, stream));
+            actions.append(button);
         } else {
             cell.append(document.createTextNode(value));
         }
-        if (edit) cell.append(inspectorExternalLink(dialog, edit, 'edit-external', value, false));
+        if (edit) actions.append(inspectorExternalLink(dialog, edit, 'edit-external', value, false));
+        if (compare) actions.append(compare);
+        if (actions.childElementCount) cell.append(actions);
     }
     return table;
 }
@@ -540,7 +736,7 @@ function inspectorExternalLink(dialog, url, action, name, showName) {
     link.title = label;
     link.setAttribute('aria-label', label + ' · ' + name);
     if (showName) link.textContent = name + ' ';
-    link.append(dialog.querySelector('[data-inspector-icon="' + action + '"]').content.cloneNode(true));
+    if (!showName) link.append(dialog.querySelector('[data-inspector-icon="' + action + '"]').content.cloneNode(true));
     return link;
 }
 
@@ -790,6 +986,8 @@ function renderInspectorGrid(dialog, grid, options, reload, entry, navigate, sig
         table.style.width = total + 'px';
         table.style.tableLayout = 'fixed';
         table.append(group);
+    } else {
+        table.setAttribute('data-inspector-grid-auto', '');
     }
     const headings = table.createTHead().insertRow();
     let dragged = null;
@@ -1058,6 +1256,7 @@ function renderInspectorMediaActions(dialog, entry, context, navigate, compareMe
     fragment.append(button);
     if (compareMedia) {
         const compare = inspectorButton(dialog, 'compare');
+        compare.setAttribute('data-inspector-compare', '');
         compare.textContent += ' · ' + compareMedia.title;
         compare.addEventListener('click', () => navigate({...entry, context, compareMedia}));
         fragment.append(compare);

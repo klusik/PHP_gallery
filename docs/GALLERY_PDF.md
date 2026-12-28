@@ -198,7 +198,11 @@ version and application time. Other protected tables expose summary metadata
 unless covered by a separate approved data policy. Inspector media actions
 use exact registered identities. Gallery and active attachment links open
 existing application routes. Image previews open confined existing files
-on demand and never invoke public derivative repair.
+on demand and never invoke public derivative repair. Each opened photo list requests
+variant metadata once for the displayed source page. Visible thumbnails load
+sequentially through the inspector stream. Hover loads a larger indexed
+variant on intent and releases it on exit. Missing or unsupported variant
+metadata leaves a neutral image placeholder.
 
 The first update after migration imports absent categories from at most two
 physical galleries per request. Galleries without images are included.

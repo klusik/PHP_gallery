@@ -41,6 +41,12 @@ const GALLERY_WORKFLOW_STORAGE_MAX_STEPS = 32;
  */
 const GALLERY_WORKFLOW_INSPECTOR_THUMBNAIL_SIZE = 1600;
 
+/**
+ * Expected minimum hover width. Type: integer. Units: pixels. Scope: one isolated workflow.
+ * Consumers: inspector variant selection assertion. Rationale: match the approved first suitable existing derivative.
+ */
+const GALLERY_WORKFLOW_INSPECTOR_HOVER_FIXTURE_SIZE = 600;
+
 /** Bound the small disposable consistency journey without hiding stuck cursors.
  * Type: int. Units: HTTP receipts. Scope: this fixture's report/repair phases.
  * Consumers: galleryWorkflowConsistencyRun. Rationale: 128 permits the seeded
@@ -3431,6 +3437,47 @@ try {
     ]);
     $indexedVariant = $pdo->lastInsertId();
     try {
+        $sourcePage = $admin->request($inspectorRoute, [
+            'context' => 'source-gallery', 'target' => (string) $seed['root_id'],
+        ] + $inspectorRequest, true);
+        $sourceRows = array_column($sourcePage['json']['rows'] ?? [], null, 'id');
+        $largestSource = $admin->request(
+            $inspectorRoute, ['context' => 'source-largest'] + $inspectorRequest, true,
+        );
+        $sourceQueries = $sourcePage['json']['diagnostics']['queries'] ?? null;
+        check(count($sourceRows) >= 2, 'The fixture photo list must contain more than one source.');
+        check(
+            $sourceQueries === 2 && $sourceQueries === ($largestSource['json']['diagnostics']['queries'] ?? null),
+            'Photo-list preview metadata must use one bounded batch alongside the source page.',
+        );
+        // Earlier browser scenarios may already have registered smaller derivatives.
+        // Derive expected selections from the exact indexed variants offered for this source.
+        $variantList = $admin->request($inspectorRoute, ['context' => 'source-detail'] + $sourceIdentity, true);
+        $eligibleVariants = $variantList['json']['variants'] ?? [];
+        check(in_array($indexedVariant, array_column($eligibleVariants, 'id'), true), 'The isolated derivative is not indexed.');
+        $candidates = [];
+        foreach ($eligibleVariants as $candidate) {
+            if (preg_match('/\A(WEBP|JPG) · ([0-9]+) px\z/u', $candidate['name'], $parts)) {
+                $candidates[(int) $parts[2]][$parts[1]] = $candidate['id'];
+            }
+        }
+        ksort($candidates, SORT_NUMERIC);
+        $smallest = reset($candidates);
+        $preferredHover = $smallest;
+        foreach ($candidates as $width => $formats) {
+            if ($width >= GALLERY_WORKFLOW_INSPECTOR_HOVER_FIXTURE_SIZE) {
+                $preferredHover = $formats;
+                break;
+            }
+        }
+        check(
+            is_array($smallest) && is_array($preferredHover)
+                && ($sourceRows[$existingImage['id']]['preview'] ?? null) === [
+                    'small' => $smallest['WEBP'] ?? $smallest['JPG'],
+                    'large' => $preferredHover['WEBP'] ?? $preferredHover['JPG'],
+                ],
+            'The photo list must select the smallest and suitable existing hover variant.',
+        );
         $variantDetail = $admin->request($inspectorRoute, [
             'context' => 'thumbnail-detail', 'image' => $indexedVariant,
         ] + $inspectorRequest, true);

@@ -3775,7 +3775,7 @@
     "admin.storage.inspector.returned_rows": "Zurückgegebene Zeilen",
     "admin.storage.inspector.response_bytes": "Antwortbytes",
     "admin.storage.inspector.diagnostics": "Diagnose",
-    "admin.storage.inspector.inspect": "Untersuchen",
+    "admin.storage.inspector.variant": "Variante",
     "admin.storage.inspector.edit_external": "In neuem Tab bearbeiten",
     "admin.storage.inspector.open_external": "In neuem Tab öffnen",
     "admin.storage.inspector.compare": "Vergleichen",

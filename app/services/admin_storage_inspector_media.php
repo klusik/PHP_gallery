@@ -27,7 +27,7 @@ use function Gallery\Models\admin_storage_statistics_model_inspector_thumbnails;
  *
  * @param string $context Admitted source scope.
  * @param string $target Optional group identity.
- * @return list<array{name:string,size:string,id:string,inspectable:bool}> Source names and indexed size values.
+ * @return list<array{name:string,size:string,id:string,inspectable:bool,preview:?array{small:string,large:string}}> Source names and indexed size values.
  */
 function admin_storage_statistics_inspector_sources(string $context = 'source-images', string $target = ''): array
 {
@@ -41,18 +41,54 @@ function admin_storage_statistics_inspector_sources(string $context = 'source-im
         'source-largest' => admin_storage_statistics_model_inspector_group('largest', []),
         'source-masters' => admin_storage_statistics_model_inspector_group('dng', []),
     };
+    $previews = $context === 'source-masters' ? [] : admin_storage_statistics_inspector_list_previews($rows);
     return array_map(
-        /** Format an indexed source row. @param array{image_id:int|string,filename:string,file_size:int|string|null} $row Source metadata. @return array{name:string,size:string,id:string,inspectable:bool} Source label and size. */
+        /** Format an indexed source row. @param array{image_id:int|string,filename:string,file_size:int|string|null} $row Source metadata. @return array{name:string,size:string,id:string,inspectable:bool,preview:?array{small:string,large:string}} Source label and size. */
         static fn (array $row): array => [
             'name' => (string) $row['filename'],
             'size' => $context !== 'source-masters' && (int) $row['file_size'] > 0
                 ? \Gallery\Core\format_bytes((int) $row['file_size']) : '—',
             'id' => (string) $row['image_id'],
             'inspectable' => true,
+            'preview' => $previews[$row['image_id']] ?? null,
         ],
         $rows,
     );
 }
+
+/**
+ * Select small and hover variants from the current source page in one batch.
+ *
+ * @param list<array{image_id:int|string,filename:string,file_size:int|string|null}> $rows Current bounded source page.
+ * @return array<int|string,array{small:string,large:string}> Indexed variant identities keyed by original image.
+ */
+function admin_storage_statistics_inspector_list_previews(array $rows): array
+{
+    if ($rows === []) {
+        return [];
+    }
+    $images = array_map('strval', array_column($rows, 'image_id'));
+    $variants = admin_storage_statistics_inspector_thumbnail_rows(null, null, null, $images);
+    $previews = [];
+    $hover = [];
+    foreach ($variants as $variant) {
+        $id = $variant['image_id'];
+        $previews[$id] ??= ['small' => (string) $variant['id'], 'large' => (string) $variant['id']];
+        if ((int) $variant['size_px'] >= ADMIN_STORAGE_INSPECTOR_HOVER_VARIANT_WIDTH && !isset($hover[$id])) {
+            $previews[$id]['large'] = (string) $variant['id'];
+            $hover[$id] = true;
+        }
+    }
+    return $previews;
+}
+
+/**
+ * Preferred minimum hover variant width. Type: integer. Units: pixels. Scope: one listed image.
+ * Consumers: inspector variant selection. Rationale: choose the smallest existing derivative suitable for the enlarged preview.
+ *
+ * @var int
+ */
+const ADMIN_STORAGE_INSPECTOR_HOVER_VARIANT_WIDTH = 600;
 
 /**
  * Read a live source page using the same inclusive lower and exclusive upper bounds as its overview group.
@@ -319,18 +355,27 @@ function admin_storage_statistics_inspector_thumbnails(?string $image = null, ?s
  * @param ?string $image Optional source identity.
  * @param ?string $format Optional exact thumbnail format.
  * @param ?string $variant Optional exact variant identity.
+ * @param list<string> $pageImages Optional bounded source page to batch.
  * @return list<array{id:string|int,image_id:string|int,filename:string,format:string,size_px:string|int,file_size:string|int|null,width:string|int|null,height:string|int|null}> Read-only thumbnail metadata.
  */
-function admin_storage_statistics_inspector_thumbnail_rows(?string $image, ?string $format, ?string $variant): array
+function admin_storage_statistics_inspector_thumbnail_rows(?string $image, ?string $format, ?string $variant, array $pageImages = []): array
 {
-    if (!admin_storage_statistics_thumbnail_metadata_available()) {
-        return [];
-    }
     $sizes = array_values(array_unique(array_filter(
         array_map('intval', thumbnail_sizes()),
         static fn (int $size): bool => $size > 0,
     )));
     if ($sizes === []) {
+        return [];
+    }
+    if ($pageImages !== []) {
+        // The current schema is required for list admission. Unknown or older metadata stays a placeholder.
+        try {
+            return admin_storage_statistics_model_inspector_thumbnails($sizes, true, null, null, null, $pageImages);
+        } catch (\PDOException) {
+            return [];
+        }
+    }
+    if (!admin_storage_statistics_thumbnail_metadata_available()) {
         return [];
     }
     $matchVersion = function_exists('Gallery\Services\db_column_exists')

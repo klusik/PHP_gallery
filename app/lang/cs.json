@@ -3775,7 +3775,7 @@
     "admin.storage.inspector.returned_rows": "Vrácené záznamy",
     "admin.storage.inspector.response_bytes": "Bajty odpovědi",
     "admin.storage.inspector.diagnostics": "Diagnostika",
-    "admin.storage.inspector.inspect": "Prozkoumat",
+    "admin.storage.inspector.variant": "Varianta",
     "admin.storage.inspector.edit_external": "Upravit na nové kartě",
     "admin.storage.inspector.open_external": "Otevřít na nové kartě",
     "admin.storage.inspector.compare": "Porovnat",

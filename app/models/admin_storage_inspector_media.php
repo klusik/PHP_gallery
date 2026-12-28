@@ -94,6 +94,7 @@ function admin_storage_statistics_model_inspector_source(
  * @param ?string $image Optional admitted source image identity.
  * @param ?string $format Optional admitted variant format.
  * @param ?string $variant Optional exact variant identity.
+ * @param list<string> $pageImages Bounded displayed source identities for a batched lookup.
  * @return list<array{id:string|int,image_id:string|int,filename:string,format:string,size_px:string|int,file_size:string|int|null,width:string|int|null,height:string|int|null}> Read-only thumbnail metadata.
  */
 function admin_storage_statistics_model_inspector_thumbnails(
@@ -102,11 +103,19 @@ function admin_storage_statistics_model_inspector_thumbnails(
     ?string $image,
     ?string $format = null,
     ?string $variant = null,
+    array $pageImages = [],
 ): array {
     $placeholders = implode(', ', array_fill(0, count($sizes), '?'));
     $version = $matchVersion
         ? ' AND v.derivative_version = GREATEST(1, i.thumbnail_derivative_version)' : '';
+    $pageImages = array_slice($pageImages, 0, ADMIN_DATABASE_INSPECTOR_PAGE_SIZE);
     $source = $image !== null ? ' AND v.image_id = CAST(? AS DECIMAL(20,0))' : '';
+    if ($pageImages !== []) {
+        $source = ' AND v.image_id IN (' . implode(', ', array_fill(0, count($pageImages), 'CAST(? AS DECIMAL(20,0))')) . ')';
+    }
+    $order = $pageImages === [] ? 'v.id' : "v.image_id, v.size_px, v.format <> 'webp', v.id";
+    // The unique image/size/format index admits at most the two selected formats at each configured size.
+    $limit = $pageImages === [] ? ADMIN_DATABASE_INSPECTOR_PAGE_SIZE : count($pageImages) * count($sizes) * 2;
     $formatFilter = $format !== null ? ' AND v.format = ?' : '';
     $variantFilter = $variant !== null ? ' AND v.id = CAST(? AS DECIMAL(20,0))' : '';
     $connection = db();
@@ -115,9 +124,9 @@ function admin_storage_statistics_model_inspector_thumbnails(
             . " v.id, v.image_id, i.filename, v.format, v.size_px, v.file_size, v.width, v.height
                 FROM image_thumbnail_variants v INNER JOIN images i ON i.id = v.image_id
                 WHERE v.status = 'valid' AND v.format IN ('jpg', 'webp') AND v.size_px IN ($placeholders)"
-            . $version . $source . $formatFilter . $variantFilter . ' ORDER BY v.id LIMIT ?',
+            . $version . $source . $formatFilter . $variantFilter . ' ORDER BY ' . $order . ' LIMIT ?',
     );
-    $parameters = $image !== null ? [...$sizes, $image] : $sizes;
+    $parameters = $pageImages !== [] ? [...$sizes, ...$pageImages] : ($image !== null ? [...$sizes, $image] : $sizes);
     if ($format !== null) {
         $parameters[] = $format;
     }
@@ -127,7 +136,7 @@ function admin_storage_statistics_model_inspector_thumbnails(
     foreach ($parameters as $position => $value) {
         $statement->bindValue($position + 1, $value);
     }
-    $statement->bindValue(count($parameters) + 1, ADMIN_DATABASE_INSPECTOR_PAGE_SIZE, \PDO::PARAM_INT);
+    $statement->bindValue(count($parameters) + 1, $limit, \PDO::PARAM_INT);
     $statement->execute();
     return $statement->fetchAll(\PDO::FETCH_ASSOC);
 }

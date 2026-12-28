@@ -249,7 +249,7 @@ function view_render_admin_storage_inspector(string $scope): void
         'returned-rows' => t('admin.storage.inspector.returned_rows', 'Returned rows'),
         'response-bytes' => t('admin.storage.inspector.response_bytes', 'Response bytes'),
         'diagnostics' => t('admin.storage.inspector.diagnostics', 'Diagnostics'),
-        'inspect' => t('admin.storage.inspector.inspect', 'Inspect'),
+        'variant' => t('admin.storage.inspector.variant', 'Variant'),
         'edit-external' => t('admin.storage.inspector.edit_external', 'Edit in new tab'),
         'open-external' => t('admin.storage.inspector.open_external', 'Open in new tab'),
         'compare' => t('admin.storage.inspector.compare', 'Compare'),
@@ -282,6 +282,7 @@ function view_render_admin_storage_inspector(string $scope): void
             . view_admin_menu_icon($icon) . '</button>';
     }
     echo '</header>'
+        . '<template data-inspector-icon="photo">' . view_admin_menu_icon('gallery-background') . '</template>'
         . '<template data-inspector-icon="preview">' . view_admin_menu_icon('gallery-eye') . '</template>'
         . '<template data-inspector-icon="edit-external">' . view_admin_menu_icon('rename') . '</template>'
         . '<template data-inspector-icon="open-external">' . view_admin_menu_icon('external-link') . '</template>'
