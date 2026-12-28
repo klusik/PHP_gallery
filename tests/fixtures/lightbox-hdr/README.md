@@ -33,3 +33,13 @@ and `dynamic-range` media queries do not establish physical HDR output.
 The regression server serves these assets directly from this fixture directory
 over its isolated loopback HTTP server. They are not application media or
 authorized gallery URLs.
+
+The race browser test also builds a 4032×3024 SDR and Ultra HDR pair at run
+time. Chromium renders the existing NASA lake photograph as a textured SDR
+base and a quarter-resolution gain map. The fixture copies the synthetic
+sample's XMP and ISO metadata and updates the MPF offsets and JPEG lengths.
+Both encodings use the same primary JPEG. The generated pair exercises real
+multi-MiB transfers and decoded memory without storing large binaries. Under
+the constrained memory tier, the existing project screenshot exercises
+decoded reuse while the full-size HDR fixture exercises HTTP warming and
+foreground adoption.

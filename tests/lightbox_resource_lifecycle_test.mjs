@@ -1299,6 +1299,45 @@ test('foreground joins a tracked preload and replays its bytes while readiness w
     }
 });
 
+test('HTTP warming skips a non-cacheable speculative body and preserves its foreground decode fallback', async () => {
+    const source = '/approved/oversized-hdr.jpg';
+    const requests = [];
+    let cancelled = 0;
+    const f = createFixture({fetchImpl: async (src) => {
+        requests.push(src);
+        const response = responseFor([new Uint8Array(4)], 4);
+        response.headers = {get: (name) => ({
+            'Cache-Control': 'private, no-store, max-age=0',
+            'Content-Length': '4',
+            'Content-Type': 'image/jpeg',
+        })[name] || null};
+        response.body.cancel = async () => { cancelled += 1; };
+        return response;
+    }});
+    const options = {kind: 'full', width: 8064, height: 6048, onProgress: () => {}};
+    try {
+        f.owner.setPreloadWindow([source]);
+        assert.equal(await f.owner.preload(source, {...options, allowHttpWarm: true}), null);
+        assert.equal(cancelled, 1, 'Speculation declines the no-store body at headers');
+        assert.equal(f.owner.cacheStatus(source), null);
+        assert.equal(f.owner.snapshot().estimatedBytes, 0);
+        assert.deepEqual(f.images.urls, []);
+
+        const foreground = f.owner.loadDecoded(source, options);
+        await settlePromises();
+        assert.equal(f.images.images.length, 1);
+        assert.match(f.images.images[0].src, /^blob:/);
+        const image = f.images.images[0];
+        image.getAttribute = () => image.src;
+        image.finish();
+        assert.equal(f.owner.sourceFor(await foreground), source);
+        assert.deepEqual(requests, [source, source]);
+        assert.equal(cancelled, 1);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
 test('tracked Fetch excludes compressed Content-Length from decoded chunk progress', async () => {
     const f = createFixture({fetchImpl: async () => {
         const response = responseFor([new Uint8Array(2), new Uint8Array(4)], 3);

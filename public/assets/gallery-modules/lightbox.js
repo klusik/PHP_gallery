@@ -79,7 +79,7 @@ import {
     createLightboxResourceLifecycle,
     LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS,
     selectLightboxSources,
-} from './lightbox-resource-lifecycle.js?v=20261227-shared-full-progress-v1';
+} from './lightbox-resource-lifecycle.js?v=20261228-fullscreen-neighbor-preload-v2';
 import { createLightboxManualTransitionControl, selectLightboxTransition }
     from './lightbox-transition-policy.js?v=20261212-fullscreen-hdr-v3';
 import {renderPhotoDescriptionOverlay} from './description-overlay-renderer.js?v=20261210-description-overlay-v1';
@@ -1264,8 +1264,8 @@ export function setupGalleryLightbox() {
      */
     const lightboxFullPreloadRadius = 1;
     /**
-     * Rank immediate previews above the likely next original in the nearby window.
-     * Type: number. Units: queue rank. Scope: preview neighbors one step away.
+     * Rank immediate previews above originals and distant fullscreen previews below them.
+     * Type: number. Units: queue rank. Scope: immediate and distant preview neighbors.
      * Consumers: preloadAdjacentImages() queue order and cache retention.
      * Rationale: protect quick steps in either direction under decoded byte pressure.
      */
@@ -1849,10 +1849,12 @@ export function setupGalleryLightbox() {
             activeLightboxQualityAbortController.abort();
             activeLightboxQualityAbortController = null;
         }
+        const hadPendingSource = Boolean(pendingLightboxQualitySource);
         activeLightboxQualityRequestToken += 1;
         pendingLightboxQualitySource = '';
         pendingLightboxQualityPresentation = null;
         setLightboxQualityLoading(false);
+        if (hadPendingSource && !overlay.hidden) lightboxPreloads.resume();
     }
 
 
@@ -1885,6 +1887,7 @@ export function setupGalleryLightbox() {
         pendingLightboxQualitySource = '';
         activeLightboxQualityAbortController = null;
         setLightboxQualityLoading(false);
+        if (!overlay.hidden) lightboxPreloads.resume();
         return true;
     }
 
@@ -2733,6 +2736,8 @@ export function setupGalleryLightbox() {
             devMarkSource(src, 'preloading', 'preload-miss');
         }
         return lightboxResources.preload(src, {
+            allowHttpWarm: options.kind === 'full' && isManualLightboxFullscreen()
+                && !lightboxSlideshowActive && !lightboxPresentationIntro,
             onProgress: options.kind === 'full' && isManualLightboxFullscreen()
                 ? () => syncLightboxAdjacentProgress()
                 : undefined,
@@ -6789,15 +6794,16 @@ export function setupGalleryLightbox() {
             const transfer = src && lightboxResources.transferStatus(src);
             const ready = cached === 'cached';
             const failed = Boolean(transfer?.failed);
+            const transferred = !cached && transfer?.complete && !failed;
             const decoding = cached === 'pending' && transfer?.complete;
             const downloading = cached === 'pending' && !decoding;
             const queued = Boolean(src && !ready && !failed && cached !== 'pending'
                 && lightboxPreloads.hasPending(src));
             busy ||= decoding || downloading || queued;
-            const fraction = ready || decoding ? 1 : downloading && transfer?.total
+            const fraction = ready || decoding || transferred ? 1 : downloading && transfer?.total
                 ? Math.min(1, transfer.loaded / transfer.total) : 0;
             item.dataset.state = !src ? 'unavailable' : ready ? 'ready' : failed ? 'failed'
-                : decoding ? 'decoding' : downloading ? 'downloading' : queued ? 'queued' : 'idle';
+                : decoding ? 'decoding' : downloading ? 'downloading' : transferred ? 'transferred' : queued ? 'queued' : 'idle';
             fill.classList.toggle('is-indeterminate', Boolean(downloading && transfer && !transfer.total));
             fill.style.transform = downloading && transfer && !transfer.total ? '' : `scaleX(${fraction})`;
             const name = direction < 0
@@ -6808,6 +6814,7 @@ export function setupGalleryLightbox() {
                 : decoding ? i18n('lightbox.adjacent_decoding', 'Decoding')
                 : failed ? i18n('lightbox.dev.error', 'Error')
                 : downloading ? i18n('lightbox.dev.loading', 'Loading')
+                : transferred ? `${i18n('lightbox.dev.transfer', 'Quality transfer')} 100%`
                 : i18n('lightbox.dev.idle', 'Not prepared');
             return `${name} — ${status}`;
         });
@@ -6841,7 +6848,8 @@ export function setupGalleryLightbox() {
     /**
      * Rebase the ordered preview and full working set around the current target.
      *
-     * Immediate previews lead the window, followed by the likely next original.
+     * Immediate previews lead the window. Manual fullscreen ranks the two
+     * originals ahead of farther previews, with the navigation direction first.
      * Sparse positions share their server metadata ranges. Each requested range is
      * reconsidered once, and only while this navigation still owns the window.
      *
@@ -6857,9 +6865,11 @@ export function setupGalleryLightbox() {
         const token = lightboxNavigation.generation;
         const items = new Map();
         const missing = new Map();
+        const manualFullscreen = isManualLightboxFullscreen() && !lightboxSlideshowActive;
         const addNeighbors = (radius, kind) => {
             for (let distance = 1; distance <= radius; distance += 1) {
-                const previewPriority = distance === 1 ? lightboxNearestPreviewPriority : 0;
+                const previewPriority = distance === 1 ? lightboxNearestPreviewPriority
+                    : manualFullscreen ? -lightboxNearestPreviewPriority : 0;
                 for (const direction of [lightboxPreloadDirection, -lightboxPreloadDirection]) {
                     const neighborIndex = normalizeLightboxIndex(index + distance * direction);
                     if (neighborIndex < 0 || neighborIndex === index) continue;
@@ -6875,11 +6885,7 @@ export function setupGalleryLightbox() {
                         src, kind,
                         width: candidate?.width,
                         height: candidate?.height,
-                        // Relative direction ranks the next original above farther previews.
-                        priority: kind === 'full'
-                            ? direction * lightboxPreloadDirection
-                                - (isManualLightboxFullscreen() && !lightboxSlideshowActive ? lightboxNearestPreviewPriority : 0)
-                            : previewPriority,
+                        priority: kind === 'full' ? direction * lightboxPreloadDirection : previewPriority,
                         reason: kind === 'full' ? 'adjacent-full' : 'adjacent-preview',
                     });
                 }

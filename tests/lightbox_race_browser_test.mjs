@@ -86,6 +86,106 @@ const hdrFixtureMedia = Object.fromEntries(await Promise.all(
     ['hdr', 'sdr', 'preview'].map(async kind => [kind,
         await readFile(path.join(hdrFixtureMediaRoot, `lightbox-${kind}.jpg`))]),
 ));
+// Type: integer. Units: JPEG segments. Scope: one streamed SDR fixture.
+// Consumers: neighborMedia. Rationale: exercise multi-MiB transfers using valid
+// JPEG comment segments without growing the checked-in raster fixture.
+const neighborCommentSegments = 36;
+const jpegComment = Buffer.alloc(65537);
+jpegComment.writeUInt32BE(0xfffeffff);
+const neighborMedia = Buffer.concat([
+    hdrFixtureMedia.sdr.subarray(0, 2),
+    ...Array(neighborCommentSegments).fill(jpegComment),
+    hdrFixtureMedia.sdr.subarray(2),
+]);
+const neighborTransfers = new Map();
+// Type: integer pixels. Scope: full-size paired SDR/gain-map browser cases.
+// Consumers: capturePhoneRaster() and fixture URL metadata. Rationale: match a
+// common 12 MP mobile camera mode with the same base raster for both formats.
+const phoneRaster = {width: 4032, height: 3024};
+// Type: integer pixels. Scope: screenshot comparison at the constrained tier.
+// Consumers: fixture metadata. Rationale: match the checked-in site screenshot.
+const screenshotRaster = {width: 1280, height: 720};
+const screenshotMedia = await readFile(path.join(root, 'website/assets/real-lightbox.jpg'));
+let phoneMedia;
+
+/** Render a photographic base and reduced gain map with Chromium's JPEG encoder.
+ * @param {{width:number,height:number}} dimensions Mobile original dimensions in pixels.
+ * @returns {Promise<{base:string,gain:string}>} Base64 JPEG rasters for the HTTP fixture.
+ */
+async function capturePhoneRaster(dimensions) {
+    const photo = new Image();
+    photo.src = '/tests/fixtures/description-overlay-photos/nasa-frozen-lake.jpg';
+    await photo.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = dimensions.width;
+    canvas.height = dimensions.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    // Type: number. Units: 8-bit intensity levels. Scope: fixture sensor texture.
+    // Consumers: SDR JPEG raster. Rationale: preserve multi-MiB transfer size
+    // after enlarging a source photograph with limited native detail.
+    const textureRange = 24;
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    let seed = 1;
+    for (let offset = 0; offset < pixels.data.length; offset += 4) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const texture = (seed >>> 24) / 255 * textureRange - textureRange / 2;
+        for (let channel = 0; channel < 3; channel += 1) pixels.data[offset + channel] += texture;
+    }
+    context.putImageData(pixels, 0, 0);
+    const base = canvas.toDataURL('image/jpeg', 0.96).split(',')[1];
+    // Type: integer. Units: base pixels per gain-map pixel on each axis.
+    // Scope: paired fixture rasters. Consumers: auxiliary JPEG dimensions.
+    // Rationale: model a quarter-resolution gain map at the same aspect ratio.
+    const gainDownsample = 4;
+    canvas.width = dimensions.width / gainDownsample;
+    canvas.height = dimensions.height / gainDownsample;
+    context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    return {base, gain: canvas.toDataURL('image/jpeg', 0.9).split(',')[1]};
+}
+
+/** Reuse ISO/XMP metadata from the checked-in gain-map template with new JPEG rasters.
+ * @param {{base:string,gain:string}} rasters Base64 primary and auxiliary JPEGs.
+ * @returns {{sdr:Buffer,hdr:Buffer}} Matching SDR and Ultra HDR representations.
+ */
+function assemblePhoneMedia(rasters) {
+    const template = hdrFixtureMedia.hdr;
+    const sizeOfSegment = offset => template.readUInt16BE(offset + 2) + 2;
+    const section = (signature, start = 0) => {
+        const offset = template.indexOf(signature, start) - 4;
+        assert.ok(offset >= 0);
+        return template.subarray(offset, offset + sizeOfSegment(offset));
+    };
+    const xmp = 'http://ns.adobe.com/xap/1.0/\0';
+    const iso = 'urn:iso:std:iso:ts:21496:-1\0';
+    const mpf = Buffer.from(section('MPF\0'));
+    // MPF follows TIFF: the header starts after marker, length and identifier,
+    // and this template's big-endian IFD has two 16-byte MP entries.
+    const tiffStart = 8;
+    const entries = tiffStart + mpf.readUInt32BE(tiffStart + 42);
+    const primarySize = mpf.readUInt32BE(entries + 4);
+    assert.equal(template.readUInt16BE(primarySize), 0xffd8, 'Template auxiliary JPEG starts at the MPF boundary');
+    const sdr = Buffer.from(rasters.base, 'base64');
+    const gain = Buffer.from(rasters.gain, 'base64');
+    const auxiliary = Buffer.concat([gain.subarray(0, 2), section(xmp, primarySize),
+        section(iso, primarySize), gain.subarray(2)]);
+    const primaryXmp = section(xmp);
+    const payload = Buffer.from(primaryXmp.subarray(4).toString().replace(
+        /Item:Length="\d+"/, `Item:Length="${auxiliary.length}"`,
+    ));
+    const xmpHeader = Buffer.from(primaryXmp.subarray(0, 4));
+    xmpHeader.writeUInt16BE(payload.length + 2, 2);
+    const primaryMetadata = Buffer.concat([xmpHeader, payload, section(iso)]);
+    const primaryLength = sdr.length + primaryMetadata.length + mpf.length;
+    const tiffOffset = 2 + primaryMetadata.length + tiffStart;
+    mpf.writeUInt32BE(primaryLength, entries + 4);
+    mpf.writeUInt32BE(auxiliary.length, entries + 16 + 4);
+    mpf.writeUInt32BE(primaryLength - tiffOffset, entries + 16 + 8);
+    const hdr = Buffer.concat([sdr.subarray(0, 2), primaryMetadata, mpf, sdr.subarray(2), auxiliary]);
+    assert.ok(sdr.length >= neighborMedia.length, 'Full-size SDR and HDR must both transfer multiple MiB of JPEG data');
+    return {sdr, hdr};
+}
+
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="steelblue"/></svg>';
 
 /** Send bounded JSON used by the fixture to inspect and release its own pending image requests.
@@ -184,23 +284,39 @@ const server = createServer(async (request, response) => {
     const hdrMediaMatch = /^\/__lightbox_hdr_media\/(hdr|sdr|sdr-preview|preview)\.jpg$/.exec(url.pathname);
     if (hdrMediaMatch) {
         const kind = hdrMediaMatch[1];
-        const body = hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
+        const version = url.searchParams.get('v');
+        const neighbor = version?.startsWith('neighbor-') && url.searchParams.has('hold');
+        const phoneKind = url.searchParams.get('phone');
+        const body = neighbor && phoneKind && kind !== 'preview'
+            ? (phoneKind === 'screenshot' ? screenshotMedia : phoneMedia[phoneKind])
+            : neighbor && kind === 'sdr' ? neighborMedia : hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
         const source = url.pathname + url.search;
         hdrRequests.set(source, (hdrRequests.get(source) || 0) + 1);
-        const version = url.searchParams.get('v');
         if (releasedHdrPaths.get(source) === 'fail'
             || (kind === 'hdr' && version === 'failure')
             || (kind === 'preview' && version === 'failure' && url.searchParams.has('target'))) {
             failHdrMedia(response);
             return;
         }
-        const cacheable = version !== 'native-no-store';
+        const cacheable = !['native-no-store', 'neighbor-no-store'].includes(version);
+        if (neighbor) {
+            const records = neighborTransfers.get(source) || [];
+            const record = {bytes: 0, aborted: false, destination: request.headers['sec-fetch-dest']};
+            records.push(record);
+            neighborTransfers.set(source, records);
+            response.once('close', () => { record.aborted = !response.writableFinished; });
+            response.once('finish', () => { record.bytes = body.length; });
+        }
         if (url.searchParams.has('hold') && !releasedHdrPaths.has(source)) {
             heldHdrResponses.set(response, {source, body, cacheable});
             response.once('close', () => heldHdrResponses.delete(response));
             return;
         }
         sendHdrMedia(response, body, cacheable);
+        return;
+    }
+    if (url.pathname === '/__fixture/hdr-transfers') {
+        sendJson(response, {transfers: neighborTransfers.get(url.searchParams.get('path')) || []});
         return;
     }
     if (url.pathname === '/__fixture/hdr-count') {
@@ -233,6 +349,8 @@ const server = createServer(async (request, response) => {
         const offset = Math.ceil(item.body.length * fraction);
         mediaResponse.write(item.body.subarray(item.offset || 0, offset));
         item.offset = offset;
+        const record = neighborTransfers.get(source)?.at(-1);
+        if (record) record.bytes = offset;
         sendJson(response, {ok: true, offset, total: item.body.length});
         return;
     }
@@ -276,6 +394,7 @@ const server = createServer(async (request, response) => {
         || (relative !== 'tests/fixtures/lightbox_race.html'
             && relative !== 'tests/fixtures/lightbox_content_fit.html'
             && relative !== 'tests/fixtures/lightbox_hdr_transition.html'
+            && relative !== 'tests/fixtures/description-overlay-photos/nasa-frozen-lake.jpg'
             && !relative.startsWith('public/assets/'))
     ) {
         response.writeHead(404).end();
@@ -283,7 +402,7 @@ const server = createServer(async (request, response) => {
     }
     try {
         const body = await readFile(target);
-        const contentType = relative.endsWith('.html') ? 'text/html; charset=utf-8'
+        const contentType = relative.endsWith('.jpg') ? 'image/jpeg' : relative.endsWith('.html') ? 'text/html; charset=utf-8'
             : relative.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8';
         response.writeHead(200, {'Content-Type': contentType, 'Cache-Control': 'no-store'});
         response.end(body);
@@ -446,7 +565,10 @@ async function interactPixels(controls) {
     throw new Error(`Slideshow pixel checkpoints incomplete: ${JSON.stringify(diagnostics)}`);
 }
 
-try {
+/** Run the existing keyboard, viewport and slideshow race scenarios.
+ * @returns {Promise<void>} Resolves after all non-HDR fixture journeys finish.
+ */
+async function verifyViewerRaces() {
     let fullscreenScreenshotPath = '';
     let fullscreenEvidence = null;
     /** Send trusted keyboard input when the production fixture reaches each active-viewer checkpoint.
@@ -567,6 +689,11 @@ try {
             'Touch swipe styling must preserve both slideshow opacity transitions');
     }
 
+}
+
+try {
+    if (!process.argv.includes('--neighbors')) await verifyViewerRaces();
+
     // Real gain-map and paired SDR bytes exercise the production CSS/module path.
     // The browser's SDR screenshot and dynamic-range query are diagnostics only;
     // neither is evidence of physical HDR output.
@@ -575,20 +702,36 @@ try {
         {mode: 'warm', dynamicRange: 'high', target: 'hdr'},
         {mode: 'warm', dynamicRange: 'high', target: 'sdr'},
         {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'}, {mode: 'native-progress'}, {mode: 'native-no-store', target: 'sdr'},
-    ].map((scenario, index) => {
-        const parameters = new URLSearchParams(scenario);
-        const caseId = String(index);
-        if (progressScreenshotDirectory && scenario.mode !== 'native-no-store') parameters.set('progress-screenshots', '1');
-        parameters.set('case', caseId);
-        parameters.set('benchmark_token', 'lightbox-hdr-fixture');
-        return {caseId, parameters,
-            url: `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?${parameters}`};
-    });
-    const hdrTransition = await runHeadlessBrowserFixture(executable, hdrScenarios[0].url,
+    ];
+    const neighborScenarios = [
+        {mode: 'neighbor-cacheable'}, {mode: 'neighbor-no-store'},
+        {mode: 'neighbor-phone-sdr', phone: 'sdr'}, {mode: 'neighbor-phone-hdr', phone: 'hdr'},
+        {mode: 'neighbor-constrained-screen', phone: 'screenshot', memory: '2'},
+        {mode: 'neighbor-constrained-hdr', phone: 'hdr', memory: '2'},
+    ];
+    const scenarios = (process.argv.includes('--neighbors') ? neighborScenarios : [...hdrScenarios, ...neighborScenarios])
+        .map((scenario, index) => {
+            const parameters = new URLSearchParams(scenario);
+            const caseId = String(index);
+            if (scenario.phone) {
+                const dimensions = scenario.phone === 'screenshot' ? screenshotRaster : phoneRaster;
+                for (const [dimension, value] of Object.entries(dimensions)) parameters.set(dimension, String(value));
+            }
+            if (progressScreenshotDirectory && scenario.mode !== 'native-no-store') parameters.set('progress-screenshots', '1');
+            parameters.set('case', caseId);
+            parameters.set('benchmark_token', 'lightbox-hdr-fixture');
+            return {caseId, parameters,
+                url: `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?${parameters}`};
+        });
+    const hdrTransition = await runHeadlessBrowserFixture(executable, scenarios[0].url,
         'lightbox-hdr-transition-profile-', {
             viewport: {width: 1440, height: 900},
             interact: async ({evaluate, key, readPage, captureScreenshot}) => {
-                for (const [index, scenario] of hdrScenarios.entries()) {
+                for (const [index, scenario] of scenarios.entries()) {
+                    if (scenario.parameters.has('phone') && scenario.parameters.get('phone') !== 'screenshot' && !phoneMedia) {
+                        const rasters = await evaluate(`(${capturePhoneRaster})(${JSON.stringify(phoneRaster)})`);
+                        phoneMedia = assemblePhoneMedia(rasters);
+                    }
                     if (index > 0) {
                         // Load a fresh owned document after the previous viewer
                         // closes. Schedule navigation after the DevTools result.

@@ -547,10 +547,10 @@ for (const renderer of ['progressive', 'responsive']) {
             '/authorized/photo-5/preview.jpg',
             '/authorized/photo-3/preview.jpg',
         ], 'Both immediate previews lead the fullscreen queue.');
-        assert.equal(fullscreen.at(-2).src, '/authorized/photo-5/original.jpg',
-            'The likely next original leads speculation after the previews.');
-        assert.equal(fullscreen.at(-1).src, '/authorized/photo-3/original.jpg',
-            'The reverse original waits behind useful previews.');
+        assert.equal(fullscreen[2].src, '/authorized/photo-5/original.jpg',
+            'The likely next original follows the immediate previews.');
+        assert.equal(fullscreen[3].src, '/authorized/photo-3/original.jpg',
+            'The reverse original still outranks distant previews.');
         assert.deepEqual(JSON.parse(JSON.stringify(cacheWindows.at(-1))),
             fullscreen.map(item => item.src),
             'Memory retention uses the same rank as the preload queue.');
@@ -577,7 +577,7 @@ for (const renderer of ['progressive', 'responsive']) {
             '/authorized/photo-3/preview.jpg',
             '/authorized/photo-5/preview.jpg',
         ], 'Reversing direction changes preview priority.');
-        assert.equal(reversed.at(-2).src, '/authorized/photo-3/original.jpg',
+        assert.equal(reversed[2].src, '/authorized/photo-3/original.jpg',
             'Reversing direction changes original priority.');
     });
 }

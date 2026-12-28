@@ -71,8 +71,18 @@ License: MIT License (see LICENSE file in repository)
     result.dataset.hdrCase = caseId;
     const captureProgress = query.has('progress-screenshots');
     const progressive = ['progressive', 'preview-failure'].includes(mode);
-    const nonCacheable = mode === 'native-no-store';
-    const nativeProgress = mode === 'native-progress' || nonCacheable;
+    const neighbors = mode.startsWith('neighbor-');
+    const phone = query.get('phone');
+    const fullWidth = Number(query.get('width')) || 480;
+    const fullHeight = Number(query.get('height')) || 320;
+    if (phone) {
+        // Type: number. Units: reported GiB. Scope: paired desktop browser cases.
+        // Consumers: production decoded cache admission. Rationale: exercise
+        // the capable desktop tier and compare the same 2 GiB constrained client.
+        Object.defineProperty(navigator, 'deviceMemory', {value: Number(query.get('memory')) || 8});
+    }
+    const nonCacheable = ['native-no-store', 'neighbor-no-store'].includes(mode);
+    const nativeProgress = mode === 'native-progress' || mode === 'native-no-store';
     const qualityProgress = () => box.querySelector('.lightbox-quality-progress');
     const zoomSurface = box.querySelector('[data-lightbox-zoom-surface]');
     const photoOpenEvents = [];
@@ -151,10 +161,10 @@ License: MIT License (see LICENSE file in repository)
     }
 
     /** Send an exact image URL to the loopback server's paused-media control.
-     * @param {'hdr-pending'|'release-hdr'} action Fixture network control route.
+     * @param {'hdr-pending'|'release-hdr'|'hdr-count'|'hdr-transfers'} action Fixture network control route.
      * @param {string} source Expected held media URL, including its query key.
      * @param {boolean} [fail=false] Whether to release the response with a controlled HTTP failure.
-     * @returns {Promise<{pending?:number,released?:number}>} Observed response counts.
+     * @returns {Promise<{pending?:number,released?:number,count?:number,transfers?:Array<{bytes:number,aborted:boolean,destination:string}>}>} Response counts and measurements.
      */
     async function mediaGate(action, source, fail = false) {
         const params = new URLSearchParams({path: source});
@@ -438,10 +448,12 @@ License: MIT License (see LICENSE file in repository)
     try {
         // Keep real media cache keys independent across visits in one browser.
         const mediaVariant = new URLSearchParams({v: mode, case: caseId});
+        if (phone) mediaVariant.set('phone', phone);
         const source = kind => `/__lightbox_hdr_media/${kind}.jpg?${mediaVariant}`;
         const kinds = ['sdr', 'hdr'];
         if (mode === 'failure' || progressive) kinds.push('sdr');
         if (mode === 'progressive') kinds.push('hdr');
+        if (neighbors) kinds.push('sdr', 'hdr', 'sdr', 'hdr');
         document.querySelector('[data-lightbox-config]').dataset.lightboxTotal = String(kinds.length);
         if (mode === 'progressive') {
             box.dataset.lightboxSlideshowEnabled = '1';
@@ -452,13 +464,13 @@ License: MIT License (see LICENSE file in repository)
             const isTarget = index !== startIndex;
             const sameSizePreview = progressive && index === 1
                 || mode === 'preview-failure' && index === 2;
-            const holdFull = mode === 'progressive' || nativeProgress && !isTarget
+            const holdFull = neighbors || mode === 'progressive' || nativeProgress && !isTarget
                 || isTarget && ['cold', 'preview-failure'].includes(mode);
-            const fullSrc = source(kind) + (index > 1 ? `&photo=${index + 1}` : '')
+            const fullSrc = source(phone === 'screenshot' ? 'sdr' : phone || kind) + (phone || index > 1 ? `&photo=${index + 1}` : '')
                 + (holdFull ? '&hold' : '');
             const previewSrc = source(sameSizePreview ? 'sdr-preview' : 'preview')
                 + (isTarget ? `&target=${index + 1}` : '')
-                + (mode === 'cold' && isTarget ? '&hold' : '');
+                + (mode === 'cold' && isTarget || neighbors && index >= 2 && index <= 4 ? '&hold' : '');
             card.href = fullSrc;
             Object.assign(card.dataset, {
                 lightboxImage: '',
@@ -466,14 +478,14 @@ License: MIT License (see LICENSE file in repository)
                 galleryId: '7', sourceGalleryId: String(20 + index),
                 fullSrc,
                 previewSrc,
-                imageWidth: '480',
-                imageHeight: '320',
+                imageWidth: String(fullWidth),
+                imageHeight: String(fullHeight),
                 title: `Synthetic ${kind.toUpperCase()} sample ${index + 1}`,
                 description: `Description ${index + 1}`,
                 lightboxQualitySources: JSON.stringify([
                     {src: previewSrc, width: sameSizePreview ? 480 : 120,
                         height: sameSizePreview ? 320 : 80, kind: 'preview'},
-                    {src: fullSrc, width: 480, height: 320, kind: 'full'},
+                    {src: fullSrc, width: fullWidth, height: fullHeight, kind: 'full'},
                 ]),
             });
             if (progressive) card.dataset.pageUrl = `/fixture/photo/${index + 1}`;
@@ -487,7 +499,9 @@ License: MIT License (see LICENSE file in repository)
             && liveImage().naturalWidth === 120, 'initial preview-first source');
         const ordinary = snapshot(liveImage());
         const openingEventsBeforeNavigation = photoOpenEvents.map(event => [...event]);
-        if (nativeProgress) {
+        if (neighbors) {
+            await verifyNeighborTransfers(cards);
+        } else if (nativeProgress) {
             const first = cards[startIndex];
             result.dataset.hdrInput = 'fullscreen';
             await waitFor(async () => document.fullscreenElement === box
@@ -557,6 +571,196 @@ License: MIT License (see LICENSE file in repository)
         }
     } catch (error) {
         result.textContent = `BROWSER FAIL: ${error.stack || error}`;
+    }
+
+    /** Verify native fullscreen admission, decoded reuse, and foreground adoption of an HTTP stream.
+     * @param {HTMLAnchorElement[]} cards Ordered authorized fixture photos.
+     * @returns {Promise<void>} Resolves after media ownership and viewer cleanup are observed.
+     */
+    async function verifyNeighborTransfers(cards) {
+        const [first, next, following, distant, otherDistant, previous] = cards;
+        const originalReady = card => liveImage()?.dataset.lightboxImageId === card.dataset.imageId
+            && liveImage().naturalWidth === fullWidth && liveImage().naturalHeight === fullHeight
+            && liveImage().dataset.lightboxFullSource === '1';
+        const pending = async card => (await mediaGate('hdr-pending', card.dataset.fullSrc)).pending === 1;
+        const release = card => mediaGate('release-hdr', card.dataset.fullSrc);
+        const transfers = async card => (await mediaGate('hdr-transfers', card.dataset.fullSrc)).transfers;
+        const adjacent = () => [...qualityProgress().querySelectorAll('.lightbox-quality-neighbors .lightbox-quality-progress-fill')];
+        const percent = () => qualityProgress().querySelector('.lightbox-quality-progress-percent').textContent;
+        const evidence = [];
+        const nativeDecode = HTMLImageElement.prototype.decode;
+        const decoded = [];
+        HTMLImageElement.prototype.decode = function () {
+            return nativeDecode.call(this).then(() => {
+                if (this.naturalWidth === fullWidth) decoded.push(this);
+            });
+        };
+        try {
+            result.dataset.hdrInput = 'fullscreen';
+            await waitFor(async () => document.fullscreenElement === box && await pending(first),
+                'foreground original transfer before speculation');
+            check((await transfers(next)).length === 0 && (await transfers(previous)).length === 0,
+                'Foreground must run before either speculative original');
+            await waitFor(async () => (await mediaGate('hdr-pending', following.dataset.previewSrc)).pending === 1
+                && (await mediaGate('hdr-pending', otherDistant.dataset.previewSrc)).pending === 1,
+            'two distant previews in the speculative slots');
+            await release(first);
+            await waitFor(() => originalReady(first) && !box.classList.contains('is-quality-loading'),
+                'foreground original installed and preparation settled');
+            await mediaGate('release-hdr', following.dataset.previewSrc);
+            if (mode === 'neighbor-constrained-hdr') {
+                await waitFor(() => pending(next), 'next cacheable original approved for HTTP warming');
+                await release(next);
+                await waitFor(() => pending(previous), 'previous original runs after the first HTTP warm settles');
+                await release(previous);
+                await mediaGate('release-hdr', otherDistant.dataset.previewSrc);
+                await mediaGate('release-hdr', distant.dataset.previewSrc);
+                await waitFor(() => lifecycle().active_preloads === 0 && lifecycle().preload_queue_length === 0,
+                    'constrained original HTTP warming settles');
+                const {estimated_retained_bytes: retainedBytes, decoded_budget_bytes: budgetBytes, events} = lifecycle();
+                const warms = events.filter(event => event.type === 'decoded_cache_insert'
+                    && event.reason === 'adjacent-http-warm');
+                const preloaded = [...await transfers(next), ...await transfers(previous)];
+                check(warms.length === 2 && preloaded.length === 2 && preloaded.every(record => record.bytes > 0 && !record.aborted)
+                    && retainedBytes > budgetBytes && decoded.length === 1
+                    && box.querySelectorAll('.lightbox-quality-neighbor[data-state="transferred"]').length === 2,
+                `Oversized working set can warm bytes without claiming decoded readiness: ${JSON.stringify({
+                    warms, preloaded, retainedBytes, budgetBytes, decodes: decoded.length,
+                })}`);
+                click('next');
+                await waitFor(() => originalReady(next) && !box.classList.contains('is-quality-loading'),
+                    'constrained client decodes the warmed original in foreground');
+                const foreground = await transfers(next);
+                const timing = performance.getEntriesByName(new URL(next.dataset.fullSrc, location.href).href);
+                check(foreground.length === 1 && decoded.length === 2
+                    && timing.filter(entry => entry.transferSize === 0 && entry.decodedBodySize > 0).length === 2,
+                `Warmed original needs one foreground decode and zero additional origin requests: ${JSON.stringify(foreground)}`);
+
+                await waitFor(() => pending(following), 'new constrained neighbor is warming after navigation');
+                const params = new URLSearchParams({path: following.dataset.fullSrc, fraction: 0.25});
+                const chunk = await fetch(`/__fixture/hdr-chunk?${params}`).then(response => response.json());
+                const expectedFill = document.createElement('span');
+                expectedFill.style.transform = `scaleX(${chunk.offset / chunk.total})`;
+                await waitFor(() => adjacent().some(track => track.style.transform === expectedFill.style.transform),
+                    'constrained neighbor has received its first chunk');
+                click('next');
+                const label = `${Math.floor(100 * chunk.offset / chunk.total)}%`;
+                await waitFor(() => shows(following, following.dataset.previewSrc) && percent() === label,
+                    'constrained foreground adopts the existing HTTP warm');
+                const partial = await transfers(following);
+                check(partial.length === 1 && !partial[0].aborted && partial[0].bytes === chunk.offset,
+                    'Adoption must preserve the open HTTP warm response and its sample');
+                await release(following);
+                await waitFor(() => originalReady(following) && !box.classList.contains('is-quality-loading'),
+                    'adopted constrained neighbor reaches native Full/HDR');
+                check((await transfers(following)).length === 1 && decoded.length === 3,
+                    'Adopted warm must decode once and use its original response');
+                click('close');
+                await waitFor(() => box.hidden && lifecycle().active_preloads === 0
+                    && lifecycle().fetch_transfers === 0 && lifecycle().decoded_image_cache_size === 0,
+                'close releases the constrained cache and transfers');
+                result.textContent = `BROWSER PASS: ${mode} ${JSON.stringify({
+                    retainedBytes, budgetBytes, preloaded, adoptedBytes: chunk.offset, decodes: decoded.length,
+                })}`;
+                return;
+            }
+            await waitFor(async () => await pending(next)
+                || (await mediaGate('hdr-pending', distant.dataset.previewSrc)).pending === 1,
+            'next original or a farther preview takes the newly available slot');
+            check(await pending(next), `Adjacent original must claim the free slot: ${JSON.stringify({
+                foreground: await transfers(first), next: await transfers(next), previous: await transfers(previous),
+                distant: await mediaGate('hdr-count', distant.dataset.previewSrc),
+            })}`);
+            check((await transfers(previous)).length === 0, 'Only one speculative original may start');
+            await release(next);
+            await waitFor(() => pending(previous), 'automatic previous original after next finishes');
+            await release(previous);
+            await mediaGate('release-hdr', otherDistant.dataset.previewSrc);
+            await mediaGate('release-hdr', distant.dataset.previewSrc);
+            await waitFor(() => lifecycle().active_preloads === 0 && lifecycle().preload_queue_length === 0,
+                'both neighbor preload operations settle');
+            check(decoded.length === 3, `Both neighbors must decode while the current photo remains installed: ${JSON.stringify({
+                decodes: decoded.map(node => node.currentSrc || node.src),
+                next: await transfers(next), previous: await transfers(previous),
+                resources: lifecycle().events.slice(-18), retained: lifecycle().estimated_retained_bytes,
+            })}`);
+            check(originalReady(first), 'Speculative decode must leave the current photo installed');
+            const {estimated_retained_bytes: retainedBytes, decoded_budget_bytes: budgetBytes} = lifecycle();
+            check(retainedBytes <= budgetBytes, 'All decoded neighbors fit the existing budget');
+            const hits = lifecycle().cache_hits;
+            for (const [action, card] of [['next', next], ['previous', first], ['next', next]]) {
+                const before = decoded.length;
+                click(action);
+                await waitFor(() => liveImage().dataset.lightboxImageId === card.dataset.imageId,
+                    'first displayed representation of the cached target');
+                check(originalReady(card) && !box.classList.contains('is-quality-loading')
+                    && decoded.length === before && decoded.includes(liveImage()),
+                'Decoded target must commit directly using its existing node and pixels');
+            }
+            check(lifecycle().cache_hits > hits, 'Ready navigation must use the decoded cache');
+
+            await waitFor(() => pending(following), 'new neighbor transfer after moving the window');
+            // Type: number. Units: fraction of response bytes. Scope: held neighbor transfer.
+            // Consumers: hdr-chunk and the UI sample assertion. Rationale: leave a
+            // substantial body outstanding at the time foreground adopts it.
+            const fraction = 0.25;
+            const params = new URLSearchParams({path: following.dataset.fullSrc, fraction});
+            const chunk = await fetch(`/__fixture/hdr-chunk?${params}`).then(response => response.json());
+            const label = `${Math.floor(100 * chunk.offset / chunk.total)}%`;
+            check(chunk.ok && chunk.offset > 0 && chunk.offset < chunk.total, 'Server must write a partial original');
+            const expectedFill = document.createElement('span');
+            expectedFill.style.transform = `scaleX(${chunk.offset / chunk.total})`;
+            await waitFor(() => adjacent().some(track => track.style.transform === expectedFill.style.transform),
+                'received byte sample on the speculative track');
+            const shared = lifecycle().shared_pending_flights;
+            click('next');
+            await waitFor(() => shows(following, following.dataset.previewSrc) && percent() === label,
+                'adopted progress sample before any further bytes arrive');
+            check(lifecycle().shared_pending_flights > shared, 'Foreground must join the existing flight');
+            const partial = await transfers(following);
+            check(partial.length === 1 && partial[0].bytes === chunk.offset && !partial[0].aborted,
+                `Adoption must keep its single partial HTTP response: ${JSON.stringify(partial)}`);
+            const decode = holdDecodedSource(following.dataset.fullSrc);
+            try {
+                await release(following);
+                await waitFor(decode.entered, 'completed transfer held at native decode');
+                check(shows(following, following.dataset.previewSrc) && box.classList.contains('is-quality-loading'),
+                    'Complete bytes must not publish decoded readiness or replace the preview');
+                check((await transfers(distant)).length === 0,
+                    'The rebased neighbor must wait while the adopted foreground original is decoding');
+            } finally {
+                decode.release();
+            }
+            await waitFor(() => originalReady(following) && !box.classList.contains('is-quality-loading'),
+                'installed shared original after completing the stream');
+
+            for (const card of [first, next, following, previous]) {
+                const records = await transfers(card);
+                const url = new URL(card.dataset.fullSrc, location.href).href;
+                const timing = performance.getEntriesByName(url);
+                check(records.length === 1 && !records[0].aborted && records[0].destination === 'empty'
+                    && timing.filter(entry => entry.transferSize > 0).length === 1,
+                `Expected one Fetch transfer for photo ${card.dataset.imageId}: ${JSON.stringify(records)}`);
+                const httpCacheReads = timing.filter(entry => entry.initiatorType === 'img'
+                    && entry.transferSize === 0 && entry.decodedBodySize > 0).length;
+                check(httpCacheReads === (nonCacheable ? 0 : 1), 'Only cacheable originals perform one native HTTP cache read');
+                evidence.push({id: card.dataset.imageId, ...records[0], httpCacheReads});
+            }
+            check(decoded.length === evidence.length, 'Each original must be decoded exactly once');
+            await waitFor(() => pending(distant), 'next speculative original before closing');
+            click('close');
+            await waitFor(async () => (await transfers(distant)).some(record => record.aborted)
+                && box.hidden && lifecycle().active_preloads === 0
+                && lifecycle().fetch_transfers === 0 && lifecycle().decoded_image_cache_size === 0,
+            'close releases the queue, cache and transfers');
+            result.textContent = `BROWSER PASS: ${mode} ${JSON.stringify({
+                evidence, adoptedBytes: chunk.offset, decodes: decoded.length, retainedBytes, budgetBytes,
+                dimensions: [fullWidth, fullHeight],
+                closeAborts: (await transfers(distant)).filter(record => record.aborted).length,
+            })}`;
+        } finally {
+            HTMLImageElement.prototype.decode = nativeDecode;
+        }
     }
 
     /** Exercise CSS fullscreen source selection, navigation and playback with real media responses.
