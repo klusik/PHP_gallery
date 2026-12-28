@@ -2156,3 +2156,106 @@ body.is-navdata-updating {
     .admin-configuration-audit-controls .ui-field { flex: 1 1 9rem; }
     .admin-configuration-audit-table { min-width: 42rem; }
 }
+
+[data-storage-inspector-context] {
+    cursor: pointer;
+}
+
+[data-storage-inspector-context]:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
+
+.admin-storage-inspector-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: anywhere;
+}
+
+/* Storage workspace media layout reuses standard quiet and icon-only controls. */
+[data-storage-inspector] [data-inspector-actions] {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    vertical-align: middle;
+    gap: .25rem;
+    margin-inline-start: .25rem;
+}
+
+[data-storage-inspector] [data-inspector-miniature] {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 3.25rem;
+    block-size: 2rem;
+    flex: none;
+    margin-inline-end: .5rem;
+    overflow: hidden;
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-surface-subtle);
+}
+
+[data-storage-inspector] [data-inspector-miniature] > * {
+    grid-area: 1 / 1;
+    margin: 0;
+}
+
+[data-storage-inspector] [data-inspector-miniature] img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: var(--ui-surface-subtle);
+}
+
+[data-storage-inspector] [data-storage-inspector-context] {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+
+[data-storage-inspector] [data-inspector-hover-preview] {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: .5rem;
+    pointer-events: none;
+}
+
+[data-storage-inspector] [data-inspector-hover-preview] img {
+    display: block;
+    width: min(25rem, 84vw);
+    max-height: 65vh;
+    object-fit: contain;
+}
+
+[data-storage-inspector] [data-inspector-photo] {
+    padding-block: .1875rem;
+}
+
+[data-storage-inspector] [data-inspector-value] {
+    display: inline-block;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: start;
+}
+
+[data-storage-inspector] [data-inspector-amount] {
+    white-space: nowrap;
+}
+
+[data-storage-inspector] [data-inspector-metadata] {
+    table-layout: fixed;
+}
+
+[data-storage-inspector] [data-inspector-metadata] td {
+    overflow-wrap: anywhere;
+}
+
+[data-storage-inspector] [data-inspector-metadata] > tbody > tr > th {
+    inline-size: 33%;
+    overflow-wrap: anywhere;
+}
+
+[data-storage-inspector] [data-inspector-grid-auto] th {
+    min-inline-size: 7rem;
+}

@@ -46,9 +46,10 @@ use function Gallery\Services\t;
  * Render database usage statistics for the Admin storage page.
  *
  * @param ?array<string, mixed> $usage Prepared database usage view model, or null when unavailable.
+ * @param bool $inspectorEnabled Whether the database summary can be inspected.
  * @return void Outputs the database usage panel when data is available.
  */
-function view_render_admin_database_usage_panel(?array $usage): void
+function view_render_admin_database_usage_panel(?array $usage, bool $inspectorEnabled = false): void
 {
     if ($usage === null || $usage === []) {
         return;
@@ -164,6 +165,7 @@ function view_render_admin_database_usage_panel(?array $usage): void
             ['count' => (string) $tableCount],
         ),
         'overview',
+        $inspectorEnabled ? 'database' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.database_usage.gallery_database', 'Gallery DB data'),
@@ -177,6 +179,7 @@ function view_render_admin_database_usage_panel(?array $usage): void
             ],
         ),
         'galleries',
+        $inspectorEnabled ? 'gallery-database' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.database_usage.sql_data_pages', 'SQL data pages'),
@@ -186,6 +189,7 @@ function view_render_admin_database_usage_panel(?array $usage): void
             'Table payload pages reported by the database engine.',
         ),
         'report',
+        $inspectorEnabled ? 'database-data' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.database_usage.sql_indexes', 'SQL indexes'),
@@ -195,18 +199,23 @@ function view_render_admin_database_usage_panel(?array $usage): void
             'Index pages reported by the database engine.',
         ),
         'settings',
+        $inspectorEnabled ? 'database-indexes' : '',
     );
     echo '</div>';
 
     echo '<div class="admin-storage-facts admin-database-usage-facts">';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'database' : '', t('admin.database_usage.table_count', 'Tables') . ': ' . number_format($tableCount),
+            ) . '><strong>'
             . e(t('admin.database_usage.table_count', 'Tables'))
             . '</strong> '
             . e(number_format($tableCount))
             . '</span>';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'gallery-database' : '', t('admin.database_usage.gallery_table_count', 'Gallery tables') . ': ' . number_format($galleryTableCount),
+            ) . '><strong>'
             . e(t('admin.database_usage.gallery_table_count', 'Gallery tables'))
             . '</strong> '
             . e(number_format($galleryTableCount))
@@ -220,13 +229,17 @@ function view_render_admin_database_usage_panel(?array $usage): void
                 . '</span>';
     }
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'database-rows' : '', t('admin.database_usage.estimated_rows', 'Estimated rows') . ': ' . number_format($rowEstimate),
+            ) . '><strong>'
             . e(t('admin.database_usage.estimated_rows', 'Estimated rows'))
             . '</strong> '
             . e(number_format($rowEstimate))
             . '</span>';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'gallery-database-rows' : '', t('admin.database_usage.gallery_estimated_rows', 'Gallery rows') . ': ' . number_format($galleryRowEstimate),
+            ) . '><strong>'
             . e(t(
                 'admin.database_usage.gallery_estimated_rows',
                 'Gallery rows',
@@ -236,7 +249,9 @@ function view_render_admin_database_usage_panel(?array $usage): void
             . '</span>';
     if ($largestTableName !== '') {
         echo
-            '<span><strong>'
+            '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'table-metadata' : '', $largestTableName, $largestTableName,
+            ) . '><strong>'
                 . e(t('admin.database_usage.largest_table', 'Largest table'))
                 . '</strong> '
                 . e($largestTableName)
@@ -268,6 +283,7 @@ function view_render_admin_database_usage_panel(?array $usage): void
             'admin.database_usage.empty_tables',
             'No database tables were reported.',
         ),
+        $inspectorEnabled ? 'database' : '',
     );
     view_render_admin_database_usage_table_chart(
         t('admin.database_usage.gallery_tables_title', 'Gallery DB tables'),
@@ -280,6 +296,7 @@ function view_render_admin_database_usage_panel(?array $usage): void
             'admin.database_usage.empty_gallery_tables',
             'No gallery database tables were reported.',
         ),
+        $inspectorEnabled ? 'gallery-database' : '',
     );
     echo '</div>';
     echo '</section>';
@@ -321,6 +338,7 @@ function view_render_admin_database_usage_unavailable(array $usage): void
  * @param string $hint Concise chart explanation available to the view.
  * @param array<int, array<string, mixed>> $rows Prepared database table rows to render.
  * @param string $emptyText Message displayed when no table rows are available.
+ * @param string $context Optional inspector context for the chart title.
  * @return void Outputs a compact proportional database table chart.
  */
 function view_render_admin_database_usage_table_chart(
@@ -328,9 +346,11 @@ function view_render_admin_database_usage_table_chart(
     string $hint,
     array $rows,
     string $emptyText,
+    string $context = '',
 ): void {
     echo
-        '<article class="admin-storage-chart-card admin-database-usage-chart-card ui-surface ui-surface--subtle"><div class="admin-storage-chart-heading"><strong>'
+        '<article class="admin-storage-chart-card admin-database-usage-chart-card ui-surface ui-surface--subtle"><div class="admin-storage-chart-heading"><strong'
+            . view_admin_storage_inspector_attributes($context, $title) . '>'
             . e($title)
             . '</strong><small>'
             . e($hint)
@@ -371,7 +391,10 @@ function view_render_admin_database_usage_table_chart(
         if ($engine !== '') {
             $details .= ' · ' . $engine;
         }
-        echo '<div class="admin-storage-bar-row">';
+        $table = (string) ($row['table_name'] ?? $label);
+        echo '<div class="admin-storage-bar-row"'
+            . view_admin_storage_inspector_attributes($context !== '' ? 'table-metadata' : '', $label, $table)
+            . '>';
         echo
             '<div class="admin-storage-bar-meta"><span>'
                 . e($label)

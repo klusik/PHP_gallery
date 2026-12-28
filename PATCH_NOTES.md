@@ -1,5 +1,112 @@
 # Patch notes
 
+## Version 1.17.0
+
+This release adds a read-only inspector to Admin Storage Statistics. It gives
+administrators a way to trace a database total or a media count to the records
+and files behind it. The Database and Files overview layouts remain as before.
+[Issue #725](https://github.com/klusik/PHP_gallery/issues/725)
+
+### Highlights
+
+#### Database inspection
+
+- Open a table from a storage total, index estimate, row-count estimate or
+  largest-table list. Browse approved tables with server-side pagination,
+  typed filters, multi-column sorting and configurable columns. Inspect an
+  individual record, copy permitted values or JSON, and follow supported
+  relationships within the same overlay.
+  [PR #727](https://github.com/klusik/PHP_gallery/pull/727)
+  [PR #728](https://github.com/klusik/PHP_gallery/pull/728)
+- Show Data, Definition and Statistics in a consistent order. Start on Data
+  for tables with an admitted projection and otherwise use an available
+  metadata view. Keep restricted tabs disabled. Definition includes copyable
+  DDL where the schema policy permits it. Statistics distinguishes estimates
+  from exact counts, which run on request for admitted tables.
+  [PR #727](https://github.com/klusik/PHP_gallery/pull/727)
+  [PR #731](https://github.com/klusik/PHP_gallery/pull/731)
+- Export the current page or a bounded filtered result as CSV or JSON. Choose
+  visible or all permitted columns. The inspector remembers view preferences
+  and supports named filter presets scoped to the administrator and context.
+  [PR #727](https://github.com/klusik/PHP_gallery/pull/727)
+
+#### Media inspection
+
+- Drill into indexed originals, thumbnails, display masters, PDFs and audio.
+  Follow gallery and database relationships, compare existing image
+  variants, and check a specific file's existence and size on request. The
+  detail distinguishes recorded metadata from the observed file state.
+  [PR #727](https://github.com/klusik/PHP_gallery/pull/727)
+  [PR #728](https://github.com/klusik/PHP_gallery/pull/728)
+- Use separate actions to preview inside the inspector, open the real object
+  in a new tab, or open an available editor. List names open inspector details.
+  Photo rows display existing small thumbnails when visible. Pointer hover
+  loads a suitable larger variant on demand; unavailable thumbnails keep a
+  neutral placeholder.
+  [PR #729](https://github.com/klusik/PHP_gallery/pull/729)
+  [PR #730](https://github.com/klusik/PHP_gallery/pull/730)
+- Correct the source-type drill-down for JPG, PNG and other groups using the
+  same filename classifier. JPEG remains part of JPG, and groups with no
+  matching records show the normal empty state.
+  [PR #731](https://github.com/klusik/PHP_gallery/pull/731)
+
+### Technical Details
+
+#### Backend
+
+- Added an authenticated, read-only inspector endpoint with independent Admin
+  authorization and CSRF validation. Row browsing, sorting, filters, copying
+  and exports share explicit table and column admission. Metadata-only tables
+  expose aggregate statistics. Inspecting media uses exact recorded identities
+  and confined file paths with no derivative generation.
+  [PR #727](https://github.com/klusik/PHP_gallery/pull/727)
+  [PR #728](https://github.com/klusik/PHP_gallery/pull/728)
+- Default database pages contain 50 rows, with a maximum of 250. Filtered
+  exports enforce both 10,000 rows and 20 MiB, keep records complete at the
+  boundary, and protect CSV cells from formula interpretation. Diagnostics
+  report SQL execution, request and response measurements without diagnostic
+  SQL queries.
+  [PR #727](https://github.com/klusik/PHP_gallery/pull/727)
+- Fetch existing thumbnail metadata in a bounded batch for each displayed
+  photo list. A fixture measured two SQL statements for both two and fifty
+  photos. Set matching explicit collations on the source-type regular
+  expression operands to fix MySQL 8.4 error 1267. No database migration
+  accompanies these changes.
+  [PR #730](https://github.com/klusik/PHP_gallery/pull/730)
+  [PR #731](https://github.com/klusik/PHP_gallery/pull/731)
+
+#### Frontend and verification
+
+- Use the existing responsive Admin overlay and design components with
+  keyboard navigation, back history, focus restoration and fullscreen
+  controls. Existing translations cover available actions and disabled
+  table tabs.
+  [PR #727](https://github.com/klusik/PHP_gallery/pull/727)
+  [PR #729](https://github.com/klusik/PHP_gallery/pull/729)
+  [PR #730](https://github.com/klusik/PHP_gallery/pull/730)
+  [PR #731](https://github.com/klusik/PHP_gallery/pull/731)
+- Verified authorized file bytes, restricted table responses, variant
+  previews, exports and real Admin navigation in isolated HTTP, database and
+  Chromium workflows. The final before-and-after overview captures matched
+  pixel for pixel at 390 and 1280 CSS pixels.
+  [Final integration checks](https://github.com/klusik/PHP_gallery/actions/runs/52350200399)
+  [PR #731](https://github.com/klusik/PHP_gallery/pull/731)
+
+### User Impact
+
+#### For administrators
+
+- Trace a surprising Storage Statistics number back to accessible records or
+  files without leaving the current Admin workspace. Use explicit verification
+  and bounded exports when gathering evidence for further diagnosis.
+  [Issue #725](https://github.com/klusik/PHP_gallery/issues/725)
+
+#### For visitors
+
+- This release leaves public gallery browsing unchanged. The storage and media
+  inspection features are available in Admin.
+  [Issue #725](https://github.com/klusik/PHP_gallery/issues/725)
+
 ## Version 1.16.14
 
 This patch improves adjacent photo preloading in manual fullscreen,

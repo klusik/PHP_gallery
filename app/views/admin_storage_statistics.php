@@ -52,6 +52,8 @@ use function Gallery\Services\t;
  * @param string $activeTab Active tab value.
  * @param string $notice Notice value.
  * @param array<string, mixed> $databaseMaintenance Explicit maintenance view model.
+ * @param bool $inspectorEnabled Whether this principal may open inspector contexts.
+ * @param string $inspectorScope Opaque installation and account preference scope.
  * @return void
  */
 function view_render_admin_storage_statistics_page(
@@ -60,6 +62,8 @@ function view_render_admin_storage_statistics_page(
     string $activeTab = 'files',
     string $notice = '',
     array $databaseMaintenance = [],
+    bool $inspectorEnabled = false,
+    string $inspectorScope = '',
 ): void {
     $activeTab = view_admin_storage_statistics_normalize_tab($activeTab);
     render_header(t('admin.storage.page_title', 'Storage statistics'));
@@ -114,13 +118,16 @@ function view_render_admin_storage_statistics_page(
             ))
             . '</span><span class="ui-progress__value" data-admin-storage-progress-count></span></div></div>';
     echo '</div></section>';
+    if ($inspectorEnabled && $activeTab !== 'maintenance') {
+        view_render_admin_storage_inspector($inspectorScope);
+    }
     echo '<div class="admin-storage-content" data-admin-storage-content>';
 
     if ($activeTab === 'database') {
         if (function_exists(
             'Gallery\\Views\\view_render_admin_database_usage_panel',
         )) {
-            view_render_admin_database_usage_panel($databaseUsage);
+            view_render_admin_database_usage_panel($databaseUsage, $inspectorEnabled);
         }
         echo '</div>';
         render_footer();
@@ -150,7 +157,7 @@ function view_render_admin_storage_statistics_page(
 
     echo '<div data-admin-storage-results>';
     if (is_array($statistics) && $statistics !== []) {
-        view_render_admin_storage_statistics_panel($statistics);
+        view_render_admin_storage_statistics_panel($statistics, $inspectorEnabled);
     } else {
         view_render_admin_storage_empty_panel();
     }
@@ -158,6 +165,135 @@ function view_render_admin_storage_statistics_page(
 
     echo '</div>';
     render_footer();
+}
+
+/**
+ * Render the dormant shared inspector outside replaceable overview fragments.
+ *
+ * @param string $scope Opaque installation and account preference scope.
+ * @return void Outputs one closed dialog with localized controls and feedback.
+ */
+function view_render_admin_storage_inspector(string $scope): void
+{
+    echo '<dialog class="ui-dialog ui-dialog--workspace" data-ui-admin-scope data-storage-inspector'
+        . ' aria-labelledby="storage-inspector-title" data-endpoint="'
+        . e(url_for('admin_storage_inspector')) . '" data-csrf="'
+        . e(csrf_token()) . '" data-inspector-scope="' . e($scope) . '" data-table-label="'
+        . e(t('admin.database_usage.table_count', 'Tables')) . '" data-size-label="'
+        . e(t('admin.database_maintenance.size', 'Size')) . '" data-table-caption="'
+        . e(t('admin.database_usage.all_tables_title', 'Largest DB tables')) . '" data-count-label="'
+        . e(t('admin.storage.inspector.count', 'Count rows')) . '"';
+    foreach ([
+        'name' => t('admin.gallery_report.export.filename', 'Filename'),
+        'gallery' => t('admin.storage.inspector.gallery', 'Gallery'),
+        'path' => t('admin.storage.inspector.path', 'Path'),
+        'format' => t('admin.storage.inspector.format', 'Format'),
+        'recorded' => t('admin.storage.inspector.recorded', 'Indexed size'),
+        'dimensions' => t('admin.storage.inspector.dimensions', 'Dimensions'),
+        'verified' => t('admin.storage.inspector.verified', 'Verified size'),
+        'file-status' => t('admin.gallery_report.export.exists', 'Exists'),
+        'data' => t('admin.database_usage.sql_data_pages', 'SQL data pages'),
+        'indexes' => t('admin.database_usage.sql_indexes', 'SQL indexes'),
+        'size' => t('admin.database_maintenance.size', 'Size'),
+        'rows' => t('admin.database_usage.estimated_rows', 'Estimated rows'),
+        'exact' => t('admin.storage.inspector.exact', 'Exact rows'),
+        'engine' => t('admin.database_maintenance.engine', 'Engine'),
+        'collation' => t('admin.database_maintenance.collation', 'Collation'),
+    ] as $field => $label) {
+        echo ' data-stat-' . $field . '="' . e($label) . '"';
+    }
+    foreach ([
+        'verify' => t('admin.storage.inspector.verify', 'Verify file'),
+        'cached' => t('admin.storage.inspector.cached', 'Cached totals'),
+        'display-master' => t('admin.storage.display_masters', 'Display masters'),
+        'masters' => t('admin.storage.inspector.master_candidates', 'DNG sources'),
+        'master-verify' => t('admin.storage.inspector.master_verify', 'Verify display master'),
+        'thumbnails' => t('admin.storage.generated_thumbnails', 'Generated thumbnails'),
+        'source' => t('admin.storage.source_only', 'Source photos only'),
+        'source-column' => t('admin.gallery_report.export.filename', 'Filename'),
+        'data' => t('admin.storage.inspector.data', 'Data'),
+        'prev' => t('admin.storage.inspector.prev', 'Previous page'),
+        'next' => t('admin.storage.inspector.next', 'Next page'),
+        'definition' => t('admin.storage.inspector.definition', 'Definition'),
+        'statistics' => t('admin.storage.inspector.statistics', 'Statistics'),
+        'columns' => t('admin.storage.inspector.columns', 'Columns'),
+        'indexes' => t('admin.storage.inspector.indexes', 'Indexes'),
+        'constraints' => t('admin.storage.inspector.constraints', 'Constraints'),
+        'references' => t('admin.storage.inspector.references', 'Foreign keys'),
+        'export-csv' => t('admin.storage.inspector.export_csv', 'Export this page as CSV'),
+        'export-json' => t('admin.storage.inspector.export_json', 'Export this page as JSON'),
+        'reset' => t('admin.storage.inspector.reset', 'Reset settings'),
+        'forward' => t('admin.storage.inspector.forward', 'Referenced records'),
+        'reverse' => t('admin.storage.inspector.reverse', 'Referencing records'),
+        'presets' => t('admin.storage.inspector.presets', 'Filter presets'),
+        'preset-name' => t('admin.storage.inspector.preset_name', 'Preset name'),
+        'save-preset' => t('admin.storage.inspector.save_preset', 'Save preset'),
+        'delete-preset' => t('admin.storage.inspector.delete_preset', 'Delete preset'),
+        'add-filter' => t('admin.storage.inspector.add_filter', 'Add filter'),
+        'remove-filter' => t('admin.storage.inspector.remove_filter', 'Remove filter'),
+        'contains' => t('admin.storage.inspector.contains', 'Contains'),
+        'starts' => t('admin.storage.inspector.starts', 'Starts with'),
+        'null' => t('admin.storage.inspector.null', 'Is NULL'),
+        'not-null' => t('admin.storage.inspector.not_null', 'Is not NULL'),
+        'column-width' => t('admin.storage.inspector.column_width', 'Column width'),
+        'move-earlier' => t('admin.storage.inspector.move_earlier', 'Move earlier'),
+        'move-later' => t('admin.storage.inspector.move_later', 'Move later'),
+        'export-page' => t('admin.storage.inspector.export_page', 'This page'),
+        'export-filtered' => t('admin.storage.inspector.export_filtered', 'Export filtered rows'),
+        'export-all-columns' => t('admin.storage.inspector.export_all_columns', 'All permitted columns'),
+        'export-limited' => t('admin.storage.inspector.export_limited', 'Export limit reached'),
+        'sql-time' => t('admin.storage.inspector.sql_time', 'SQL time'),
+        'server-time' => t('admin.storage.inspector.server_time', 'Server time'),
+        'request-time' => t('admin.storage.inspector.request_time', 'Request time'),
+        'query-count' => t('admin.storage.inspector.query_count', 'SQL queries'),
+        'returned-rows' => t('admin.storage.inspector.returned_rows', 'Returned rows'),
+        'response-bytes' => t('admin.storage.inspector.response_bytes', 'Response bytes'),
+        'diagnostics' => t('admin.storage.inspector.diagnostics', 'Diagnostics'),
+        'variant' => t('admin.storage.inspector.variant', 'Variant'),
+        'edit-external' => t('admin.storage.inspector.edit_external', 'Edit in new tab'),
+        'open-external' => t('admin.storage.inspector.open_external', 'Open in new tab'),
+        'compare' => t('admin.storage.inspector.compare', 'Compare'),
+        'preview' => t('admin.storage.inspector.preview', 'Preview'),
+        'original' => t('admin.storage.inspector.original', 'Original'),
+        'tab-unavailable' => t('admin.storage.inspector.tab_unavailable', 'Unavailable for this table'),
+        'browse-limited' => t('admin.storage.inspector.browse_limited', 'Browse limit reached'),
+        'operator' => t('admin.storage.inspector.operator', 'Operator'),
+        'page-size' => t('admin.storage.inspector.page_size', 'Rows per page'),
+        'copy-ddl' => t('admin.storage.inspector.copy_ddl', 'Copy SQL'),
+        'copy-record' => t('admin.storage.inspector.copy_record', 'Copy record'),
+        'filter' => t('admin.storage.inspector.filter', 'Filter'),
+        'apply' => t('admin.storage.inspector.apply', 'Apply'),
+        'clear' => t('admin.storage.inspector.clear', 'Clear'),
+        'refresh' => t('admin.storage.inspector.refresh', 'Refresh'),
+        'value' => t('admin.storage.inspector.value', 'Value'),
+    ] as $field => $label) {
+        echo ' data-inspector-label-' . $field . '="' . e($label) . '"';
+    }
+    echo '><header class="ui-dialog__header ui-dialog__workspace-header">'
+        . '<h2 class="ui-dialog__title" id="storage-inspector-title" tabindex="-1"></h2>';
+    foreach ([
+        'back' => ['back', t('admin.storage.inspector.back', 'Back')],
+        'expand' => ['expand', t('admin.storage.inspector.expand', 'Fullscreen')],
+        'close' => ['close', t('admin.storage.inspector.close', 'Close')],
+    ] as $action => [$icon, $label]) {
+        echo '<button type="button" class="ui-button ui-button--quiet ui-button--icon" data-inspector-'
+            . $action . ' aria-label="' . e($label) . '" title="' . e($label) . '"'
+            . ($action === 'expand' ? ' aria-pressed="false"' : '')
+            . ($action === 'back' ? ' hidden' : '') . '>'
+            . view_admin_menu_icon($icon) . '</button>';
+    }
+    echo '</header>'
+        . '<template data-inspector-icon="photo">' . view_admin_menu_icon('gallery-background') . '</template>'
+        . '<template data-inspector-icon="preview">' . view_admin_menu_icon('gallery-eye') . '</template>'
+        . '<template data-inspector-icon="edit-external">' . view_admin_menu_icon('rename') . '</template>'
+        . '<template data-inspector-icon="open-external">' . view_admin_menu_icon('external-link') . '</template>'
+        . '<div class="ui-dialog__body" data-inspector-body></div>'
+        . '<p class="ui-feedback" role="status" data-ui-state="working" data-inspector-loading hidden>'
+        . e(t('admin.storage.inspector.loading', 'Loading…')) . '</p>'
+        . '<p class="ui-feedback" role="alert" data-ui-state="error" data-inspector-error hidden>'
+        . e(t('admin.storage.inspector.error', 'Could not load details.')) . '</p>'
+        . '<p class="ui-feedback" data-ui-state="info" data-inspector-empty hidden>'
+        . e(t('admin.storage.inspector.empty', 'No details available.')) . '</p></dialog>';
 }
 
 /**
@@ -313,9 +449,10 @@ function view_admin_storage_snapshot_status(?array $statistics): string
  *     bucket_key?:string,label_key?:string,gallery_id?:int,folder_path?:string,
  *     kind?:string,format?:string}>> $statistics Cached byte/count totals,
  *     fingerprint/date/status scalars and source/derivative chart rows.
+ * @param bool $inspectorEnabled Whether source inspection is available.
  * @return void Outputs the detailed storage statistics panel when a snapshot exists.
  */
-function view_render_admin_storage_statistics_panel(array $statistics): void
+function view_render_admin_storage_statistics_panel(array $statistics, bool $inspectorEnabled = false): void
 {
     if ($statistics === []) {
         return;
@@ -465,6 +602,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             ['count' => (string) $imageCount],
         ),
         'galleries',
+        $inspectorEnabled ? 'source-images' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.storage.generated_thumbnails', 'Generated thumbnails'),
@@ -475,6 +613,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             ['count' => (string) $thumbnailCount],
         ),
         'smart',
+        $inspectorEnabled ? 'source-thumbnails' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.storage.display_masters', 'Display masters'),
@@ -485,6 +624,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             ['count' => (string) $displayMasterCount],
         ),
         'report',
+        $inspectorEnabled ? 'source-masters' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.storage.total_with_generated', 'All picture storage'),
@@ -495,6 +635,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             ['percent' => number_format($generatedPercent, 1)],
         ),
         'overview',
+        $inspectorEnabled ? 'source-all-pictures' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.storage.pdf_originals', 'PDF originals'),
@@ -505,6 +646,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             ['count' => (string) $pdfCount],
         ),
         'report',
+        $inspectorEnabled ? 'source-pdf' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.storage.music_originals', 'Music originals'),
@@ -515,6 +657,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             ['count' => (string) $musicCount],
         ),
         'galleries',
+        $inspectorEnabled ? 'source-music' : '',
     );
     view_render_admin_storage_summary_card(
         t('admin.storage.total_media', 'All media storage'),
@@ -524,18 +667,25 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             'Pictures and their derivatives plus PDF and music originals.',
         ),
         'overview',
+        $inspectorEnabled ? 'source-all-media' : '',
     );
     echo '</div>';
 
     echo '<div class="admin-storage-facts">';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'source-images' : '',
+                t('admin.storage.image_count', 'Indexed images'),
+            ) . '><strong>'
             . e(t('admin.storage.image_count', 'Indexed images'))
             . '</strong> '
             . e(number_format($imageCount))
             . '</span>';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'source-thumbnails' : '',
+                t('admin.storage.generated_thumbnail_count', 'Generated thumbnails'),
+            ) . '><strong>'
             . e(t(
                 'admin.storage.generated_thumbnail_count',
                 'Generated thumbnails',
@@ -544,19 +694,28 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             . e(number_format($thumbnailCount))
             . '</span>';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'source-masters' : '',
+                t('admin.storage.display_master_count', 'Display masters'),
+            ) . '><strong>'
             . e(t('admin.storage.display_master_count', 'Display masters'))
             . '</strong> '
             . e(number_format($displayMasterCount))
             . '</span>';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'source-images' : '',
+                t('admin.storage.average_source_size', 'Average source size'),
+            ) . '><strong>'
             . e(t('admin.storage.average_source_size', 'Average source size'))
             . '</strong> '
             . e(format_bytes($averageOriginalBytes))
             . '</span>';
     echo
-        '<span><strong>'
+        '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'source-largest' : '',
+                t('admin.storage.largest_source', 'Largest source'),
+            ) . '><strong>'
             . e(t('admin.storage.largest_source', 'Largest source'))
             . '</strong> '
             . e(format_bytes($largestOriginalBytes))
@@ -568,7 +727,10 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             . '</span>';
     if ($unknownSourceSizeCount > 0) {
         echo
-            '<span><strong>'
+            '<span' . view_admin_storage_inspector_attributes(
+                $inspectorEnabled ? 'source-bucket' : '',
+                t('admin.storage.unknown_source_sizes', 'Unknown source sizes'), '', 'unknown',
+            ) . '><strong>'
                 . e(t(
                     'admin.storage.unknown_source_sizes',
                     'Unknown source sizes',
@@ -630,6 +792,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
         ),
         view_admin_storage_array($statistics, 'type_rows'),
         t('admin.storage.empty_file_types', 'No indexed images yet.'),
+        $inspectorEnabled ? 'source-types' : '', 'source-type', 'extension',
     );
     view_render_admin_storage_bar_chart(
         t('admin.storage.largest_galleries_title', 'Largest galleries'),
@@ -642,6 +805,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             'admin.storage.empty_largest_galleries',
             'No galleries with indexed images yet.',
         ),
+        $inspectorEnabled ? 'source-galleries' : '', 'source-gallery', 'gallery_id',
     );
     echo '</div><div class="admin-storage-chart-column">';
     view_render_admin_storage_bar_chart(
@@ -655,6 +819,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             'admin.storage.empty_size_buckets',
             'No source-size information yet.',
         ),
+        $inspectorEnabled ? 'source-buckets' : '', 'source-bucket', 'bucket_key',
     );
     view_render_admin_storage_bar_chart(
         t('admin.storage.generated_types_title', 'Generated media types'),
@@ -667,9 +832,36 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
             'admin.storage.empty_generated_types',
             'No generated picture derivatives were found.',
         ),
+        $inspectorEnabled ? 'source-generated' : '', 'source-thumbnails', 'format',
     );
     echo '</div></div>';
     echo '</section>';
+}
+
+/**
+ * Prepare unobtrusive inspector attributes for an existing overview element.
+ *
+ * @param string $context Admitted inspector context, or empty for a passive element.
+ * @param string $label Localized heading and accessible name.
+ * @param string $table Optional exact database table name.
+ * @param string $target Optional scoped context target.
+ * @return string Escaped attributes including their leading space.
+ */
+function view_admin_storage_inspector_attributes(
+    string $context,
+    string $label,
+    string $table = '',
+    string $target = '',
+): string {
+    if ($context === '') {
+        return '';
+    }
+    return ' data-storage-inspector-context="' . e($context)
+        . '" data-storage-inspector-title="' . e($label)
+        . '" aria-label="' . e($label)
+        . '" aria-haspopup="dialog" role="button" tabindex="0"'
+        . ($table !== '' ? ' data-storage-inspector-table="' . e($table) . '"' : '')
+        . ($target !== '' ? ' data-storage-inspector-target="' . e($target) . '"' : '');
 }
 
 /**
@@ -679,6 +871,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
  * @param string $value Value to process.
  * @param string $hint Hint value.
  * @param string $icon Optional icon identifier supported by the Admin SVG helper.
+ * @param string $context Optional inspector context for this summary.
  * @return void Outputs one labeled storage summary card.
  */
 function view_render_admin_storage_summary_card(
@@ -686,9 +879,15 @@ function view_render_admin_storage_summary_card(
     string $value,
     string $hint,
     string $icon = '',
+    string $context = '',
 ): void {
     echo
-        '<article class="admin-storage-summary-card ui-surface ui-surface--flat"><span class="admin-storage-summary-label">'
+        '<article class="admin-storage-summary-card ui-surface ui-surface--flat"'
+            . ($context === '' ? '' : ' data-storage-inspector-context="' . e($context)
+                . '" data-storage-inspector-title="' . e($label)
+                . '" aria-label="' . e($label . ': ' . $value)
+                . '" aria-haspopup="dialog" role="button" tabindex="0"')
+            . '><span class="admin-storage-summary-label">'
             . ($icon !== '' ? view_admin_menu_icon($icon) : '')
             . e($label)
             . '</span><strong>'
@@ -705,6 +904,9 @@ function view_render_admin_storage_summary_card(
  * @param string $hint Hint value.
  * @param array<int, array{label?: string, label_key?: string, count?: int|string, bytes?: int|string, percent?: float|int|string, folder_path?: string, ...}> $rows Prepared storage chart rows, including localized labels and proportions.
  * @param string $emptyText Message displayed when no positive count or byte totals exist.
+ * @param string $context Optional group-list context.
+ * @param string $rowContext Inspector context used by each eligible row.
+ * @param string $targetField Field holding the row's scope key.
  * @return void Outputs the storage chart markup.
  */
 function view_render_admin_storage_bar_chart(
@@ -712,9 +914,13 @@ function view_render_admin_storage_bar_chart(
     string $hint,
     array $rows,
     string $emptyText,
+    string $context = '',
+    string $rowContext = '',
+    string $targetField = '',
 ): void {
     echo
-        '<article class="admin-storage-chart-card ui-surface ui-surface--subtle"><div class="admin-storage-chart-heading"><strong>'
+        '<article class="admin-storage-chart-card ui-surface ui-surface--subtle"><div class="admin-storage-chart-heading"><strong'
+            . view_admin_storage_inspector_attributes($context, $title) . '>'
             . e($title)
             . '</strong><small>'
             . e($hint)
@@ -748,7 +954,11 @@ function view_render_admin_storage_bar_chart(
         if ($path !== '') {
             $details .= ' · ' . $path;
         }
-        echo '<div class="admin-storage-bar-row">';
+        $target = (string) ($row[$targetField] ?? '');
+        $action = ($row['kind'] ?? '') === 'display_master' ? 'source-masters' : $rowContext;
+        echo '<div class="admin-storage-bar-row"'
+            . view_admin_storage_inspector_attributes($context !== '' ? $action : '', $label, '', $target)
+            . '>';
         echo
             '<div class="admin-storage-bar-meta"><span>'
                 . e($label)

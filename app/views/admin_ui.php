@@ -159,6 +159,8 @@ function view_admin_menu_icon(string $icon): string
     $symbols = [
         'play' => '<path d="m8 5 11 7-11 7V5Z"/>',
         'save' => '<path d="M4 3h14l3 3v15H3V3ZM7 3v6h10V3M7 21v-8h10v8"/>',
+        'back' => '<path d="m11 5-7 7 7 7M4 12h16"/>',
+        'expand' => '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
         'close' => '<path d="m6 6 12 12M18 6 6 18"/>',
         'pause' => '<path d="M9 5v14M15 5v14"/>',
         'copy' => '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',
@@ -209,6 +211,7 @@ function view_admin_menu_icon(string $icon): string
         'gallery-game' => '<path d="M7 8h10c2 0 3 2 4 6l1 4c0 2-2 3-4 1l-3-2H9l-3 2c-2 2-4 1-4-1l1-4c1-4 2-6 4-6ZM6 12h5m-2.5-2.5v5M16 11h.01M18 13h.01"/>',
         'gallery-lock' => '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
         'gallery-unlock' => '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7-2M12 14v3"/>',
+        'external-link' => '<path d="M13 4h7v7m0-7-9 9m7 0v7H4V6h7"/>',
         'gallery-eye' => '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
         'update' => '<path d="M20 9a8 8 0 0 0-14-4L3 8m0-5v5h5m-4 7a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/>',
         'support' => '<path d="M12 2l8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6l8-4Z"/><path d="M9 12l2 2 4-4"/>',

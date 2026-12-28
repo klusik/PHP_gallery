@@ -532,28 +532,32 @@ function view_ui_component_registry(): array
         ],
         'dialog' => [
             'stylesheet' => 'ui-dialog.css',
-            'variants' => ['Modal surface', 'Anchored editor'],
+            'variants' => ['Modal surface', 'Anchored editor', 'Workspace'],
             'legacy_consumers' => [],
             'verification' => ['Native dialog and CSS ownership', 'Focus, scrim and appearance in production browser fixtures'],
             'classes' => [
                 'ui-dialog', 'ui-dialog--anchored', 'ui-dialog__title',
                 'ui-dialog__header', 'ui-dialog__body', 'ui-dialog__description',
-                'ui-dialog__actions',
+                'ui-dialog__actions', 'ui-dialog--workspace', 'ui-dialog__workspace-header',
             ],
             'tokens' => [
                 '--ui-admin-color-scheme', '--ui-border', '--ui-focus-ring', '--ui-surface-bg',
                 '--ui-surface-media', '--ui-surface-radius', '--ui-surface-shadow', '--ui-text',
             ],
             'states' => ['open', 'closed'],
-            'semantic_markup' => 'Native dialog labelled by an id-bearing .ui-dialog__title, with .ui-dialog__body and .ui-dialog__actions. The anchored variant leaves the edited object visible.',
+            'semantic_markup' => 'Native dialog labelled by an id-bearing .ui-dialog__title, with .ui-dialog__body and .ui-dialog__actions. The anchored variant leaves the edited object visible. The workspace variant uses a contextual header and expands within the viewport.',
             'renderers' => [],
             'js_responsibilities' => [
                 'gallery-download.js and lightbox.js own their native dialog lifecycle and restore focus.',
                 'admin-simbrief-description.js owns dispatch dialog lifecycle and dismissal.',
                 'admin-theme-appearance-workspace.js drives the catalog dialog examples.',
+                'admin-storage-inspector.js owns the contextual workspace lifecycle and focus restoration.',
             ],
             'properties' => ['surface', 'scrim', 'responsive geometry', 'content and action layout', 'focus appearance'],
             'source_scope' => [
+                'app/views/admin_storage_statistics.php' => [
+                    'data-storage-inspector' => 'ui-dialog ui-dialog--workspace',
+                ],
                 'app/views/public_gallery_pages.php' => [
                     'data-gallery-download-dialog' => 'ui-dialog',
                 ],

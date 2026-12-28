@@ -59,3 +59,46 @@ dialog.ui-dialog--anchored::backdrop { background: transparent; }
         }
     }
 }
+
+dialog.ui-dialog--workspace {
+    --dialog-width: 76rem;
+    overscroll-behavior: contain;
+}
+
+.ui-dialog__workspace-header {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.ui-dialog__workspace-header .ui-dialog__title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+dialog.ui-dialog--workspace[data-expanded="true"] {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+}
+
+@media (max-width: 40rem) {
+    dialog.ui-dialog--workspace {
+        width: 100%;
+        max-width: 100%;
+        height: 100dvh;
+        max-height: 100dvh;
+    }
+
+    .ui-dialog__workspace-header [data-inspector-expand] { display: none; }
+}
+
+html:has(dialog.ui-dialog--workspace:modal) {
+    overflow: hidden;
+}
+
+.ui-dialog__workspace-header > button[hidden] {
+    display: none;
+}

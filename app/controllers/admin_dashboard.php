@@ -475,12 +475,19 @@ function cms_admin_storage_statistics(): void
         ];
     }
     $notice = (string) flash_message('admin_notice');
+    $principal = current_user();
+    $inspectorEnabled = empty($principal['support_access']);
+    $inspectorScope = $inspectorEnabled
+        ? hash('sha256', \Gallery\Core\request_script_base_path() . ':' . (int) ($principal['id'] ?? 0))
+        : '';
     view_render_admin_storage_statistics_page(
         $statistics,
         $databaseUsage,
         $activeTab,
         $notice,
         $databaseMaintenance,
+        $inspectorEnabled,
+        $inspectorScope,
     );
 }
 
@@ -668,7 +675,7 @@ function admin_storage_statistics_controller_payload(array $state): array
 
     if (is_array($state['snapshot'] ?? null)) {
         ob_start();
-        view_render_admin_storage_statistics_panel($state['snapshot']);
+        view_render_admin_storage_statistics_panel($state['snapshot'], empty(current_user()['support_access']));
         $payload['html'] = (string) ob_get_clean();
         $payload['status_text'] = view_admin_storage_snapshot_status(
             $state['snapshot'],

@@ -149,9 +149,10 @@ require_once __DIR__ . '/admin_storage_statistics/jobs.php';
  * Return the most recent cached storage statistics without rebuilding them.
  *
  * @param bool $allowStale Allow stale flag.
+ * @param bool $checkFreshness Whether to compare the live fingerprint.
  * @return array<string,mixed>|null Cached statistics snapshot, including freshness metadata when stale snapshots are allowed.
  */
-function admin_storage_statistics_cached_snapshot(bool $allowStale = true): ?array
+function admin_storage_statistics_cached_snapshot(bool $allowStale = true, bool $checkFreshness = true): ?array
 {
     if (!function_exists('Gallery\\Services\\app_setting')) {
         return null;
@@ -167,7 +168,7 @@ function admin_storage_statistics_cached_snapshot(bool $allowStale = true): ?arr
         return null;
     }
 
-    $fingerprint = admin_storage_statistics_fingerprint();
+    $fingerprint = $checkFreshness ? admin_storage_statistics_fingerprint() : '';
     $cachedFingerprint = (string) ($decoded['fingerprint'] ?? '');
     $isStale =
         $fingerprint !== ''
@@ -1048,25 +1049,31 @@ function admin_storage_statistics_size_bucket_order(): array
  */
 function admin_storage_statistics_size_bucket_key(int $bytes): string
 {
-    if ($bytes <= 0) {
-        return 'unknown';
+    foreach (admin_storage_statistics_size_bounds() as $key => [$lower, $upper]) {
+        if (max(0, $bytes) >= $lower && ($upper === null || $bytes < $upper)) {
+            return $key;
+        }
     }
-    if ($bytes < (1024 * 1024)) {
-        return 'under_1mb';
-    }
-    if ($bytes < (3 * 1024 * 1024)) {
-        return '1_3mb';
-    }
-    if ($bytes < (8 * 1024 * 1024)) {
-        return '3_8mb';
-    }
-    if ($bytes < (20 * 1024 * 1024)) {
-        return '8_20mb';
-    }
-    if ($bytes < (50 * 1024 * 1024)) {
-        return '20_50mb';
-    }
-    return 'over_50mb';
+    return 'unknown';
+}
+
+/**
+ * Return the canonical source size categories. Type: interval map. Units: bytes.
+ * Scope: storage census and interactive filters. Rationale: share the existing category boundaries.
+ *
+ * @return array<string,array{int,?int}> Inclusive lower and exclusive upper endpoints.
+ */
+function admin_storage_statistics_size_bounds(): array
+{
+    return [
+        'unknown' => [0, 1],
+        'under_1mb' => [1, 1024 * 1024],
+        '1_3mb' => [1024 * 1024, 3 * 1024 * 1024],
+        '3_8mb' => [3 * 1024 * 1024, 8 * 1024 * 1024],
+        '8_20mb' => [8 * 1024 * 1024, 20 * 1024 * 1024],
+        '20_50mb' => [20 * 1024 * 1024, 50 * 1024 * 1024],
+        'over_50mb' => [50 * 1024 * 1024, null],
+    ];
 }
 
 /**

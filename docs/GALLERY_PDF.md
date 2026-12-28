@@ -191,6 +191,22 @@ local physical storage. Uploads, replacement and deletion update only
 their category from committed metadata. Repeat updates do not open attachment
 directories, JSON indexes or original payloads. Smart unions never add copies.
 
+
+Storage Statistics can inspect this accounting table through its explicit
+gallery, category and counter projection. The migration ledger exposes its
+version and application time. Other protected tables expose summary metadata
+unless covered by a separate approved data policy. All table views show Data,
+Definition and Statistics in the same order. Only admitted and available
+views request their contents. Source-type drill-down uses the stored filename
+classification, including JPEG under JPG and TIF under TIFF. Inspector media actions
+use exact registered identities. Gallery and active attachment links open
+existing application routes. Image previews open confined existing files
+on demand and never invoke public derivative repair. Each opened photo list requests
+variant metadata once for the displayed source page. Visible thumbnails load
+sequentially through the inspector stream. Hover loads a larger indexed
+variant on intent and releases it on exit. Missing or unsupported variant
+metadata leaves a neutral image placeholder.
+
 The first update after migration imports absent categories from at most two
 physical galleries per request. Galleries without images are included.
 The attachment owner reads the existing bounded indexes and stats only their

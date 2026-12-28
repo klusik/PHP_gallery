@@ -35,6 +35,18 @@ use function GalleryWorkflow\validateFixture;
  */
 const GALLERY_WORKFLOW_STORAGE_MAX_STEPS = 32;
 
+/**
+ * Fixture thumbnail width. Type: integer. Units: pixels. Scope: one isolated workflow.
+ * Consumers: inspector byte identity checks. Rationale: select a supported width distinct from the ordinary fixture previews.
+ */
+const GALLERY_WORKFLOW_INSPECTOR_THUMBNAIL_SIZE = 1600;
+
+/**
+ * Expected minimum hover width. Type: integer. Units: pixels. Scope: one isolated workflow.
+ * Consumers: inspector variant selection assertion. Rationale: match the approved first suitable existing derivative.
+ */
+const GALLERY_WORKFLOW_INSPECTOR_HOVER_FIXTURE_SIZE = 600;
+
 /** Bound the small disposable consistency journey without hiding stuck cursors.
  * Type: int. Units: HTTP receipts. Scope: this fixture's report/repair phases.
  * Consumers: galleryWorkflowConsistencyRun. Rationale: 128 permits the seeded
@@ -3312,7 +3324,313 @@ try {
                 ),
         'Physical totals lost disabled/hidden copies or counted Smart unions.',
     );
+    $inspectorRoute = '/index.php?page=admin_storage_inspector';
+    $inspectorRequest = [
+        'csrf_token' => $csrf,
+        'context' => 'table-data',
+        'table' => 'galleries',
+        'pageSize' => '1',
+    ];
+    $unauthorizedInspector = $anonymous->request($inspectorRoute, $inspectorRequest, true);
+    check(
+        ($unauthorizedInspector['json']['ok'] ?? false) !== true,
+        'Anonymous requests obtained inspector data.',
+    );
+    $invalidInspector = $admin->request(
+        $inspectorRoute, ['table' => 'users'] + $inspectorRequest, true,
+    );
+    check($invalidInspector['status'] === 400, 'Inspector admitted a protected table projection.');
+    $admittedInspector = $admin->request($inspectorRoute, $inspectorRequest, true);
+    check(
+        $admittedInspector['status'] === 200
+            && count($admittedInspector['json']['grid']['rows'] ?? []) === 1
+            && in_array('title', $admittedInspector['json']['grid']['columns'] ?? [], true)
+            && !in_array('access_password_hash', $admittedInspector['json']['grid']['columns'] ?? [], true)
+            && ($admittedInspector['json']['diagnostics']['queries'] ?? 0) >= 1,
+        'Inspector failed its bound, projection or database observation contract.',
+    );
+    $tableList = $admin->request(
+        $inspectorRoute, ['context' => 'gallery-database'] + $inspectorRequest, true,
+    );
+    check(
+        in_array('table-data', array_column($tableList['json']['rows'] ?? [], 'context'), true),
+        'An admitted database list did not expose a Data navigation target.',
+    );
+    $protectedTable = $admin->request(
+        $inspectorRoute, ['context' => 'table-metadata', 'table' => 'users'] + $inspectorRequest, true,
+    );
+    check(
+        ($protectedTable['json']['metadataOnly'] ?? false)
+            && isset($protectedTable['json']['statistics']['engine'])
+            && !isset($protectedTable['json']['grid']),
+        'The protected table did not expose its metadata-only fallback.',
+    );
+    check(
+        ($protectedTable['json']['tableTabs'] ?? null) === ['data' => false, 'definition' => false, 'statistics' => true],
+        'Restricted table tabs must only admit statistics.',
+    );
+    foreach (['galleries', 'images', 'tags', 'gallery_tags', 'image_tags', 'image_thumbnail_variants',
+        'schema_migrations', 'gallery_attachment_storage'] as $admittedTable) {
+        $tableEntry = $admin->request($inspectorRoute, [
+            'context' => 'table-metadata', 'table' => $admittedTable,
+        ] + $inspectorRequest, true);
+        check(
+            $tableEntry['status'] === 200
+                && ($tableEntry['json']['tableTabs'] ?? null) === ['data' => true, 'definition' => true, 'statistics' => true]
+                && !isset($tableEntry['json']['grid'], $tableEntry['json']['definition']),
+            'An admitted table must advertise available views without fetching their contents.',
+        );
+    }
+    $protectedDefinition = $admin->request($inspectorRoute, [
+        'context' => 'table-definition', 'table' => 'users',
+    ] + $inspectorRequest, true);
+    check(
+        $protectedDefinition['status'] === 400 && !isset($protectedDefinition['json']['diagnostics']),
+        'The protected Definition request must be refused before querying the inspector.',
+    );
+    $migrationData = $admin->request(
+        $inspectorRoute, ['table' => 'schema_migrations'] + $inspectorRequest, true,
+    );
+    check(
+        ($migrationData['json']['grid']['columns'] ?? []) === ['version', 'applied_at'],
+        'Migration inspection escaped its version/time projection.',
+    );
+    $existingImage = row(
+        $pdo, 'SELECT id, filename, relative_path, mime_type, thumbnail_derivative_version, thumbnail_source_identity_version
+             FROM images WHERE gallery_id = ? AND filename = ?',
+        [(int) $seed['root_id'], 'sample-1.jpg'],
+    );
+    $classification = [
+        ['name' => 'storage-classification-probe.PNG', 'target' => 'png'],
+        ['name' => 'storage-classification-probe.JPEG ', 'target' => 'jpg'],
+        ['name' => 'storage-classification-probe.TIF', 'target' => 'tiff'],
+        ['name' => 'storage-classification-probe.long-extension', 'target' => 'other'],
+    ];
+    $setIndexedName = $pdo->prepare('UPDATE images SET filename = ? WHERE id = ?');
+    try {
+        foreach ($classification as $case) {
+            $setIndexedName->execute([$case['name'], $existingImage['id']]);
+            $sourceType = $admin->request($inspectorRoute, [
+                'context' => 'source-type', 'target' => $case['target'],
+            ] + $inspectorRequest, true);
+            $byIdentity = array_column($sourceType['json']['rows'] ?? [], 'name', 'id');
+            check(
+                $sourceType['status'] === 200 && ($byIdentity[$existingImage['id']] ?? null) === $case['name'],
+                'The source-type group did not return the exact matching indexed image.',
+            );
+        }
+        $emptySource = $admin->request($inspectorRoute, [
+            'context' => 'source-type', 'target' => 'zztst725',
+        ] + $inspectorRequest, true);
+        check(
+            $emptySource['status'] === 200 && ($emptySource['json']['rows'] ?? null) === [],
+            'A valid source group without entries must remain an empty result.',
+        );
+    } finally {
+        $setIndexedName->execute([$existingImage['filename'], $existingImage['id']]);
+    }
+    $sourceIdentity = ['image' => (string) $existingImage['id']] + $inspectorRequest;
+    $originalDetail = $admin->request(
+        $inspectorRoute, ['context' => 'source-detail'] + $sourceIdentity, true,
+    );
+    $galleryOpenUrl = $originalDetail['json']['galleryUrl'] ?? '';
+    $galleryEditUrl = $originalDetail['json']['galleryEditUrl'] ?? '';
+    $imageEditUrl = $originalDetail['json']['sourceEditUrl'] ?? '';
+    check(
+        ($originalDetail['json']['sourcePreview'] ?? false)
+            && $galleryOpenUrl !== '' && $galleryEditUrl !== '' && $imageEditUrl !== '',
+        'A registered original did not expose separate open and edit actions.',
+    );
+    $galleryOpen = $admin->request($galleryOpenUrl);
+    $galleryDestination = $galleryOpen['headers']['location'] ?? '';
+    check(
+        in_array($galleryOpen['status'], [301, 302, 303, 307, 308], true)
+            && $galleryDestination !== '' && !str_contains($galleryDestination, 'admin_edit_gallery')
+            && $admin->request($galleryDestination)['status'] === 200,
+        'Opening the gallery did not reach its actual gallery view.',
+    );
+    check(
+        str_contains($galleryEditUrl, 'admin_edit_gallery') && $admin->request($galleryEditUrl)['status'] === 200
+            && str_contains($imageEditUrl, 'admin_edit_image') && $admin->request($imageEditUrl)['status'] === 200,
+        'The explicit editor destinations did not open their existing interfaces.',
+    );
+    $originalPreview = $admin->request(
+        $inspectorRoute, ['context' => 'source-preview'] + $sourceIdentity,
+    );
+    check(
+        $originalPreview['status'] === 200
+            && $originalPreview['body'] === file_get_contents($sample)
+            && ($originalPreview['headers']['x-content-type-options'] ?? '') === 'nosniff',
+        'The original preview did not send the exact private registered file.',
+    );
+    check(
+        $anonymous->request($inspectorRoute, ['context' => 'source-preview'] + $sourceIdentity)['status'] !== 200
+            && $admin->request($inspectorRoute, ['context' => 'source-master-preview'] + $sourceIdentity)['status'] === 404,
+        'An unauthorized stream or a nonexistent master was admitted.',
+    );
+    $thumbDirectory = dirname($sample) . '/thumbs';
+    check(is_dir($thumbDirectory) || mkdir($thumbDirectory), 'Could not provision the isolated derivatives directory.');
+    $fixtureStem = pathinfo($existingImage['filename'], PATHINFO_FILENAME);
+    if ((int) $existingImage['thumbnail_source_identity_version'] === 1) {
+        $fixtureStem .= '_' . hash('sha256', $existingImage['relative_path']);
+    }
+    $variantRelative = 'thumbs/' . $fixtureStem . '_thumb' . GALLERY_WORKFLOW_INSPECTOR_THUMBNAIL_SIZE . '.jpg';
+    $variantPath = dirname($sample) . '/' . $variantRelative;
+    $variantBytes = file_get_contents(dirname($sample) . '/sample-2.jpg');
+    check(!file_exists($variantPath) && is_string($variantBytes), 'The isolated derivative path was already occupied.');
+    check(file_put_contents($variantPath, $variantBytes) === strlen($variantBytes), 'Could not provision derivative bytes.');
+    $pdo->prepare(
+        "INSERT INTO image_thumbnail_variants
+            (image_id, size_px, format, file_size, derivative_version, checked_at, created_at, updated_at)
+         VALUES (?, ?, 'jpg', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+    )->execute([
+        $existingImage['id'], GALLERY_WORKFLOW_INSPECTOR_THUMBNAIL_SIZE,
+        strlen($variantBytes), max(1, (int) $existingImage['thumbnail_derivative_version']),
+    ]);
+    $indexedVariant = $pdo->lastInsertId();
+    try {
+        $sourcePage = $admin->request($inspectorRoute, [
+            'context' => 'source-gallery', 'target' => (string) $seed['root_id'],
+        ] + $inspectorRequest, true);
+        $sourceRows = array_column($sourcePage['json']['rows'] ?? [], null, 'id');
+        $largestSource = $admin->request(
+            $inspectorRoute, ['context' => 'source-largest'] + $inspectorRequest, true,
+        );
+        $sourceQueries = $sourcePage['json']['diagnostics']['queries'] ?? null;
+        check(count($sourceRows) >= 2, 'The fixture photo list must contain more than one source.');
+        check(
+            $sourceQueries === 2 && $sourceQueries === ($largestSource['json']['diagnostics']['queries'] ?? null),
+            'Photo-list preview metadata must use one bounded batch alongside the source page.',
+        );
+        // Earlier browser scenarios may already have registered smaller derivatives.
+        // Derive expected selections from the exact indexed variants offered for this source.
+        $variantList = $admin->request($inspectorRoute, ['context' => 'source-detail'] + $sourceIdentity, true);
+        $eligibleVariants = $variantList['json']['variants'] ?? [];
+        check(in_array($indexedVariant, array_column($eligibleVariants, 'id'), true), 'The isolated derivative is not indexed.');
+        $candidates = [];
+        foreach ($eligibleVariants as $candidate) {
+            if (preg_match('/\A(WEBP|JPG) · ([0-9]+) px\z/u', $candidate['name'], $parts)) {
+                $candidates[(int) $parts[2]][$parts[1]] = $candidate['id'];
+            }
+        }
+        ksort($candidates, SORT_NUMERIC);
+        $smallest = reset($candidates);
+        $preferredHover = $smallest;
+        foreach ($candidates as $width => $formats) {
+            if ($width >= GALLERY_WORKFLOW_INSPECTOR_HOVER_FIXTURE_SIZE) {
+                $preferredHover = $formats;
+                break;
+            }
+        }
+        check(
+            is_array($smallest) && is_array($preferredHover)
+                && ($sourceRows[$existingImage['id']]['preview'] ?? null) === [
+                    'small' => $smallest['WEBP'] ?? $smallest['JPG'],
+                    'large' => $preferredHover['WEBP'] ?? $preferredHover['JPG'],
+                ],
+            'The photo list must select the smallest and suitable existing hover variant.',
+        );
+        $variantDetail = $admin->request($inspectorRoute, [
+            'context' => 'thumbnail-detail', 'image' => $indexedVariant,
+        ] + $inspectorRequest, true);
+        check(
+            isset($variantDetail['json']['thumbnail']['details'])
+                && !isset($variantDetail['json']['sourceEditUrl']),
+            'A derived image must not offer an independent editor.',
+        );
+        $variantPreview = $admin->request($inspectorRoute, [
+            'context' => 'thumbnail-preview', 'image' => $indexedVariant,
+        ] + $inspectorRequest);
+        check(
+            $variantPreview['status'] === 200 && $variantPreview['body'] === $variantBytes,
+            'The thumbnail preview did not send the exact indexed variant.',
+        );
+    } finally {
+        unlink($variantPath);
+        $pdo->prepare('DELETE FROM image_thumbnail_variants WHERE id = ?')->execute([$indexedVariant]);
+    }
+    $fixtureMaster = dirname($sample) . '/thumbs/inspector-master_display_' . $existingImage['id'] . '.webp';
+    $sourceIdentityUpdate = $pdo->prepare(
+        'UPDATE images SET filename = ?, relative_path = ?, mime_type = ? WHERE id = ?',
+    );
+    try {
+        $sourceIdentityUpdate->execute(['inspector-master.dng', 'inspector-master.dng', 'image/x-adobe-dng', $existingImage['id']]);
+        $missingMaster = $admin->request($inspectorRoute, ['context' => 'source-master-preview'] + $sourceIdentity);
+        check(
+            $missingMaster['status'] === 404 && !is_file($fixtureMaster),
+            'Inspecting a missing display master generated a derivative.',
+        );
+        $raster = imagecreatefromjpeg($sample);
+        check($raster !== false && imagewebp($raster, $fixtureMaster), 'Could not provision the exact WebP fixture.');
+        $masterPreview = $admin->request($inspectorRoute, ['context' => 'source-master-preview'] + $sourceIdentity);
+        check(
+            $masterPreview['status'] === 200 && $masterPreview['body'] === file_get_contents($fixtureMaster)
+                && ($masterPreview['headers']['content-type'] ?? '') === 'image/webp',
+            'Inspecting a display master returned a substituted file.',
+        );
+    } finally {
+        if (is_file($fixtureMaster)) {
+            unlink($fixtureMaster);
+        }
+        $sourceIdentityUpdate->execute([
+            $existingImage['filename'], $existingImage['relative_path'], $existingImage['mime_type'], $existingImage['id'],
+        ]);
+    }
+    $inspectorExport = $admin->request(
+        $inspectorRoute,
+        [
+            'context' => 'table-export', 'format' => 'json', 'columns' => ['id'],
+            'filters' => [['column' => 'id', 'operator' => '=', 'value' => (string) $id]],
+        ] + $inspectorRequest,
+        true,
+    );
+    check(
+        $inspectorExport['status'] === 200
+            && ($inspectorExport['headers']['x-storage-export-limited'] ?? '') === '0'
+            && $inspectorExport['json'] === [['id' => (string) $id]],
+        'The inspector did not produce the authorized filtered export.',
+    );
     $mediaSetCapabilities(true, true);
+    $pdfInspector = $admin->request($inspectorRoute, [
+        'context' => 'attachment-detail', 'target' => 'pdf:' . $id . ':' . $mediaDocumentId,
+    ] + $inspectorRequest, true);
+    $pdfInspectorUrl = $pdfInspector['json']['attachmentUrl'] ?? '';
+    check(
+        $pdfInspectorUrl !== '' && $admin->request($pdfInspectorUrl)['body'] === $mediaPdfBytes,
+        'The inspector PDF link did not open the selected original through its existing route.',
+    );
+    $repositoryDirectory = $directory . '/data/music';
+    check(is_dir($repositoryDirectory) || mkdir($repositoryDirectory, recursive: true), 'Cannot provision the isolated music repository.');
+    $fixtureAudioId = bin2hex(random_bytes(16));
+    $fixtureAudioPath = $repositoryDirectory . '/' . $fixtureAudioId . '.bin';
+    $pdo->exec("INSERT INTO music_songs (title, created_at, updated_at) VALUES ('Inspector Audio', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    $fixtureSongId = $pdo->lastInsertId();
+    try {
+        $pdo->prepare(
+            "INSERT INTO music_repository_assets
+                (id, song_id, filename, indexed_title, mime, byte_size, sha256, created_at, updated_at)
+             VALUES (?, ?, 'Inspector.wav', 'Inspector Audio', 'audio/wav', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+        )->execute([$fixtureAudioId, $fixtureSongId, strlen($audioBytes), hash('sha256', $audioBytes)]);
+        check(file_put_contents($fixtureAudioPath, $audioBytes) === strlen($audioBytes), 'Cannot provision the exact audio fixture.');
+        $repositoryTarget = 'repository:0:' . $fixtureAudioId;
+        $repositoryDetail = $admin->request($inspectorRoute, [
+            'context' => 'attachment-detail', 'target' => $repositoryTarget,
+        ] + $inspectorRequest, true);
+        $repositoryAudio = $admin->request($inspectorRoute, [
+            'context' => 'repository-audio', 'target' => $repositoryTarget,
+        ] + $inspectorRequest);
+        check(
+            ($repositoryDetail['json']['repositoryAvailable'] ?? false)
+                && $repositoryAudio['status'] === 200 && $repositoryAudio['body'] === $audioBytes,
+            'The inspector repository link did not stream the exact registered audio.',
+        );
+    } finally {
+        if (is_file($fixtureAudioPath)) {
+            unlink($fixtureAudioPath);
+        }
+        $pdo->prepare('DELETE FROM music_repository_assets WHERE id = ?')->execute([$fixtureAudioId]);
+        $pdo->prepare('DELETE FROM music_songs WHERE id = ?')->execute([$fixtureSongId]);
+    }
     check(
         $anonymous->request($mediaPdfRoute)['body'] === $mediaPdfBytes
             && $anonymous->request($sourceAudioUrl)['body'] === $otherAudio,

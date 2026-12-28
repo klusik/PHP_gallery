@@ -1251,5 +1251,45 @@ namespace {
         rmdir($fixtureRoot);
     }
 
+    require_once __DIR__ . '/../app/services/admin_database_usage.php';
+
+    assert_admin_storage_same(
+        true,
+        \Gallery\Services\admin_database_usage_inspector_valid_filter('datetime', '=', '2024-02-29 12:00:00'),
+        'valid leap-day date filter',
+    );
+    assert_admin_storage_same(
+        false,
+        \Gallery\Services\admin_database_usage_inspector_valid_filter('datetime', '=', '2025-02-29 12:00:00'),
+        'invalid dates are refused before SQL',
+    );
+    assert_admin_storage_same(
+        false,
+        \Gallery\Services\admin_database_usage_inspector_public_ddl("CREATE TABLE t (x VARCHAR(255) DEFAULT 'private-installation-value')"),
+        'unreviewed literal content cannot be copied as DDL',
+    );
+    assert_admin_storage_same(
+        "\"' =1+1\"",
+        \Gallery\Services\admin_database_usage_inspector_csv_cell(' =1+1'),
+        'formula protection handles leading whitespace',
+    );
+    $rows = (static function (): Generator {
+        for ($position = 0; $position <= \Gallery\Services\ADMIN_DATABASE_INSPECTOR_EXPORT_ROWS; $position++) {
+            yield ['id' => (string) $position];
+        }
+    })();
+    $export = \Gallery\Services\admin_database_usage_inspector_spool('json', ['id'], $rows);
+    try {
+        $json = json_decode(stream_get_contents($export['stream']), true, flags: JSON_THROW_ON_ERROR);
+        assert_admin_storage_same(
+            \Gallery\Services\ADMIN_DATABASE_INSPECTOR_EXPORT_ROWS,
+            count($json),
+            'JSON remains complete at the export row ceiling',
+        );
+        assert_admin_storage_same(true, $export['truncated'], 'export explicitly marks the omitted sentinel');
+    } finally {
+        fclose($export['stream']);
+    }
+
     echo "Admin storage statistics helper tests passed.\n";
 }
