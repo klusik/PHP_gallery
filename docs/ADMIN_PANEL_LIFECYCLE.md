@@ -297,3 +297,36 @@ explicit
 style/test hooks. Catalog, stylesheet and entry-import integration are
 independent
 of the lifecycle modules' fallback behavior.
+
+## Storage statistics inspector
+
+Existing Database and Files metrics open a single modal outside replaceable
+overview content. Overview rendering makes no inspector requests. The dialog
+owns bounded history, request cancellation, keyboard and focus return. Its
+controls use shared dialogs, tabs, disclosures, buttons and tables. Scoped
+browser preferences retain the selected table subview, page size, sorting,
+approved numeric filters, named presets, column visibility/order/width and
+fullscreen. Record data and free-text filter literals are not persisted.
+
+Database drill-down reads live estimates and the explicit table/column policy
+governs record access. Stable current primary-key metadata is verified before
+querying rows. Only an explicit count request performs a full count. Admitted
+schemas expose structured definitions and copyable engine DDL when literal
+and default checks pass. Related rows use physical constraints or the
+documented gallery hierarchy. Incoming relationships are loaded on demand.
+
+File chart totals are cached; matching lists are bounded live or indexed
+views. Sources and existing thumbnail variants link to their owning gallery
+or original. Physical verification and image preview are explicit operations
+with confined paths and no thumbnail generation. DNG lists show candidates
+because display masters are not separately indexed. Attachments use stored
+gallery indexes or the central music catalog. Physical verification is
+limited to the chosen indexed item.
+
+Current-page exports use the bounded projection. Filtered CSV and JSON spool
+whole records from an unbuffered query and stop at either 10,000 rows or
+20 MiB, with an explicit limited-result state. Diagnostics use executed-query
+observations without additional SQL. SQL timing covers the recorded PDO
+execution window and does not include physical file reads, formatting or
+network transfer. Full administrator authorization and CSRF are verified
+independently on each request. Delegated support sessions cannot inspect.

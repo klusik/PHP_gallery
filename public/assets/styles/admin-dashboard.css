@@ -2156,3 +2156,18 @@ body.is-navdata-updating {
     .admin-configuration-audit-controls .ui-field { flex: 1 1 9rem; }
     .admin-configuration-audit-table { min-width: 42rem; }
 }
+
+[data-storage-inspector-context] {
+    cursor: pointer;
+}
+
+[data-storage-inspector-context]:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
+
+.admin-storage-inspector-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: anywhere;
+}

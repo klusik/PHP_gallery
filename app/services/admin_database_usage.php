@@ -43,6 +43,16 @@ require_once __DIR__ . '/../runtime/storage_observer.php';
 use function Gallery\Core\storage_observer_call;
 use function Gallery\Models\admin_database_usage_model_analyze_table;
 use function Gallery\Models\admin_database_usage_model_current_database_name;
+use function Gallery\Models\admin_database_usage_model_inspector_ddl;
+use function Gallery\Models\admin_database_usage_model_inspector_definition;
+use function Gallery\Models\admin_database_usage_model_inspector_count;
+use function Gallery\Models\admin_database_usage_model_inspector_statistics;
+use const Gallery\Models\ADMIN_DATABASE_INSPECTOR_PAGE_SIZE;
+use function Gallery\Models\admin_database_usage_model_inspector_relationships;
+use function Gallery\Models\admin_database_usage_model_inspector_stream;
+use function Gallery\Models\admin_database_usage_model_inspector_identity;
+use function Gallery\Models\admin_database_usage_model_inspector_rows;
+use function Gallery\Models\admin_database_usage_model_inspector_page;
 use function Gallery\Models\admin_database_usage_model_table_rows;
 use Throwable;
 use function Gallery\Core\cms_config;
@@ -124,6 +134,592 @@ function admin_database_usage_summary(): array
     } catch (Throwable $exception) {
         return admin_database_usage_unavailable($exception->getMessage());
     }
+}
+
+/**
+ * Prepare live metadata estimates for an admitted database overview context.
+ *
+ * @param string $context Admitted database overview context.
+ * @return list<array{name:string,size:string,inspectable:bool}> Table names and formatted storage estimates.
+ */
+function admin_database_usage_inspector_page(string $context): array
+{
+    $metric = match ($context) {
+        'database', 'gallery-database' => 'total',
+        'database-data' => 'data',
+        'database-indexes' => 'indexes',
+        'database-rows', 'gallery-database-rows' => 'rows',
+    };
+    $tables = in_array($context, ['gallery-database', 'gallery-database-rows'], true)
+        ? admin_database_usage_gallery_table_names()
+        : [];
+    return array_map(
+        /** Format one admitted table estimate. @param array{table_name:string,total_bytes:int|string} $row Metadata row. @return array{name:string,size:string,inspectable:bool} Display values. */
+        static fn (array $row): array => [
+            'name' => (string) $row['table_name'],
+            'size' => $metric === 'rows' ? number_format((int) $row['total_bytes'])
+                : \Gallery\Core\format_bytes((int) $row['total_bytes']),
+            'inspectable' => admin_database_usage_inspector_allows_table($row['table_name']),
+        ],
+        admin_database_usage_model_inspector_page($metric, $tables),
+    );
+}
+
+/**
+ * Admit only gallery tables whose operational metadata may be drilled into.
+ *
+ * @param string $table Exact registered table name.
+ * @return bool Whether the inspector may show statistics for the table.
+ */
+function admin_database_usage_inspector_allows_table(string $table): bool
+{
+    return in_array($table, [
+        'galleries', 'images', 'tags', 'gallery_tags', 'image_tags', 'image_thumbnail_variants',
+    ], true);
+}
+
+/**
+ * Format statistics for one admitted table.
+ *
+ * @param string $table Exact registered table name.
+ * @return array<string,string> Rendered statistics keyed by localized field identifier.
+ */
+function admin_database_usage_inspector_statistics(string $table): array
+{
+    $row = admin_database_usage_model_inspector_statistics($table);
+    if ($row === null) {
+        return [];
+    }
+    $data = (int) $row['data_bytes'];
+    $indexes = (int) $row['index_bytes'];
+    return [
+        'data' => \Gallery\Core\format_bytes($data),
+        'indexes' => \Gallery\Core\format_bytes($indexes),
+        'size' => \Gallery\Core\format_bytes($data + $indexes),
+        'rows' => number_format((int) $row['estimated_rows']),
+        'engine' => $row['engine'],
+        'collation' => $row['collation'] ?? '',
+    ];
+}
+
+/**
+ * Revalidate table eligibility before requesting an exact count.
+ *
+ * @param string $table Exact registered table name.
+ * @return ?string Exact count, or null if the current table is absent or not admitted.
+ */
+function admin_database_usage_inspector_count(string $table): ?string
+{
+    if (!admin_database_usage_inspector_allows_table($table)
+        || admin_database_usage_model_inspector_statistics($table) === null
+    ) {
+        return null;
+    }
+    return admin_database_usage_model_inspector_count($table);
+}
+
+/**
+ * Inspector data-grid bound. Type: integer. Units: rows. Scope: one context.
+ * Consumers: inspector data admission. Rationale: approved maximum page size.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_MAX_PAGE = 250;
+
+/**
+ * Inspector data-grid bound. Type: integer. Units: columns. Scope: one context.
+ * Consumers: inspector data admission. Rationale: approved user sort limit.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_MAX_SORT = 5;
+
+/**
+ * Inspector data-grid bound. Type: integer. Units: conditions. Scope: one context.
+ * Consumers: inspector data admission. Rationale: approved filter limit.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_MAX_FILTER = 20;
+
+/**
+ * Inspector data-grid bound. Type: integer. Units: rows. Scope: one context.
+ * Consumers: inspector data admission. Rationale: bound deep offset work.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_BROWSE_ROWS = 10000;
+
+/**
+ * Maximum admitted CREATE TABLE text for an admitted table.
+ * Type: integer. Units: bytes. Scope: one definition.
+ * Consumers: inspector definition. Rationale: refuse unexpected schema growth.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_DDL_BYTES = 65536;
+
+/**
+ * Prepare structured schema information without exposing stored or secret defaults.
+ *
+ * @param string $table Exact admitted table name.
+ * @return array{sections:array<string,list<array<string,string|int|null>>>,ddl:?string} Structured definition and admitted engine DDL.
+ */
+function admin_database_usage_inspector_definition(string $table): array
+{
+    if (!admin_database_usage_inspector_allows_table($table)
+        || admin_database_usage_model_inspector_statistics($table) === null
+    ) {
+        return ['sections' => [], 'ddl' => null];
+    }
+    $sections = admin_database_usage_model_inspector_definition($table);
+    $defaultsAllowed = true;
+    foreach ($sections['columns'] as &$column) {
+        if (!admin_database_usage_inspector_public_ddl($column['COLUMN_TYPE'])) {
+            $column['COLUMN_TYPE'] = $column['DATA_TYPE'];
+            $defaultsAllowed = false;
+        }
+        unset($column['DATA_TYPE']);
+        $value = $column['COLUMN_DEFAULT'];
+        if ($value !== null && !admin_database_usage_inspector_public_default(
+            $table, $column['COLUMN_NAME'], (string) $value,
+        )) {
+            unset($column['COLUMN_DEFAULT']);
+            $defaultsAllowed = false;
+        }
+    }
+    unset($column);
+
+    $ddl = null;
+    if ($defaultsAllowed && $sections['columns'] !== []) {
+        $candidate = admin_database_usage_model_inspector_ddl($table);
+        if ($candidate !== null && admin_database_usage_inspector_public_ddl($candidate)) {
+            $ddl = $candidate;
+        }
+    }
+    return ['sections' => $sections, 'ddl' => $ddl];
+}
+
+/**
+ * Admit only public defaults recorded by the gallery migrations.
+ *
+ * @param string $table Exact admitted table name.
+ * @param string $column Exact column name.
+ * @param string $default Database-reported default representation.
+ * @return bool Whether the value can be included in the inspector definition.
+ */
+function admin_database_usage_inspector_public_default(string $table, string $column, string $default): bool
+{
+    $default = trim($default, "'");
+    if ($default === 'NULL') {
+        return true;
+    }
+    $public = match ($table . '.' . $column) {
+        'galleries.visibility' => ['unpublished'],
+        'galleries.access_mode' => ['normal'],
+        'galleries.access_listing' => ['listed'],
+        'images.visibility' => ['public'],
+        'tags.media_type' => ['image'],
+        'image_thumbnail_variants.status' => ['valid'],
+        'image_thumbnail_variants.status_reason' => ['ok'],
+        'galleries.sort_order', 'images.sort_order', 'galleries.nsfw_enabled', 'images.nsfw_enabled',
+        'galleries.voting_enabled', 'galleries.show_filenames', 'galleries.picture_game_enabled',
+        'galleries.newest_uploads_first', 'galleries.gps_map_enabled' => ['0'],
+        'galleries.grid_use_for_subgalleries', 'galleries.edit_revision', 'images.thumbnail_derivative_version',
+        'image_thumbnail_variants.derivative_version' => ['1'],
+        'images.thumbnail_source_identity_version' => ['0', '1'],
+        default => [],
+    };
+    return in_array($default, $public, true);
+}
+
+/**
+ * Refuse DDL with unreviewed literal content or custom comments.
+ *
+ * @param string $ddl Exact output from the engine for an admitted table.
+ * @return bool Whether the unchanged engine DDL is safe to copy.
+ */
+function admin_database_usage_inspector_public_ddl(string $ddl): bool
+{
+    if (strlen($ddl) > ADMIN_DATABASE_INSPECTOR_DDL_BYTES
+        || preg_match('/["\\\\]|\bCOMMENT\b|\b0x[0-9a-f]+\b|\/\*/i', $ddl)
+    ) {
+        return false;
+    }
+    $literals = [
+        'draft', 'unpublished', 'public', 'private', 'normal', 'password', 'listed', 'unlisted',
+        'upload', 'existing', 'collage', 'vertical', 'horizontal', 'show', 'hide', 'all', 'both',
+        'single', 'strip', 'picture_strip', '3d_carousel', 'image', 'music', 'pdf',
+        'jpg', 'webp', 'valid', 'missing', 'invalid', 'stale', 'ok', '0', '1',
+    ];
+    $withoutLiterals = preg_replace_callback(
+        "/'([^']*)'/",
+        static fn (array $match): string => in_array($match[1], $literals, true) ? '' : "'",
+        $ddl,
+    );
+    if ($withoutLiterals === null || str_contains($withoutLiterals, "'")) {
+        return false;
+    }
+    preg_match_all('/\bDEFAULT\s+([^\s,]+)/i', $ddl, $defaults);
+    foreach ($defaults[1] as $default) {
+        if (!str_starts_with(strtoupper($default), 'CHARSET=')
+            && !in_array($default, ['NULL', '0', '1'], true)
+            && !(str_starts_with($default, "'") && in_array(trim($default, "'"), $literals, true))
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Return the exact stable identity and permitted numeric projection for a table.
+ *
+ * @param string $table Exact table name.
+ * @return array{list<string>,list<string>} Stable key fields followed by additional allowed fields.
+ */
+function admin_database_usage_inspector_projection(string $table): array
+{
+    // Each policy maps its stable key first, followed by additional safe numeric fields.
+    return match ($table) {
+        'galleries' => [['id'], ['parent_id', 'cover_image_id', 'sort_order']],
+        'images' => [['id'], ['gallery_id', 'width', 'height', 'file_size', 'sort_order']],
+        'tags' => [['id'], []],
+        'gallery_tags' => [['gallery_id', 'tag_id'], []],
+        'image_tags' => [['image_id', 'tag_id'], []],
+        default => [[], []],
+        'image_thumbnail_variants' => [['id'], ['image_id', 'size_px', 'width', 'height', 'file_size']],
+    };
+}
+
+/**
+ * Return explicit types for additional approved gallery record fields.
+ *
+ * @param string $table Exact admitted table name.
+ * @return array<string,string> Text, enum and datetime field types.
+ */
+function admin_database_usage_inspector_typed_fields(string $table): array
+{
+    return match ($table) {
+        'galleries' => ['title' => 'text', 'slug' => 'text', 'visibility' => 'enum', 'created_at' => 'datetime', 'updated_at' => 'datetime'],
+        'images' => ['filename' => 'text', 'title' => 'text', 'mime_type' => 'text', 'visibility' => 'enum', 'modified_at' => 'datetime', 'created_at' => 'datetime', 'updated_at' => 'datetime'],
+        'tags' => ['name' => 'text', 'slug' => 'text', 'media_type' => 'enum', 'created_at' => 'datetime', 'updated_at' => 'datetime'],
+        'image_thumbnail_variants' => ['format' => 'enum', 'status' => 'enum', 'modified_at' => 'datetime'],
+        default => [],
+    };
+}
+
+/**
+ * Maximum size of a string filter. Type: integer. Units: bytes. Scope: one value.
+ * Consumers: inspector filter policy. Rationale: match bounded gallery text projections.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_FILTER_BYTES = 255;
+
+/**
+ * Check an exact datetime without depending on the connection or browser time zone.
+ *
+ * @param string $value Formatted gallery datetime.
+ * @return bool Whether the value is a valid SQL datetime in the supported input form.
+ */
+function admin_database_usage_inspector_valid_datetime(string $value): bool
+{
+    if (!preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\z/', $value)) {
+        return false;
+    }
+    $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new \DateTimeZone('UTC'));
+    return $date !== false && $date->format('Y-m-d H:i:s') === $value;
+}
+
+/**
+ * Validate an inspector condition against the admitted column's type.
+ *
+ * @param string $type Explicit field type.
+ * @param string $operator Requested comparison.
+ * @param string $value Submitted literal.
+ * @return bool Whether the comparison and literal are permitted.
+ */
+function admin_database_usage_inspector_valid_filter(string $type, string $operator, string $value): bool
+{
+    if (in_array($operator, ['null', 'not-null'], true)) {
+        return $value === '';
+    }
+    $ordering = ['=', '<', '>', '<=', '>=', '<>'];
+    return match ($type) {
+        'integer' => in_array($operator, $ordering, true) && preg_match('/\A-?[0-9]{1,20}\z/', $value) === 1,
+        'datetime' => in_array($operator, $ordering, true) && admin_database_usage_inspector_valid_datetime($value),
+        'text', 'enum' => in_array($operator, ['=', '<>', 'contains', 'starts'], true)
+            && strlen($value) <= ADMIN_DATABASE_INSPECTOR_FILTER_BYTES && !str_contains($value, "\0")
+            && preg_match('//u', $value) === 1,
+        default => false,
+    };
+}
+
+/**
+ * Group verified constraints and the gallery hierarchy when both projections are readable.
+ *
+ * @param string $table Exact admitted table name.
+ * @param bool $reverse Whether to inspect incoming relationships.
+ * @return list<array{target:string,fields:array<string,string>}> Admitted targets and composite field mappings.
+ */
+function admin_database_usage_inspector_relationships(string $table, bool $reverse): array
+{
+    $groups = [];
+    foreach (admin_database_usage_model_inspector_relationships($table, $reverse) as $row) {
+        $key = $row['target_table'] . ':' . $row['constraint_name'];
+        $groups[$key]['target'] = $row['target_table'];
+        $groups[$key]['fields'][$row['source_column']] = $row['target_column'];
+    }
+    if ($table === 'galleries') {
+        // Gallery tree lookups in the galleries model bind parent_id to galleries.id.
+        $fields = $reverse ? ['id' => 'parent_id'] : ['parent_id' => 'id'];
+        $groups['application:gallery-parent'] = ['target' => 'galleries', 'fields' => $fields];
+    }
+    $sourceFields = array_merge(...admin_database_usage_inspector_projection($table));
+    return array_values(array_filter(
+        $groups,
+        /** Verify both sides and retain only complete mappings. @param array{target:string,fields:array<string,string>} $group Relationship group. @return bool Whether data links may use the complete mapping. */
+        static fn (array $group): bool => admin_database_usage_inspector_allows_table($group['target'])
+            && array_diff(array_keys($group['fields']), $sourceFields) === []
+            && array_diff(array_values($group['fields']), array_merge(...admin_database_usage_inspector_projection($group['target']))) === [],
+    ));
+}
+
+/**
+ * Read a bounded set of explicitly permitted typed gallery fields.
+ *
+ * @param string $table Exact admitted table name.
+ * @param array<string,mixed> $input Submitted page, sorting and filtering options.
+ * @return array{columns:list<string>,fieldTypes:array<string,string>,keyColumns:list<string>,rows:list<array<string,string|null>>,page:int,pageSize:int,hasNext:bool,limited:bool} Data grid page.
+ * @throws \InvalidArgumentException When a requested option is invalid.
+ */
+function admin_database_usage_inspector_data(string $table, array $input): array
+{
+    [$fieldTypes, $sort, $filters] = admin_database_usage_inspector_plan($table, $input);
+    $columns = array_keys($fieldTypes);
+    [$keyColumns] = admin_database_usage_inspector_projection($table);
+    $pageSize = filter_var($input['pageSize'] ?? ADMIN_DATABASE_INSPECTOR_PAGE_SIZE, FILTER_VALIDATE_INT);
+    $page = filter_var($input['page'] ?? 1, FILTER_VALIDATE_INT);
+    if ($pageSize === false || $pageSize < 1 || $pageSize > ADMIN_DATABASE_INSPECTOR_MAX_PAGE
+        || $page === false || $page < 1 || $page > intdiv(ADMIN_DATABASE_INSPECTOR_BROWSE_ROWS, $pageSize)
+    ) {
+        throw new \InvalidArgumentException('Invalid inspector page');
+    }
+
+    $rows = admin_database_usage_model_inspector_rows(
+        $table, $columns, $sort, $filters, $pageSize + 1, ($page - 1) * $pageSize,
+    );
+    $hasMore = count($rows) > $pageSize;
+    $hasNext = $hasMore && $page < intdiv(ADMIN_DATABASE_INSPECTOR_BROWSE_ROWS, $pageSize);
+    $limited = $hasMore && !$hasNext;
+    $rows = array_slice($rows, 0, $pageSize);
+    foreach ($rows as &$row) {
+        foreach ($row as &$value) {
+            $value = $value === null ? null : (string) $value;
+        }
+        unset($value);
+    }
+    unset($row);
+    return compact('columns', 'fieldTypes', 'keyColumns', 'rows', 'page', 'pageSize', 'hasNext', 'limited');
+}
+
+/**
+ * Validate shared sorting and filtering options before browsing or exporting.
+ *
+ * @param string $table Exact admitted table name.
+ * @param array<string,mixed> $input Submitted filter and sort options.
+ * @return array{array<string,string>,list<array{column:string,direction:string}>,list<array{column:string,operator:string,value:string,type:string}>} Field policy and validated query options.
+ */
+function admin_database_usage_inspector_plan(string $table, array $input): array
+{
+    [$key, $fields] = admin_database_usage_inspector_projection($table);
+    $fieldTypes = array_fill_keys(array_merge($key, $fields), 'integer') + admin_database_usage_inspector_typed_fields($table);
+    $columns = array_keys($fieldTypes);
+    if ($columns === [] || admin_database_usage_model_inspector_identity($table) !== $key) {
+        throw new \InvalidArgumentException('Unknown inspector projection');
+    }
+    $sortInput = $input['sort'] ?? [];
+    $filterInput = $input['filters'] ?? [];
+    if (!is_array($sortInput) || count($sortInput) > ADMIN_DATABASE_INSPECTOR_MAX_SORT
+        || !is_array($filterInput) || count($filterInput) > ADMIN_DATABASE_INSPECTOR_MAX_FILTER
+    ) {
+        throw new \InvalidArgumentException('Invalid inspector options');
+    }
+    $sort = [];
+    foreach ($sortInput as $term) {
+        $column = $term['column'] ?? null;
+        $direction = $term['direction'] ?? null;
+        if (!is_string($column) || !in_array($column, $columns, true)
+            || isset($sort[$column]) || !in_array($direction, ['ASC', 'DESC'], true)
+        ) {
+            throw new \InvalidArgumentException('Invalid inspector sort');
+        }
+        $sort[$column] = ['column' => $column, 'direction' => $direction];
+    }
+    foreach ($key as $column) {
+        $sort[$column] ??= ['column' => $column, 'direction' => 'ASC'];
+    }
+
+    $filters = [];
+    foreach ($filterInput as $term) {
+        $column = $term['column'] ?? null;
+        $operator = $term['operator'] ?? null;
+        $value = $term['value'] ?? null;
+        if (!is_string($column) || !isset($fieldTypes[$column]) || !is_string($operator) || !is_string($value)
+            || !admin_database_usage_inspector_valid_filter($fieldTypes[$column], $operator, $value)
+        ) {
+            throw new \InvalidArgumentException('Invalid inspector filter');
+        }
+        $filters[] = ['column' => $column, 'operator' => $operator, 'value' => $value, 'type' => $fieldTypes[$column]];
+    }
+
+    return [$fieldTypes, array_values($sort), $filters];
+}
+
+/**
+ * Export ceilings. Type: integers. Units: rows, bytes and seconds respectively.
+ * Scope: one filtered inspector export. Consumers: the export writer.
+ * Rationale: approved output limits and a bounded request processing window.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_EXPORT_ROWS = 10000;
+/**
+ * Bound the encoded download including its closing delimiter.
+ * Type: integer. Units: bytes. Scope: one export.
+ * Consumers: spool writer. Rationale: approved 20 MiB limit.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_EXPORT_BYTES = 20 * 1024 * 1024;
+/**
+ * Limit the time spent formatting a filtered result.
+ * Type: integer. Units: seconds. Scope: one export.
+ * Consumers: spool writer. Rationale: bound formatting time.
+ *
+ * @var int
+ */
+const ADMIN_DATABASE_INSPECTOR_EXPORT_SECONDS = 5;
+
+/**
+ * Format one CSV cell with explicit NULL and spreadsheet formula protection.
+ *
+ * @param ?string $value Projected scalar, or NULL for an empty unquoted cell.
+ * @return string RFC 4180 escaped value.
+ */
+function admin_database_usage_inspector_csv_cell(?string $value): string
+{
+    if ($value === null) {
+        return '';
+    }
+    if (preg_match('/\A(?:\s*[=+@-]|[\r\n\t])/', $value)) {
+        $value = "'" . $value;
+    }
+    return '"' . str_replace('"', '""', $value) . '"';
+}
+
+/**
+ * Spool an admitted filtered result, reserving space for the format terminator.
+ *
+ * @param string $table Exact admitted table name.
+ * @param array<string,mixed> $input Format, query options and optional visible-column order.
+ * @return array{stream:resource,bytes:int,truncated:bool,format:string} Rewound temporary download.
+ */
+function admin_database_usage_inspector_export(string $table, array $input): array
+{
+    $format = $input['format'] ?? '';
+    if (!in_array($format, ['csv', 'json'], true)) {
+        throw new \InvalidArgumentException('Invalid inspector format');
+    }
+    [$fieldTypes, $sort, $filters] = admin_database_usage_inspector_plan($table, $input);
+    $columns = $input['columns'] ?? array_keys($fieldTypes);
+    if (!is_array($columns) || !array_is_list($columns) || $columns === [] || count($columns) > count($fieldTypes)) {
+        throw new \InvalidArgumentException('Invalid export fields');
+    }
+    $seen = [];
+    foreach ($columns as $column) {
+        if (!is_string($column) || !isset($fieldTypes[$column]) || isset($seen[$column])) {
+            throw new \InvalidArgumentException('Invalid export field');
+        }
+        $seen[$column] = true;
+    }
+    return admin_database_usage_inspector_spool(
+        $format, $columns,
+        admin_database_usage_model_inspector_stream(
+            $table, $columns, $sort, $filters, ADMIN_DATABASE_INSPECTOR_EXPORT_ROWS + 1,
+        ),
+    );
+}
+
+/**
+ * Write complete records to a temporary file within both export ceilings.
+ *
+ * @param string $format Admitted export format.
+ * @param list<string> $columns Ordered permitted projection.
+ * @param iterable<array<string,string|int|null>> $rows Unbuffered records.
+ * @return array{stream:resource,bytes:int,truncated:bool,format:string} Complete rewound download.
+ */
+function admin_database_usage_inspector_spool(string $format, array $columns, iterable $rows): array
+{
+    $stream = tmpfile();
+    if ($stream === false) {
+        throw new \RuntimeException('Inspector export stream unavailable');
+    }
+    $json = $format === 'json';
+    $prefix = $json ? '[' : implode(',', array_map(admin_database_usage_inspector_csv_cell(...), $columns)) . "\r\n";
+    $suffix = $json ? "]\n" : '';
+    $deadline = hrtime(true) + ADMIN_DATABASE_INSPECTOR_EXPORT_SECONDS * 1000000000;
+    $bytes = 0;
+    $count = 0;
+    $truncated = false;
+    try {
+        $bytes += admin_database_usage_inspector_write($stream, $prefix);
+        foreach ($rows as $record) {
+            if ($count >= ADMIN_DATABASE_INSPECTOR_EXPORT_ROWS || hrtime(true) >= $deadline) {
+                $truncated = true;
+                break;
+            }
+            $values = [];
+            foreach ($columns as $column) {
+                $value = $record[$column] ?? null;
+                $values[$column] = $value === null ? null : (string) $value;
+            }
+            $line = $json
+                ? ($count > 0 ? ',' : '') . json_encode($values, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)
+                : implode(',', array_map(admin_database_usage_inspector_csv_cell(...), $values)) . "\r\n";
+            if ($bytes + strlen($line) + strlen($suffix) > ADMIN_DATABASE_INSPECTOR_EXPORT_BYTES) {
+                $truncated = true;
+                break;
+            }
+            $bytes += admin_database_usage_inspector_write($stream, $line);
+            $count++;
+        }
+        $bytes += admin_database_usage_inspector_write($stream, $suffix);
+        if (!rewind($stream)) {
+            throw new \RuntimeException('Could not rewind inspector export');
+        }
+        return compact('stream', 'bytes', 'truncated', 'format');
+    } catch (\Throwable $exception) {
+        fclose($stream);
+        throw $exception;
+    }
+}
+
+/**
+ * Write a complete framed unit or fail the export before delivery.
+ *
+ * @param resource $stream Temporary download stream.
+ * @param string $unit Encoded header, record or trailer.
+ * @return int Number of written bytes.
+ */
+function admin_database_usage_inspector_write(mixed $stream, string $unit): int
+{
+    $length = strlen($unit);
+    if ($length !== 0 && fwrite($stream, $unit) !== $length) {
+        throw new \RuntimeException('Incomplete inspector export write');
+    }
+    return $length;
 }
 
 /**

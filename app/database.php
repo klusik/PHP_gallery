@@ -41,6 +41,28 @@ use PDOStatement;
 use Throwable;
 
 /**
+ * Enable value-free statement metrics for the explicit inspector operation.
+ *
+ * @return void Starts a request-local observation window.
+ */
+function database_inspector_observation_start(): void
+{
+    $GLOBALS['storage_inspector_sql_observation'] = ['queries' => 0, 'sqlMs' => 0.0];
+}
+
+/**
+ * Take and clear the inspector's value-free SQL metrics.
+ *
+ * @return array{queries:int,sqlMs:float} Count and execution duration for the observation window.
+ */
+function database_inspector_observation_finish(): array
+{
+    $metrics = $GLOBALS['storage_inspector_sql_observation'] ?? ['queries' => 0, 'sqlMs' => 0.0];
+    unset($GLOBALS['storage_inspector_sql_observation']);
+    return $metrics;
+}
+
+/**
  * Dispatch one executed SQL observation to the anonymous database telemetry observer.
  *
  * The observer is loaded later in the service bootstrap, so this core boundary
@@ -61,6 +83,10 @@ function database_dispatch_telemetry_query_observation(
     int $rowCount = 0,
     ?string $error = null,
 ): void {
+    if (isset($GLOBALS['storage_inspector_sql_observation'])) {
+        $GLOBALS['storage_inspector_sql_observation']['queries']++;
+        $GLOBALS['storage_inspector_sql_observation']['sqlMs'] += max(0.0, $elapsedMs);
+    }
     if (function_exists('Gallery\\Services\\telemetry_observe_db_query')) {
         \Gallery\Services\telemetry_observe_db_query(
             $sql,

@@ -159,6 +159,8 @@ function view_admin_menu_icon(string $icon): string
     $symbols = [
         'play' => '<path d="m8 5 11 7-11 7V5Z"/>',
         'save' => '<path d="M4 3h14l3 3v15H3V3ZM7 3v6h10V3M7 21v-8h10v8"/>',
+        'back' => '<path d="m11 5-7 7 7 7M4 12h16"/>',
+        'expand' => '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
         'close' => '<path d="m6 6 12 12M18 6 6 18"/>',
         'pause' => '<path d="M9 5v14M15 5v14"/>',
         'copy' => '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',

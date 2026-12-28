@@ -197,6 +197,7 @@ function cms_route_handlers(): array
         'admin_url_rewrite' => '\\Gallery\\Controllers\\cms_admin_url_rewrite',
         'admin_storage_statistics' => '\\Gallery\\Controllers\\cms_admin_storage_statistics',
         'admin_storage_statistics_update' => '\\Gallery\\Controllers\\cms_admin_storage_statistics_update',
+        'admin_storage_inspector' => '\\Gallery\\Controllers\\cms_admin_storage_inspector',
         'admin_gallery_report' => '\\Gallery\\Controllers\\cms_admin_gallery_report',
         'admin_gallery_report_generate' => '\\Gallery\\Controllers\\cms_admin_gallery_report_generate',
         'admin_gallery_benchmark_start' => '\\Gallery\\Controllers\\cms_admin_gallery_benchmark_start',

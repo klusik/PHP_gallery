@@ -345,11 +345,12 @@ function simbrief_ofp_gallery_manifest(array $gallery): array
         return [];
     }
     $path = $root . '/simbrief-ofp-manifest.json';
-    if (!is_file($path) || is_link($path) || (int) @filesize($path) > 32768) {
+    if (!is_file($path) || is_link($path) || (int) @filesize($path) > SIMBRIEF_OFP_MANIFEST_MAX_BYTES) {
         return [];
     }
-    $json = @file_get_contents($path);
-    $manifest = is_string($json) ? json_decode($json, true) : null;
+    $json = @file_get_contents($path, false, null, 0, SIMBRIEF_OFP_MANIFEST_MAX_BYTES + 1);
+    $manifest = is_string($json) && strlen($json) <= SIMBRIEF_OFP_MANIFEST_MAX_BYTES
+        ? json_decode($json, true) : null;
     return (
         is_array($manifest)
         && ($manifest['format'] ?? '')

@@ -3312,6 +3312,45 @@ try {
                 ),
         'Physical totals lost disabled/hidden copies or counted Smart unions.',
     );
+    $inspectorRoute = '/index.php?page=admin_storage_inspector';
+    $inspectorRequest = [
+        'csrf_token' => $csrf,
+        'context' => 'table-data',
+        'table' => 'galleries',
+        'pageSize' => '1',
+    ];
+    $unauthorizedInspector = $anonymous->request($inspectorRoute, $inspectorRequest, true);
+    check(
+        ($unauthorizedInspector['json']['ok'] ?? false) !== true,
+        'Anonymous requests obtained inspector data.',
+    );
+    $invalidInspector = $admin->request(
+        $inspectorRoute, ['table' => 'users'] + $inspectorRequest, true,
+    );
+    check($invalidInspector['status'] === 400, 'Inspector admitted a protected table projection.');
+    $admittedInspector = $admin->request($inspectorRoute, $inspectorRequest, true);
+    check(
+        $admittedInspector['status'] === 200
+            && count($admittedInspector['json']['grid']['rows'] ?? []) === 1
+            && in_array('title', $admittedInspector['json']['grid']['columns'] ?? [], true)
+            && !in_array('access_password_hash', $admittedInspector['json']['grid']['columns'] ?? [], true)
+            && ($admittedInspector['json']['diagnostics']['queries'] ?? 0) >= 1,
+        'Inspector failed its bound, projection or database observation contract.',
+    );
+    $inspectorExport = $admin->request(
+        $inspectorRoute,
+        [
+            'context' => 'table-export', 'format' => 'json', 'columns' => ['id'],
+            'filters' => [['column' => 'id', 'operator' => '=', 'value' => (string) $id]],
+        ] + $inspectorRequest,
+        true,
+    );
+    check(
+        $inspectorExport['status'] === 200
+            && ($inspectorExport['headers']['x-storage-export-limited'] ?? '') === '0'
+            && $inspectorExport['json'] === [['id' => (string) $id]],
+        'The inspector did not produce the authorized filtered export.',
+    );
     $mediaSetCapabilities(true, true);
     check(
         $anonymous->request($mediaPdfRoute)['body'] === $mediaPdfBytes
