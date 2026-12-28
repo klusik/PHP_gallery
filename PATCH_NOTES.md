@@ -1,5 +1,46 @@
 # Patch notes
 
+## Version 1.16.14
+
+This patch improves adjacent photo preloading in manual fullscreen,
+including large HDR originals from mobile cameras.
+
+### Highlights
+
+#### Fullscreen photo browsing
+
+- Prioritized both adjacent originals ahead of distant previews once the
+  current photo was ready. Navigation reused decoded neighbors and
+  retained already received bytes when adopting an active transfer.
+  [Issue #716](https://github.com/klusik/PHP_gallery/issues/716)
+  [PR #717](https://github.com/klusik/PHP_gallery/pull/717)
+  [PR #723](https://github.com/klusik/PHP_gallery/pull/723)
+- Warmed the browser HTTP cache for eligible originals that exceeded the
+  available decoded memory budget. The viewer decoded those originals
+  on demand and distinguished transferred bytes from decoded readiness.
+
+### Technical Details
+
+#### Frontend
+
+- Resumed the existing preload queue after foreground quality work
+  completed or was canceled. Reused the authorized URL and shared
+  transfer when a neighboring photo became current.
+
+#### Tests
+
+- Extended Chromium coverage with measured cacheable and no-store
+  responses, matched full-size SDR and gain-map HDR images, memory
+  pressure, transfer handoff, decoded reuse, and cleanup.
+
+### User Impact
+
+#### For visitors
+
+- Fullscreen steps can show a ready neighbor immediately or continue its
+  active download. Large cacheable HDR photos can download ahead of
+  navigation while retaining their original image data.
+
 ## Version 1.16.13
 
 This patch improved fullscreen photo loading and refined the contributor release workflow.

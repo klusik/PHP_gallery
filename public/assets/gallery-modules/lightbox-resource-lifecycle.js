@@ -209,6 +209,7 @@ const defaultIdleMs = 60000;
  * @property {function(number,number,boolean):void} [onProgress] Observe received bytes, total bytes, and completion.
  * @property {string} [cacheResult] Attach the bounded cache result to the decoded node.
  * @property {number} [deadlineMs] Total shared transfer and native decode deadline in milliseconds.
+ * @property {function():boolean} [needsDecode] Whether a foreground consumer now needs native decode.
  */
 
 /**
@@ -218,6 +219,7 @@ const defaultIdleMs = 60000;
  * @property {AbortSignal|null} [signal] Nearby preload queue cancellation signal.
  * @property {function(number,number):void} [onProgress] Observe received and total bytes for tracked warming.
  * @property {string} [reason] Bounded insertion reason for resource diagnostics.
+ * @property {boolean} [allowHttpWarm] Warm a fresh HTTP-cacheable original when decoded memory is unavailable.
  * @property {'full'|'preview'} [kind] Semantic source class supplied by coordinator.
  * @property {number} [width] Expected decoded width for estimated memory accounting.
  * @property {number} [height] Expected decoded height for estimated memory accounting.
@@ -237,6 +239,7 @@ const defaultIdleMs = 60000;
  * @property {boolean} settled Whether loading and decoding has completed.
  * @property {number} epoch Owner epoch captured when this load began.
  * @property {number} bytes Estimated decoded-source bytes (not compositor layers).
+ * @property {boolean} [deferredDecode] Flight admitted for HTTP warming without speculative decoded bytes.
  * @property {HTMLImageElement|null} image Settled physical reusable image node.
  * @property {Set<AbortController>} consumers Active foreground consumer controllers.
  * @property {Set<Object>} speculativeConsumers Active preload queue interests.
@@ -517,8 +520,9 @@ export function createLightboxResourceLifecycle(options = {}) {
         const candidateRank = candidateSrc ? preloadWindow.indexOf(candidateSrc) : -1;
         while (cache.size + additionalEntries > limit() || estimatedBytes() + additionalBytes > effectiveBudgetBytes) {
             let oldestSettled = null;
+            const overEntryLimit = cache.size + additionalEntries > limit();
             for (const [src, entry] of cache) {
-                if (entry.settled && !isPinned(src)) {
+                if (entry.settled && !isPinned(src) && (overEntryLimit || !entry.deferredDecode)) {
                     const rank = preloadWindow.indexOf(src);
                     if (candidateSrc && (candidateRank < 0 ? rank >= 0 : rank >= 0 && rank <= candidateRank)) continue;
                     const selectedRank = oldestSettled === null ? -1 : preloadWindow.indexOf(oldestSettled);
@@ -589,11 +593,12 @@ export function createLightboxResourceLifecycle(options = {}) {
      * @param {Promise<HTMLImageElement|null>} promise Promise resolving to an image or null sentinel.
      * @param {number} insertionEpoch Owner epoch captured when work began.
      * @param {string} reason Bounded insertion reason for diagnostics.
+     * @param {boolean} [deferredDecode=false] Reserve no pixels until a foreground consumer requests decode.
      * @return {LightboxResourceCacheEntry} The cache entry inserted for this promise.
      */
-    function remember(src, promise, insertionEpoch, reason) {
+    function remember(src, promise, insertionEpoch, reason, deferredDecode = false) {
         const hint = presentationSurfaces.get(src) || {};
-        const entry = {promise, lastUsedAt: now(), settled: false, epoch: insertionEpoch, bytes: 0, image: null, consumers: new Set(), speculativeConsumers: new Set(), kind: hint.kind || 'preview', width: hint.width || 0, height: hint.height || 0, retryStarted: false, cacheResult: reason === 'load-fresh' ? 'miss' : 'hit'};
+        const entry = {promise, lastUsedAt: now(), settled: false, epoch: insertionEpoch, bytes: 0, deferredDecode, image: null, consumers: new Set(), speculativeConsumers: new Set(), kind: hint.kind || 'preview', width: hint.width || 0, height: hint.height || 0, retryStarted: false, cacheResult: reason === 'load-fresh' ? 'miss' : 'hit'};
         // Synchronous diagnostics may dispose or clear the owner while a load starts.
         if (disposed || insertionEpoch !== epoch) {
             return entry;
@@ -674,7 +679,7 @@ export function createLightboxResourceLifecycle(options = {}) {
     function estimatedDecodedBytes() {
         let total = 0;
         for (const entry of cache.values()) {
-            if (entry.settled && !entry.image) continue;
+            if ((entry.settled && !entry.image) || entry.deferredDecode) continue;
             total += entry.bytes || estimateDecodedBytes(entry.width, entry.height, entry.kind);
         }
         for (const [src, surface] of presentationSurfaces) {
@@ -857,7 +862,7 @@ export function createLightboxResourceLifecycle(options = {}) {
      * Load one caller-supplied URL with Fetch byte progress and native image decode.
      * @param {string} src Exact authorized URL supplied by the quality coordinator.
      * @param {LightboxTrackedLoadOptions} options Transfer priority, cancellation, progress, and result label.
-     * @return {Promise<HTMLImageElement>} Decoded image after the response body is consumed.
+     * @return {Promise<HTMLImageElement|null>} Decoded image, or null when only HTTP warming was requested.
      */
     function loadTracked(src, options = {}) {
         if (disposed) {
@@ -911,6 +916,17 @@ export function createLightboxResourceLifecycle(options = {}) {
             const vary = response.headers?.get?.('Vary') || '';
             const needsResponseBody = /(?:^|,)\s*no-store(?:\s*,|\s*$)/i.test(cacheControl)
                 || vary.trim() === '*';
+            // With no decoded budget we can only warm a fresh browser HTTP
+            // cache entry. Keep the existing body/decode path for foreground.
+            if (options.needsDecode && !options.needsDecode()) {
+                const freshInHttpCache = !needsResponseBody
+                    && !/(?:^|,)\s*no-cache(?:\s*[,=]|\s*$)/i.test(cacheControl)
+                    && /(?:^|,)\s*max-age\s*=\s*[1-9]\d*(?:\s*,|\s*$)/i.test(cacheControl);
+                if (!freshInHttpCache) {
+                    await response.body?.cancel();
+                    return null;
+                }
+            }
             const chunks = needsResponseBody ? [] : null;
             let responseBody = null;
             let loaded = 0;
@@ -948,6 +964,7 @@ export function createLightboxResourceLifecycle(options = {}) {
             if (operation.controller.signal.aborted) {
                 throw abortError();
             }
+            if (options.needsDecode && !options.needsDecode()) return null;
             if (chunks && !responseBody) {
                 responseBody = new Blob(chunks, {type: response.headers?.get?.('Content-Type') || ''});
                 chunks.length = 0;
@@ -1012,9 +1029,10 @@ export function createLightboxResourceLifecycle(options = {}) {
      * @param {string} src Exact caller-supplied URL key.
      * @param {LightboxDecodedLoadOptions} options Foreground request options.
      * @param {string} reason Bounded insertion reason.
+     * @param {boolean} [deferredDecode=false] Warm HTTP bytes until a foreground consumer takes ownership.
      * @return {LightboxResourceCacheEntry} Shared foreground image flight entry.
      */
-    function startDecodedMiss(src, options, reason) {
+    function startDecodedMiss(src, options, reason, deferredDecode = false) {
         const insertionEpoch = epoch;
         const flightController = new AbortController();
         const entryState = {image: null, priority: options.priority || 'high'};
@@ -1026,7 +1044,9 @@ export function createLightboxResourceLifecycle(options = {}) {
             cacheResult: options.cacheResult || 'miss',
             signal: flightController.signal,
             deadlineMs: reason === 'load-cache-retry' ? retryLoadDeadlineMs : firstLoadDeadlineMs,
+            needsDecode: deferredDecode ? () => Boolean(entry?.consumers.size) : undefined,
             onImage: (image) => {
+                if (image && entry?.deferredDecode) entry.deferredDecode = false;
                 entryState.image = image;
                 if (image && 'fetchPriority' in image) image.fetchPriority = entryState.priority;
             },
@@ -1040,7 +1060,7 @@ export function createLightboxResourceLifecycle(options = {}) {
             if (entry) entry.failure = error;
             return null;
         });
-        entry = remember(src, reusable, insertionEpoch, reason);
+        entry = remember(src, reusable, insertionEpoch, reason, deferredDecode);
         entry.kind = options.kind || entry.kind;
         entry.width = options.width || entry.width;
         entry.height = options.height || entry.height;
@@ -1181,7 +1201,7 @@ export function createLightboxResourceLifecycle(options = {}) {
         }
         if (options.signal?.aborted) return Promise.reject(abortError());
         const entry = useEntry(src);
-        if (!entry) {
+        if (!entry || (entry.deferredDecode && entry.settled)) {
             const requestEpoch = epoch;
             cacheMisses += 1;
             report(options.onCacheResult, 'miss', src);
@@ -1214,7 +1234,7 @@ export function createLightboxResourceLifecycle(options = {}) {
      * Warm one supplied source through the reusable cache, converting load failures to null.
      * @param {string} src Exact authorized URL supplied by the preload coordinator.
      * @param {LightboxPreloadOptions} options Priority, queue signal, and bounded diagnostic reason.
-     * @return {Promise<HTMLImageElement|null>} Reusable decoded image or null for failure, cancellation, or deferred admission.
+     * @return {Promise<HTMLImageElement|null>} Reusable decoded image or null for HTTP warming, failure, cancellation, or deferred admission.
      */
     function preload(src, options = {}) {
         if (!src || disposed || options.signal?.aborted) {
@@ -1233,18 +1253,20 @@ export function createLightboxResourceLifecycle(options = {}) {
             return Promise.resolve(null);
         }
         const requestedBytes = estimateDecodedBytes(options.width, options.height, sourceKind);
-        if (requestedBytes > effectiveBudgetBytes) {
-            report(onCacheEvent, {name: 'deferred', src, reason: 'oversized-speculation'});
-            return Promise.resolve(null);
-        }
-        trim(requestedBytes, src, 1);
-        if (estimatedBytes() + requestedBytes > effectiveBudgetBytes || cache.size + 1 > limit()) {
-            report(onCacheEvent, {name: 'deferred', src, reason: cache.size + 1 > limit() ? 'entry-limit' : 'memory-pressure'});
+        if (requestedBytes <= effectiveBudgetBytes) trim(requestedBytes, src, 1);
+        const reason = requestedBytes > effectiveBudgetBytes ? 'oversized-speculation'
+            : cache.size + 1 > limit() ? 'entry-limit'
+            : estimatedBytes() + requestedBytes > effectiveBudgetBytes ? 'memory-pressure' : '';
+        const deferredDecode = Boolean(reason && reason !== 'entry-limit' && cache.size < limit()
+            && sourceKind === 'full' && options.allowHttpWarm && options.onProgress);
+        if (reason && !deferredDecode) {
+            report(onCacheEvent, {name: 'deferred', src, reason});
             return Promise.resolve(null);
         }
         let preloadEntry;
         if (options.onProgress) {
-            preloadEntry = startDecodedMiss(src, options, options.reason || 'preload');
+            preloadEntry = startDecodedMiss(src, options,
+                deferredDecode ? 'adjacent-http-warm' : options.reason || 'preload', deferredDecode);
             const observer = (loaded, total) => {
                 if (!options.signal?.aborted) report(options.onProgress, loaded, total);
             };
@@ -1323,7 +1345,7 @@ export function createLightboxResourceLifecycle(options = {}) {
         const entry = cache.get(src);
         if (!entry?.transfer || entry.flightController.signal.aborted) return null;
         const [loaded, total] = entry.transfer.sample || [0, 0];
-        return {loaded, total, complete: entry.transfer.complete, failed: entry.settled && !entry.image};
+        return {loaded, total, complete: entry.transfer.complete, failed: entry.settled && !entry.image && (!entry.deferredDecode || Boolean(entry.failure))};
     }
 
     /**

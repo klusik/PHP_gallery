@@ -159,8 +159,9 @@ cancellation nor a new foreground generation can cancel a shared decode while
 another current consumer still owns it.
 
 The window contains up to four previews per direction. Manual fullscreen
-queues one original per direction, behind the previews and only after the
-current photo's foreground preparation settles. The latest navigation
+queues one original per direction, after the immediate previews and ahead of
+farther previews. Originals start after the current photo's foreground work
+settles. Completing or canceling foreground quality work wakes the queue. The latest navigation
 direction ranks its original first. The queue permits one active speculative
 original. Save-Data and slow connections suppress speculative originals.
 On mobile the explicit fullscreen mode admits originals under the smaller
@@ -199,6 +200,13 @@ native image decode. A response declaring `no-store` or `Vary: *` is decoded
 natively from an object URL using its unchanged response bytes. The resource
 owner preserves the authorized URL identity on that node and revokes the
 temporary URL when load and decode settle. No transformed raster is created.
+Manual fullscreen can stream an adjacent original with known dimensions into
+the browser's HTTP cache when its decoded pixels exceed the available budget.
+The existing entry and speculative slot own the transfer. A foreground join
+replays the byte sample and enables decode. Completed warming uses no decoded
+reservation and leaves native decode for foreground. The transfer indicator
+does not mark those bytes as decoded. A response without a fresh HTTP cache policy
+ends speculative warming at headers unless foreground already owns it.
 
 The cache uses 12 desktop and six mobile reusable entries. Its estimated byte
 budget is 256 MiB by default, 384 MiB on desktops reporting at least 8 GiB of

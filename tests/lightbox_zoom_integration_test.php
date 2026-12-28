@@ -210,15 +210,15 @@ foreach ([
 lightbox_zoom_integration_assert(
     str_contains(
         $publicEntrypointSource,
-        'lightbox-deferred.js?v=20261227-full-progress-idle-v1',
+        'lightbox-deferred.js?v=20261228-fullscreen-neighbor-preload-v2',
     )
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261227-full-progress-idle-v1',
+            'lightbox-deferred.js?v=20261228-fullscreen-neighbor-preload-v2',
         )
         && str_contains(
             $mountedPanelSource,
-            'lightbox-deferred.js?v=20261227-full-progress-idle-v1',
+            'lightbox-deferred.js?v=20261228-fullscreen-neighbor-preload-v2',
         ),
     'Public entrypoints and mounted panel refresh must share the same deferred lightbox module.',
 );
