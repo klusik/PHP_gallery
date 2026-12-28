@@ -3781,6 +3781,7 @@
     "admin.storage.inspector.compare": "Porovnat",
     "admin.storage.inspector.preview": "Náhled",
     "admin.storage.inspector.original": "Originál",
+    "admin.storage.inspector.tab_unavailable": "Pro tuto tabulku nedostupné",
     "admin.storage.inspector.browse_limited": "Dosažen limit procházení",
     "admin.storage.inspector.export_page": "Tato stránka",
     "admin.storage.inspector.back": "Zpět",

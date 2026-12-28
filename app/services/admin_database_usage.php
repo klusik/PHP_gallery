@@ -43,6 +43,7 @@ require_once __DIR__ . '/../runtime/storage_observer.php';
 use function Gallery\Core\storage_observer_call;
 use function Gallery\Models\admin_database_usage_model_analyze_table;
 use function Gallery\Models\admin_database_usage_model_current_database_name;
+use function Gallery\Models\admin_database_usage_model_inspector_column_names;
 use function Gallery\Models\admin_database_usage_model_inspector_ddl;
 use function Gallery\Models\admin_database_usage_model_inspector_definition;
 use function Gallery\Models\admin_database_usage_model_inspector_count;
@@ -200,6 +201,31 @@ function admin_database_usage_inspector_statistics(string $table): array
         'rows' => number_format((int) $row['estimated_rows']),
         'engine' => $row['engine'],
         'collation' => $row['collation'] ?? '',
+    ];
+}
+
+/**
+ * Describe safe table views before the client requests any projected records.
+ *
+ * @param string $table Exact table name selected from the overview.
+ * @return array{statistics:array<string,string>,metadataOnly:bool,tableTabs:array{data:bool,definition:bool,statistics:bool}} Safe metadata and tab admission.
+ */
+function admin_database_usage_inspector_table_entry(string $table): array
+{
+    $statistics = admin_database_usage_inspector_statistics($table);
+    $exists = $statistics !== [];
+    $definition = $exists && admin_database_usage_inspector_allows_table($table);
+    $data = false;
+    if ($definition) {
+        [$key] = admin_database_usage_inspector_projection($table);
+        $fields = admin_database_usage_inspector_fields($table);
+        $data = $key !== [] && admin_database_usage_model_inspector_identity($table) === $key
+            && array_diff(array_keys($fields), admin_database_usage_model_inspector_column_names($table)) === [];
+    }
+    return [
+        'statistics' => $statistics,
+        'metadataOnly' => !$definition,
+        'tableTabs' => ['data' => $data, 'definition' => $definition, 'statistics' => $exists],
     ];
 }
 
@@ -530,6 +556,21 @@ function admin_database_usage_inspector_data(string $table, array $input): array
 }
 
 /**
+ * Combine the configured numeric and typed column policies for one table.
+ *
+ * @param string $table Exact registered table name.
+ * @return array<string,string> Allowed column types in projection order.
+ */
+function admin_database_usage_inspector_fields(string $table): array
+{
+    [$key, $fields] = admin_database_usage_inspector_projection($table);
+    return array_replace(
+        array_fill_keys(array_merge($key, $fields), 'integer'),
+        admin_database_usage_inspector_typed_fields($table),
+    );
+}
+
+/**
  * Validate shared sorting and filtering options before browsing or exporting.
  *
  * @param string $table Exact admitted table name.
@@ -538,11 +579,8 @@ function admin_database_usage_inspector_data(string $table, array $input): array
  */
 function admin_database_usage_inspector_plan(string $table, array $input): array
 {
-    [$key, $fields] = admin_database_usage_inspector_projection($table);
-    $fieldTypes = array_replace(
-        array_fill_keys(array_merge($key, $fields), 'integer'),
-        admin_database_usage_inspector_typed_fields($table),
-    );
+    [$key] = admin_database_usage_inspector_projection($table);
+    $fieldTypes = admin_database_usage_inspector_fields($table);
     $columns = array_keys($fieldTypes);
     if ($columns === [] || admin_database_usage_model_inspector_identity($table) !== $key) {
         throw new \InvalidArgumentException('Unknown inspector projection');

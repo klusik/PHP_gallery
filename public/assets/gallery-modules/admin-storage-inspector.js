@@ -159,16 +159,18 @@ export function setupStorageInspector(dialog) {
             const result = JSON.parse(text);
             if (request === controller && dialog.open) {
                 if (result.ok !== true) throw new Error('Inspector admission refused');
-                if (entry.context === 'table-metadata' && !result.metadataOnly) {
-                    const previous = inspectorTabPreference(dialog, entry.table);
-                    if (previous && previous !== 'table-statistics') {
-                        entry.context = previous;
+                if (entry.context === 'table-metadata' && result.tableTabs) {
+                    entry.tableTabs = result.tableTabs;
+                    const previous = !entry.transient ? inspectorTabPreference(dialog, entry.table).slice('table-'.length) : '';
+                    const first = result.tableTabs.data ? (result.tableTabs[previous] ? previous : 'data')
+                        : (result.tableTabs.definition ? 'definition' : 'statistics');
+                    if (first !== 'statistics') {
+                        entry.context = 'table-' + first;
                         void show(entry);
                         return;
                     }
                 }
-                const tabContext = ['table-statistics', 'table-data', 'table-definition'].includes(entry.context)
-                    || (entry.context === 'table-metadata' && !result.metadataOnly);
+                const tabContext = entry.tableTabs && ['table-metadata', 'table-statistics', 'table-data', 'table-definition'].includes(entry.context);
                 if (result.grid && !entry.transient) writeInspectorPreferences(dialog, entry.table, persistableInspectorOptions(entry.options, result.grid.fieldTypes));
                 if (result.relationships?.length && entry.record) {
                     const related = renderInspectorRelationships(entry.record, result.relationships, navigate);
@@ -279,7 +281,8 @@ export function setupStorageInspector(dialog) {
                     body.append(renderInspectorDiagnostics(dialog, result.diagnostics, requestMs, new TextEncoder().encode(text).byteLength));
                 }
                 if (tabContext) {
-                    body.prepend(renderInspectorTabs(dialog, entry, context => {
+                    body.prepend(renderInspectorTabs(dialog, entry, entry.tableTabs, context => {
+                        if (entry.context === context || (entry.context === 'table-metadata' && context === 'table-statistics')) return;
                         entry.context = context;
                         if (!entry.transient) inspectorTabPreference(dialog, entry.table, context);
                         void show(entry);
@@ -337,6 +340,7 @@ export function setupStorageInspector(dialog) {
      * @returns {void}
      */
     function navigate(entry) {
+        if (entry.context === 'table-data') entry.context = 'table-metadata';
         history.push(entry);
         if (history.length > MAX_HISTORY) history.shift();
         void show(entry);
@@ -770,7 +774,7 @@ function submitInspectorMedia(dialog, entry, context) {
 }
 
 /**
- * @typedef {{context:string,title:string,table?:string,image?:string,target?:string,options?:InspectorGridOptions,record?:Record<string,string|null>,transient?:boolean,scrollTop?:number,focusKey?:string,selected?:string,compareMedia?:{context:string,image:string,title:string}}} InspectorEntry Ephemeral navigation context.
+ * @typedef {{context:string,title:string,table?:string,image?:string,target?:string,options?:InspectorGridOptions,record?:Record<string,string|null>,transient?:boolean,scrollTop?:number,focusKey?:string,selected?:string,tableTabs?:{data:boolean,definition:boolean,statistics:boolean},compareMedia?:{context:string,image:string,title:string}}} InspectorEntry Ephemeral navigation context.
  */
 
 /**
@@ -1149,20 +1153,23 @@ function renderInspectorRecord(dialog, record, tableName, navigate) {
  * Make the three table views accessible within the existing dialog context.
  * @param {HTMLDialogElement} dialog Shell containing localized tab names.
  * @param {{context:string,table:string|undefined}} entry Current table view.
+ * @param {{data:boolean,definition:boolean,statistics:boolean}} available Server-admitted table views.
  * @param {function(string):void} select Activate the selected table view.
  * @returns {HTMLElement} Shared tab navigation.
  */
-function renderInspectorTabs(dialog, entry, select) {
+function renderInspectorTabs(dialog, entry, available, select) {
     const nav = document.createElement('nav');
     nav.className = 'ui-tabs ui-tabs--nested';
     nav.setAttribute('aria-label', entry.table);
     const list = document.createElement('div');
     list.className = 'ui-tabs__list';
-    for (const name of ['definition', 'data', 'statistics']) {
+    for (const name of ['data', 'definition', 'statistics']) {
         const button = inspectorButton(dialog, name);
         button.className = 'ui-tabs__item';
         const context = 'table-' + name;
-        if (context === entry.context || (name === 'statistics' && entry.context === 'table-metadata')) {
+        button.disabled = available[name] !== true;
+        if (button.disabled) button.title = dialog.getAttribute('data-inspector-label-tab-unavailable');
+        if (!button.disabled && (context === entry.context || (name === 'statistics' && entry.context === 'table-metadata'))) {
             button.setAttribute('aria-current', 'page');
         }
         button.addEventListener('click', () => select(context));

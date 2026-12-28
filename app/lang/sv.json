@@ -3781,6 +3781,7 @@
     "admin.storage.inspector.compare": "Jämför",
     "admin.storage.inspector.preview": "Förhandsvisning",
     "admin.storage.inspector.original": "Original",
+    "admin.storage.inspector.tab_unavailable": "Inte tillgängligt för den här tabellen",
     "admin.storage.inspector.browse_limited": "Visningsgränsen nåddes",
     "admin.storage.inspector.export_page": "Den här sidan",
     "admin.storage.inspector.back": "Tillbaka",

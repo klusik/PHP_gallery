@@ -171,6 +171,26 @@ function admin_database_usage_model_inspector_identity(string $table): array
 }
 
 /**
+ * Read column names for a bounded table capability check without loading definitions.
+ *
+ * @param string $table Exact registered table name.
+ * @return list<string> Current published column names.
+ */
+function admin_database_usage_model_inspector_column_names(string $table): array
+{
+    $connection = db();
+    $statement = $connection->prepare(
+        admin_database_usage_model_inspector_select($connection)
+            . ' COLUMN_NAME FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND CAST(TABLE_NAME AS BINARY) = CAST(? AS BINARY) LIMIT ?',
+    );
+    $statement->bindValue(1, $table);
+    $statement->bindValue(2, ADMIN_DATABASE_INSPECTOR_DEFINITION_LIMIT, \PDO::PARAM_INT);
+    $statement->execute();
+    return $statement->fetchAll(\PDO::FETCH_COLUMN);
+}
+
+/**
  * Count records in one table after an explicit inspector request.
  *
  * @param string $table Exact table name previously admitted by the service.

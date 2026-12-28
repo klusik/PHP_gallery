@@ -3781,6 +3781,7 @@
     "admin.storage.inspector.compare": "Vergleichen",
     "admin.storage.inspector.preview": "Vorschau",
     "admin.storage.inspector.original": "Original",
+    "admin.storage.inspector.tab_unavailable": "Für diese Tabelle nicht verfügbar",
     "admin.storage.inspector.browse_limited": "Anzeigegrenze erreicht",
     "admin.storage.inspector.export_page": "Diese Seite",
     "admin.storage.inspector.back": "Zurück",

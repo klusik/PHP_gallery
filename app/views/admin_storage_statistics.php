@@ -255,6 +255,7 @@ function view_render_admin_storage_inspector(string $scope): void
         'compare' => t('admin.storage.inspector.compare', 'Compare'),
         'preview' => t('admin.storage.inspector.preview', 'Preview'),
         'original' => t('admin.storage.inspector.original', 'Original'),
+        'tab-unavailable' => t('admin.storage.inspector.tab_unavailable', 'Unavailable for this table'),
         'browse-limited' => t('admin.storage.inspector.browse_limited', 'Browse limit reached'),
         'operator' => t('admin.storage.inspector.operator', 'Operator'),
         'page-size' => t('admin.storage.inspector.page_size', 'Rows per page'),

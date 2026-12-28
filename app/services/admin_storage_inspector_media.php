@@ -34,7 +34,8 @@ function admin_storage_statistics_inspector_sources(string $context = 'source-im
     $rows = match ($context) {
         'source-images' => admin_storage_statistics_model_inspector_group('all', []),
         'source-type' => preg_match('/\A[a-z0-9]{1,12}\z/', $target)
-            ? admin_storage_statistics_model_inspector_group('type', [$target]) : [],
+            ? admin_storage_statistics_model_inspector_group('type', [$target])
+            : throw new \InvalidArgumentException('Invalid source type'),
         'source-gallery' => preg_match('/\A[1-9][0-9]{0,19}\z/', $target)
             ? admin_storage_statistics_model_inspector_group('gallery', [$target]) : [],
         'source-bucket' => admin_storage_statistics_inspector_bucket($target),

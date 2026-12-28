@@ -3365,6 +3365,29 @@ try {
             && !isset($protectedTable['json']['grid']),
         'The protected table did not expose its metadata-only fallback.',
     );
+    check(
+        ($protectedTable['json']['tableTabs'] ?? null) === ['data' => false, 'definition' => false, 'statistics' => true],
+        'Restricted table tabs must only admit statistics.',
+    );
+    foreach (['galleries', 'images', 'tags', 'gallery_tags', 'image_tags', 'image_thumbnail_variants',
+        'schema_migrations', 'gallery_attachment_storage'] as $admittedTable) {
+        $tableEntry = $admin->request($inspectorRoute, [
+            'context' => 'table-metadata', 'table' => $admittedTable,
+        ] + $inspectorRequest, true);
+        check(
+            $tableEntry['status'] === 200
+                && ($tableEntry['json']['tableTabs'] ?? null) === ['data' => true, 'definition' => true, 'statistics' => true]
+                && !isset($tableEntry['json']['grid'], $tableEntry['json']['definition']),
+            'An admitted table must advertise available views without fetching their contents.',
+        );
+    }
+    $protectedDefinition = $admin->request($inspectorRoute, [
+        'context' => 'table-definition', 'table' => 'users',
+    ] + $inspectorRequest, true);
+    check(
+        $protectedDefinition['status'] === 400 && !isset($protectedDefinition['json']['diagnostics']),
+        'The protected Definition request must be refused before querying the inspector.',
+    );
     $migrationData = $admin->request(
         $inspectorRoute, ['table' => 'schema_migrations'] + $inspectorRequest, true,
     );
@@ -3377,6 +3400,35 @@ try {
              FROM images WHERE gallery_id = ? AND filename = ?',
         [(int) $seed['root_id'], 'sample-1.jpg'],
     );
+    $classification = [
+        ['name' => 'storage-classification-probe.PNG', 'target' => 'png'],
+        ['name' => 'storage-classification-probe.JPEG ', 'target' => 'jpg'],
+        ['name' => 'storage-classification-probe.TIF', 'target' => 'tiff'],
+        ['name' => 'storage-classification-probe.long-extension', 'target' => 'other'],
+    ];
+    $setIndexedName = $pdo->prepare('UPDATE images SET filename = ? WHERE id = ?');
+    try {
+        foreach ($classification as $case) {
+            $setIndexedName->execute([$case['name'], $existingImage['id']]);
+            $sourceType = $admin->request($inspectorRoute, [
+                'context' => 'source-type', 'target' => $case['target'],
+            ] + $inspectorRequest, true);
+            $byIdentity = array_column($sourceType['json']['rows'] ?? [], 'name', 'id');
+            check(
+                $sourceType['status'] === 200 && ($byIdentity[$existingImage['id']] ?? null) === $case['name'],
+                'The source-type group did not return the exact matching indexed image.',
+            );
+        }
+        $emptySource = $admin->request($inspectorRoute, [
+            'context' => 'source-type', 'target' => 'zztst725',
+        ] + $inspectorRequest, true);
+        check(
+            $emptySource['status'] === 200 && ($emptySource['json']['rows'] ?? null) === [],
+            'A valid source group without entries must remain an empty result.',
+        );
+    } finally {
+        $setIndexedName->execute([$existingImage['filename'], $existingImage['id']]);
+    }
     $sourceIdentity = ['image' => (string) $existingImage['id']] + $inspectorRequest;
     $originalDetail = $admin->request(
         $inspectorRoute, ['context' => 'source-detail'] + $sourceIdentity, true,

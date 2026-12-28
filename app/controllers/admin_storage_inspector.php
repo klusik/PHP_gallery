@@ -145,10 +145,7 @@ function cms_admin_storage_inspector(): void
                 => ['rows' => \Gallery\Services\admin_storage_statistics_inspector_attachment_files($context, $target), 'source' => true],
             'table-forward', 'table-reverse' => ['relationships' => \Gallery\Services\admin_database_usage_inspector_relationships($table, $context === 'table-reverse')],
             'table-definition' => ['definition' => \Gallery\Services\admin_database_usage_inspector_definition($table)],
-            'table-metadata' => [
-                'statistics' => \Gallery\Services\admin_database_usage_inspector_statistics($table),
-                'metadataOnly' => !\Gallery\Services\admin_database_usage_inspector_allows_table($table),
-            ],
+            'table-metadata' => \Gallery\Services\admin_database_usage_inspector_table_entry($table),
             'table-statistics' => ['statistics' => \Gallery\Services\admin_database_usage_inspector_statistics($table)],
             'table-data' => ['grid' => \Gallery\Services\admin_database_usage_inspector_data(
                 $table,

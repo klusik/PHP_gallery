@@ -3781,6 +3781,7 @@
     "admin.storage.inspector.compare": "Compare",
     "admin.storage.inspector.preview": "Preview",
     "admin.storage.inspector.original": "Original",
+    "admin.storage.inspector.tab_unavailable": "Unavailable for this table",
     "admin.storage.inspector.browse_limited": "Browse limit reached",
     "admin.storage.inspector.export_page": "This page",
     "admin.storage.inspector.back": "Back",

@@ -27,8 +27,10 @@ use function Gallery\Core\db;
 function admin_storage_statistics_model_inspector_group(string $scope, array $values): array
 {
     $filename = "SUBSTRING_INDEX(COALESCE(i.filename, i.relative_path, ''), '/', -1)";
-    $asciiWhitespace = "CONVERT(CONCAT('^[', CHAR(9,10,11,13,32), ']+|[', CHAR(9,10,11,13,32), ']+$') USING utf8mb4)";
-    $suffix = "LOWER(CONVERT(REGEXP_REPLACE(SUBSTRING_INDEX($filename, '.', -1), $asciiWhitespace, '') USING ascii))";
+    // MySQL's connection default can differ from the stored filename collation.
+    $asciiWhitespace = "CONVERT(CONCAT('^[', CHAR(9,10,11,13,32), ']+|[', CHAR(9,10,11,13,32), ']+$') USING utf8mb4) COLLATE utf8mb4_bin";
+    $extensionText = "CONVERT(SUBSTRING_INDEX($filename, '.', -1) USING utf8mb4) COLLATE utf8mb4_bin";
+    $suffix = "LOWER(CONVERT(REGEXP_REPLACE($extensionText, $asciiWhitespace, '') USING ascii))";
     $extension = "CASE WHEN LOCATE('.', $filename) = 0 OR $suffix = '' THEN 'unknown'"
         . " WHEN $suffix = 'jpeg' THEN 'jpg' WHEN $suffix = 'tif' THEN 'tiff'"
         . " WHEN $suffix REGEXP '^[a-z0-9]{1,12}$' THEN $suffix ELSE 'other' END";

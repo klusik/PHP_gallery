@@ -195,7 +195,10 @@ directories, JSON indexes or original payloads. Smart unions never add copies.
 Storage Statistics can inspect this accounting table through its explicit
 gallery, category and counter projection. The migration ledger exposes its
 version and application time. Other protected tables expose summary metadata
-unless covered by a separate approved data policy. Inspector media actions
+unless covered by a separate approved data policy. All table views show Data,
+Definition and Statistics in the same order. Only admitted and available
+views request their contents. Source-type drill-down uses the stored filename
+classification, including JPEG under JPG and TIF under TIFF. Inspector media actions
 use exact registered identities. Gallery and active attachment links open
 existing application routes. Image previews open confined existing files
 on demand and never invoke public derivative repair. Each opened photo list requests
