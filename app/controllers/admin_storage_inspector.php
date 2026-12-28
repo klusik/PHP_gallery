@@ -165,11 +165,13 @@ function cms_admin_storage_inspector(): void
             unset($payload['thumbnail']['galleryId']);
         }
         if (isset($payload['galleryId'])) {
-            $payload['galleryUrl'] = \Gallery\Core\url_for('admin_edit_gallery', ['id' => $payload['galleryId']]);
+            $params = ['id' => $payload['galleryId']];
+            // The existing open-online action redirects to the canonical gallery before editor rendering.
+            $payload['galleryUrl'] = \Gallery\Core\url_for('admin_edit_gallery', $params + ['open_online' => '1']);
+            $payload['galleryEditUrl'] = \Gallery\Core\url_for('admin_edit_gallery', $params);
             if (isset($payload['attachmentRoute'], $payload['attachmentKey'])
                 && \Gallery\Services\feature_flag_route_enabled($payload['attachmentRoute'])
             ) {
-                $params = ['id' => $payload['galleryId']];
                 if ($payload['attachmentRoute'] === 'gallery_music') {
                     $params['track'] = $payload['attachmentKey'];
                 } elseif ($payload['attachmentKey'] !== 'ofp') {
@@ -178,6 +180,9 @@ function cms_admin_storage_inspector(): void
                 $payload['attachmentUrl'] = \Gallery\Core\url_for($payload['attachmentRoute'], $params);
             }
             unset($payload['galleryId'], $payload['attachmentRoute'], $payload['attachmentKey']);
+        }
+        if (in_array($context, ['source-detail', 'source-verify'], true) && isset($payload['sourceDetail']['path'])) {
+            $payload['sourceEditUrl'] = \Gallery\Core\url_for('admin_edit_image', ['id' => $image]);
         }
         $metrics = \Gallery\Core\database_inspector_observation_finish();
         $metrics['serverMs'] = (hrtime(true) - $startedAt) / 1000000;

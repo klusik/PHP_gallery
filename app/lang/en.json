@@ -3775,6 +3775,8 @@
     "admin.storage.inspector.returned_rows": "Returned rows",
     "admin.storage.inspector.response_bytes": "Response bytes",
     "admin.storage.inspector.diagnostics": "Diagnostics",
+    "admin.storage.inspector.inspect": "Inspect",
+    "admin.storage.inspector.edit_external": "Edit in new tab",
     "admin.storage.inspector.open_external": "Open in new tab",
     "admin.storage.inspector.compare": "Compare",
     "admin.storage.inspector.preview": "Preview",

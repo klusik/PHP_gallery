@@ -3775,6 +3775,8 @@
     "admin.storage.inspector.returned_rows": "Returnerade rader",
     "admin.storage.inspector.response_bytes": "Svarsbyte",
     "admin.storage.inspector.diagnostics": "Diagnostik",
+    "admin.storage.inspector.inspect": "Inspektera",
+    "admin.storage.inspector.edit_external": "Redigera i ny flik",
     "admin.storage.inspector.open_external": "Öppna i ny flik",
     "admin.storage.inspector.compare": "Jämför",
     "admin.storage.inspector.preview": "Förhandsvisning",

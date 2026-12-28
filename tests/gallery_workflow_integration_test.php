@@ -3375,10 +3375,26 @@ try {
     $originalDetail = $admin->request(
         $inspectorRoute, ['context' => 'source-detail'] + $sourceIdentity, true,
     );
+    $galleryOpenUrl = $originalDetail['json']['galleryUrl'] ?? '';
+    $galleryEditUrl = $originalDetail['json']['galleryEditUrl'] ?? '';
+    $imageEditUrl = $originalDetail['json']['sourceEditUrl'] ?? '';
     check(
         ($originalDetail['json']['sourcePreview'] ?? false)
-            && str_contains($originalDetail['json']['galleryUrl'] ?? '', 'admin_edit_gallery'),
-        'A registered original did not expose its admitted gallery and preview.',
+            && $galleryOpenUrl !== '' && $galleryEditUrl !== '' && $imageEditUrl !== '',
+        'A registered original did not expose separate open and edit actions.',
+    );
+    $galleryOpen = $admin->request($galleryOpenUrl);
+    $galleryDestination = $galleryOpen['headers']['location'] ?? '';
+    check(
+        in_array($galleryOpen['status'], [301, 302, 303, 307, 308], true)
+            && $galleryDestination !== '' && !str_contains($galleryDestination, 'admin_edit_gallery')
+            && $admin->request($galleryDestination)['status'] === 200,
+        'Opening the gallery did not reach its actual gallery view.',
+    );
+    check(
+        str_contains($galleryEditUrl, 'admin_edit_gallery') && $admin->request($galleryEditUrl)['status'] === 200
+            && str_contains($imageEditUrl, 'admin_edit_image') && $admin->request($imageEditUrl)['status'] === 200,
+        'The explicit editor destinations did not open their existing interfaces.',
     );
     $originalPreview = $admin->request(
         $inspectorRoute, ['context' => 'source-preview'] + $sourceIdentity,
@@ -3415,6 +3431,14 @@ try {
     ]);
     $indexedVariant = $pdo->lastInsertId();
     try {
+        $variantDetail = $admin->request($inspectorRoute, [
+            'context' => 'thumbnail-detail', 'image' => $indexedVariant,
+        ] + $inspectorRequest, true);
+        check(
+            isset($variantDetail['json']['thumbnail']['details'])
+                && !isset($variantDetail['json']['sourceEditUrl']),
+            'A derived image must not offer an independent editor.',
+        );
         $variantPreview = $admin->request($inspectorRoute, [
             'context' => 'thumbnail-preview', 'image' => $indexedVariant,
         ] + $inspectorRequest);

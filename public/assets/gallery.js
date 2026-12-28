@@ -97,7 +97,7 @@ import { setupAdminGalleryTitleCompletion } from './gallery-modules/admin-galler
 import { setupAdminCooperativeGalleries } from './gallery-modules/admin-cooperative-galleries.js?v=20261214-stage5b-r1';
 import { setupAdminDuplicatePhotoDetector } from './gallery-modules/admin-duplicate-photo-detector.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminStorageStatistics } from './gallery-modules/admin-storage-statistics.js?v=20261214-stage5b-qualification-r3';
-import { setupStorageInspector } from './gallery-modules/admin-storage-inspector.js?v=20261228-inspector-navigation';
+import { setupStorageInspector } from './gallery-modules/admin-storage-inspector.js?v=20261228-inspector-action-semantics';
 import { setupAdminGalleryReport } from './gallery-modules/admin-gallery-report.js?v=20261214-stage5b-qualification-r3';
 import { setupGalleryConsistency } from './gallery-modules/gallery-consistency.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminCron } from './gallery-modules/admin-cron.js?v=20261219-cron-wait-v1';

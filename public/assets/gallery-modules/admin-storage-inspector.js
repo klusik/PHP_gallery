@@ -206,36 +206,42 @@ export function setupStorageInspector(dialog) {
                     if (result.masters) body.querySelector('caption').textContent = dialog.getAttribute('data-inspector-label-masters');
                     else if (result.source && !result.thumbnails) body.querySelector('caption').textContent = entry.title;
                 } else if (result.thumbnail && Object.keys(result.thumbnail.details).length) {
-                    body.replaceChildren(renderStorageStatistics(dialog, result.thumbnail.details, result.galleryUrl),
-                        renderInspectorThumbnailActions(dialog, entry, result.thumbnail.image, result.thumbnail.compareOriginal,
-                            result.thumbnail.details.verified !== '—', navigate));
+                    const available = result.thumbnail.details.verified !== '—';
+                    const stream = available ? 'thumbnail-preview' : undefined;
+                    const original = result.thumbnail.compareOriginal
+                        ? {context: 'source-preview', image: result.thumbnail.image,
+                            title: dialog.getAttribute('data-inspector-label-original')}
+                        : undefined;
+                    body.replaceChildren(renderStorageStatistics(dialog, result.thumbnail.details, result, entry, stream,
+                        stream ? renderInspectorMediaActions(dialog, entry, stream, navigate, original) : undefined),
+                    renderInspectorThumbnailActions(dialog, entry, result.thumbnail.image, navigate));
                 } else if (result.sourceDetail && Object.keys(result.sourceDetail).length) {
                     const verify = inspectorButton(dialog, 'verify');
                     verify.dataset.storageInspectorContext = result.attachment ? 'attachment-verify' : 'source-verify';
                     if (result.attachment) verify.dataset.storageInspectorTarget = entry.target;
                     else verify.dataset.storageInspectorImage = entry.image;
                     verify.dataset.storageInspectorTitle = entry.title;
-                    body.replaceChildren(renderStorageStatistics(dialog, result.sourceDetail, result.galleryUrl, result.attachmentUrl));
-                    if (!result.masterDetail) body.append(verify);
-                    if (result.repositoryAvailable) {
-                        body.append(renderInspectorMediaActions(dialog, entry, 'repository-audio', navigate, undefined, false));
-                    }
+                    const stream = result.repositoryAvailable ? 'repository-audio'
+                        : result.sourceDetail.verified === '—' ? undefined
+                            : result.masterDetail ? 'source-master-preview'
+                                : result.sourcePreview || result.masterCandidate ? 'source-preview' : undefined;
                     const preferred = result.variants?.[0];
                     const thumbnailPreview = preferred
                         ? {context: 'thumbnail-preview', image: preferred.id,
                             title: dialog.getAttribute('data-inspector-label-thumbnails') + ' · ' + preferred.name}
                         : undefined;
+                    const preview = document.createDocumentFragment();
+                    if (stream && (result.sourcePreview || result.masterDetail)) {
+                        preview.append(renderInspectorMediaActions(dialog, entry, stream, navigate,
+                            result.masterDetail ? thumbnailPreview : undefined));
+                    }
                     if (!result.masterDetail && thumbnailPreview) {
-                        const preview = inspectorMediaButton(dialog, 'preview', thumbnailPreview.title);
-                        preview.addEventListener('click', () => navigate(thumbnailPreview));
-                        body.append(preview);
+                        const alternate = inspectorMediaButton(dialog, 'preview', thumbnailPreview.title);
+                        alternate.addEventListener('click', () => navigate(thumbnailPreview));
+                        preview.append(alternate);
                     }
-                    if (result.sourceDetail.verified !== '—' && (result.sourcePreview || result.masterCandidate || result.masterDetail)) {
-                        body.append(renderInspectorMediaActions(dialog, entry,
-                            result.masterDetail ? 'source-master-preview' : 'source-preview', navigate,
-                            result.masterDetail ? thumbnailPreview : undefined,
-                            result.sourcePreview || result.masterDetail === true));
-                    }
+                    body.replaceChildren(renderStorageStatistics(dialog, result.sourceDetail, result, entry, stream, preview));
+                    if (!result.masterDetail) body.append(verify);
                     if (result.masterDetail) {
                         const original = inspectorButton(dialog, 'original');
                         original.addEventListener('click', () => navigate({...entry, context: 'source-detail', title: original.textContent}));
@@ -442,7 +448,16 @@ function renderStorageTable(dialog, rows, source, thumbnails, estimated = false,
             else if (context) button.dataset.storageInspectorTarget = id;
             else if (source) button.dataset.storageInspectorImage = id;
             else button.dataset.storageInspectorTable = name;
-            button.textContent = name;
+            const objectRow = source || ['attachment-detail', 'source-gallery', 'source-pdf-gallery', 'source-music-gallery'].includes(context);
+            if (objectRow) {
+                const inspect = dialog.getAttribute('data-inspector-label-inspect');
+                button.textContent = inspect;
+                button.setAttribute('aria-label', inspect + ' · ' + name);
+                button.dataset.storageInspectorTitle = name;
+                cell.append(document.createTextNode(name + ' '));
+            } else {
+                button.textContent = name;
+            }
             button.dataset.inspectorFocus = (context || 'detail') + ':' + (id || name);
             if (masters) button.title = dialog.getAttribute('data-inspector-label-master-verify');
             cell.append(button);
@@ -459,11 +474,13 @@ function renderStorageTable(dialog, rows, source, thumbnails, estimated = false,
  * Present the permitted table statistics as a vertical key-value table.
  * @param {HTMLDialogElement} dialog Shell with localized field names.
  * @param {Record<string, string>} statistics Prepared table metadata.
- * @param {string} [galleryUrl] Server-generated link to the current gallery.
- * @param {string} [attachmentUrl] Server-generated link to the admitted attachment.
+ * @param {{galleryUrl?:string,galleryEditUrl?:string,attachmentUrl?:string,sourceEditUrl?:string}} [targets] Server-generated external destinations.
+ * @param {InspectorEntry} [entry] Current admitted media identity.
+ * @param {string} [stream] Admitted same-file media stream.
+ * @param {DocumentFragment} [preview] Inline preview and comparison controls.
  * @returns {HTMLTableElement} Statistics with any admitted external gallery link.
  */
-function renderStorageStatistics(dialog, statistics, galleryUrl, attachmentUrl) {
+function renderStorageStatistics(dialog, statistics, targets = {}, entry, stream, preview) {
     const table = document.createElement('table');
     table.className = 'ui-table';
     const body = table.createTBody();
@@ -478,23 +495,82 @@ function renderStorageStatistics(dialog, statistics, galleryUrl, attachmentUrl) 
         heading.textContent = label;
         row.append(heading);
         const cell = row.insertCell();
-        const destination = field === 'gallery' ? galleryUrl : (field === 'name' ? attachmentUrl : null);
-        if (destination) {
-            const link = document.createElement('a');
-            link.href = destination;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.textContent = value + ' ';
-            const label = dialog.getAttribute('data-inspector-label-open-external');
-            link.setAttribute('aria-label', value + ' — ' + label);
-            link.title = label;
-            link.append(dialog.querySelector('[data-inspector-icon="open-external"]').content.cloneNode(true));
-            cell.append(link);
+        const gallery = field === 'gallery';
+        const filename = field === (statistics.name ? 'name' : 'path');
+        const open = gallery ? targets.galleryUrl : (filename ? targets.attachmentUrl : undefined);
+        const edit = gallery ? targets.galleryEditUrl : (filename ? targets.sourceEditUrl : undefined);
+        if (filename && preview) cell.append(preview);
+        if (open) {
+            cell.append(inspectorExternalLink(dialog, open, 'open-external', value, true));
+        } else if (filename && stream && entry) {
+            for (const icon of [false, true]) {
+                const button = icon ? inspectorMediaButton(dialog, 'open-external', value) : inspectorButton(dialog, 'open-external');
+                if (!icon) {
+                    button.textContent = value;
+                    button.title = dialog.getAttribute('data-inspector-label-open-external');
+                    button.dataset.inspectorFocus = 'open-name:' + value;
+                }
+                button.addEventListener('click', () => submitInspectorMedia(dialog, entry, stream));
+                cell.append(button);
+            }
         } else {
-            cell.textContent = value;
+            cell.append(document.createTextNode(value));
         }
+        if (edit) cell.append(inspectorExternalLink(dialog, edit, 'edit-external', value, false));
     }
     return table;
+}
+
+/**
+ * Render a labelled external link without allowing the new tab to control the overlay.
+ * @param {HTMLDialogElement} dialog Shared Storage inspector.
+ * @param {string} url Server-generated target.
+ * @param {string} action Known external action label and icon.
+ * @param {string} name Exact object name.
+ * @param {boolean} showName Whether the object name is part of the link.
+ * @returns {HTMLAnchorElement} Action link to the new tab.
+ */
+function inspectorExternalLink(dialog, url, action, name, showName) {
+    const link = document.createElement('a');
+    link.className = showName ? 'ui-button ui-button--quiet' : 'ui-button ui-button--quiet ui-button--icon';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const label = dialog.getAttribute('data-inspector-label-' + action);
+    link.title = label;
+    link.setAttribute('aria-label', label + ' · ' + name);
+    if (showName) link.textContent = name + ' ';
+    link.append(dialog.querySelector('[data-inspector-icon="' + action + '"]').content.cloneNode(true));
+    return link;
+}
+
+/**
+ * Open an exact existing media file in a new tab using its authenticated POST contract.
+ * @param {HTMLDialogElement} dialog Shared Storage inspector.
+ * @param {InspectorEntry} entry Current exact media identity.
+ * @param {string} context Admitted media stream context.
+ * @returns {void}
+ */
+function submitInspectorMedia(dialog, entry, context) {
+    const form = document.createElement('form');
+    form.action = dialog.dataset.endpoint;
+    form.method = 'POST';
+    form.target = '_blank';
+    form.rel = 'noopener noreferrer';
+    form.hidden = true;
+    for (const [name, value] of Object.entries({
+        context, external: '1', csrf_token: dialog.dataset.csrf,
+        ...(entry.image ? {image: entry.image} : {}), ...(entry.target ? {target: entry.target} : {}),
+    })) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = name;
+        input.value = value;
+        form.append(input);
+    }
+    document.body.append(form);
+    form.submit();
+    form.remove();
 }
 
 /**
@@ -953,68 +1029,33 @@ function renderInspectorDefinition(dialog, sections, ddl) {
  * @param {HTMLDialogElement} dialog Shell containing localized actions.
  * @param {InspectorEntry} entry Admitted thumbnail context.
  * @param {string} image Original image identity.
- * @param {boolean} compareOriginal Whether the original supports an inline comparison.
- * @param {boolean} available Whether the asset is not confirmed missing.
  * @param {function(InspectorEntry):void} navigate Open an entry in the shared history.
- * @returns {DocumentFragment} Local verification, preview and original controls.
+ * @returns {DocumentFragment} Local verification and original controls.
  */
-function renderInspectorThumbnailActions(dialog, entry, image, compareOriginal, available, navigate) {
+function renderInspectorThumbnailActions(dialog, entry, image, navigate) {
     const fragment = document.createDocumentFragment();
     const original = inspectorButton(dialog, 'original');
     original.addEventListener('click', () => navigate({context: 'source-detail', image, title: original.textContent}));
     const verify = inspectorButton(dialog, 'verify');
     verify.addEventListener('click', () => navigate({...entry, context: 'thumbnail-verify'}));
     fragment.append(original, verify);
-    if (available) {
-        const originalPreview = compareOriginal
-            ? {context: 'source-preview', image, title: original.textContent}
-            : undefined;
-        fragment.append(renderInspectorMediaActions(dialog, entry, 'thumbnail-preview', navigate, originalPreview));
-    }
     return fragment;
 }
 
 /**
- * Offer an explicit same-file preview or authenticated new-tab request.
+ * Offer an explicit same-file preview and any available comparison.
  * @param {HTMLDialogElement} dialog Shared Storage inspector.
  * @param {InspectorEntry} entry Current object's exact identity.
  * @param {string} context Admitted media stream context.
  * @param {function(InspectorEntry):void} navigate Add a local history entry.
  * @param {{context:string,image:string,title:string}} [compareMedia] Explicit labelled comparison target.
- * @param {boolean} [inline] Whether this format has a safe browser preview.
- * @returns {DocumentFragment} Local and external actions for the same object.
+ * @returns {DocumentFragment} Local preview and available comparison actions.
  */
-function renderInspectorMediaActions(dialog, entry, context, navigate, compareMedia, inline = true) {
+function renderInspectorMediaActions(dialog, entry, context, navigate, compareMedia) {
     const fragment = document.createDocumentFragment();
-    for (const action of inline ? ['preview', 'open-external'] : ['open-external']) {
-        const button = inspectorMediaButton(dialog, action, entry.title);
-        button.addEventListener('click', () => {
-            if (action === 'preview') {
-                navigate({...entry, context});
-                return;
-            }
-            const form = document.createElement('form');
-            form.action = dialog.dataset.endpoint;
-            form.method = 'POST';
-            form.target = '_blank';
-            form.rel = 'noopener noreferrer';
-            form.hidden = true;
-            for (const [name, value] of Object.entries({
-                context, external: '1', csrf_token: dialog.dataset.csrf,
-                ...(entry.image ? {image: entry.image} : {}), ...(entry.target ? {target: entry.target} : {}),
-            })) {
-                const input = document.createElement('input');
-                input.type = 'hidden';
-                input.name = name;
-                input.value = value;
-                form.append(input);
-            }
-            document.body.append(form);
-            form.submit();
-            form.remove();
-        });
-        fragment.append(button);
-    }
+    const button = inspectorMediaButton(dialog, 'preview', entry.title);
+    button.addEventListener('click', () => navigate({...entry, context}));
+    fragment.append(button);
     if (compareMedia) {
         const compare = inspectorButton(dialog, 'compare');
         compare.textContent += ' · ' + compareMedia.title;
