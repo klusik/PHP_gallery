@@ -160,14 +160,14 @@ function gallery_attachment_storage_model_inspector_page(string $kind): array
  * Read registered central music originals without inspecting the filesystem.
  *
  * @param ?string $id Optional exact central asset identity.
- * @return list<array{id:string,filename:string,mime:string,byte_size:int|string}> Indexed names and byte counts.
+ * @return list<array{id:string,filename:string,mime:string,byte_size:int|string,sha256:string}> Indexed names and byte counts.
  */
 function gallery_attachment_storage_model_inspector_music_repository(?string $id = null): array
 {
     $connection = db();
     $statement = $connection->prepare(
         admin_database_usage_model_inspector_select($connection)
-            . ' id, filename, mime, byte_size FROM music_repository_assets'
+            . ' id, filename, mime, byte_size, sha256 FROM music_repository_assets'
             . ($id === null ? '' : ' WHERE id = ?') . ' ORDER BY id LIMIT ?',
     );
     if ($id !== null) {

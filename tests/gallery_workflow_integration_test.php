@@ -35,6 +35,12 @@ use function GalleryWorkflow\validateFixture;
  */
 const GALLERY_WORKFLOW_STORAGE_MAX_STEPS = 32;
 
+/**
+ * Fixture thumbnail width. Type: integer. Units: pixels. Scope: one isolated workflow.
+ * Consumers: inspector byte identity checks. Rationale: select a supported width distinct from the ordinary fixture previews.
+ */
+const GALLERY_WORKFLOW_INSPECTOR_THUMBNAIL_SIZE = 1600;
+
 /** Bound the small disposable consistency journey without hiding stuck cursors.
  * Type: int. Units: HTTP receipts. Scope: this fixture's report/repair phases.
  * Consumers: galleryWorkflowConsistencyRun. Rationale: 128 permits the seeded
@@ -3337,6 +3343,116 @@ try {
             && ($admittedInspector['json']['diagnostics']['queries'] ?? 0) >= 1,
         'Inspector failed its bound, projection or database observation contract.',
     );
+    $tableList = $admin->request(
+        $inspectorRoute, ['context' => 'gallery-database'] + $inspectorRequest, true,
+    );
+    check(
+        in_array('table-data', array_column($tableList['json']['rows'] ?? [], 'context'), true),
+        'An admitted database list did not expose a Data navigation target.',
+    );
+    $protectedTable = $admin->request(
+        $inspectorRoute, ['context' => 'table-metadata', 'table' => 'users'] + $inspectorRequest, true,
+    );
+    check(
+        ($protectedTable['json']['metadataOnly'] ?? false)
+            && isset($protectedTable['json']['statistics']['engine'])
+            && !isset($protectedTable['json']['grid']),
+        'The protected table did not expose its metadata-only fallback.',
+    );
+    $migrationData = $admin->request(
+        $inspectorRoute, ['table' => 'schema_migrations'] + $inspectorRequest, true,
+    );
+    check(
+        ($migrationData['json']['grid']['columns'] ?? []) === ['version', 'applied_at'],
+        'Migration inspection escaped its version/time projection.',
+    );
+    $existingImage = row(
+        $pdo, 'SELECT id, filename, relative_path, mime_type, thumbnail_derivative_version, thumbnail_source_identity_version
+             FROM images WHERE gallery_id = ? AND filename = ?',
+        [(int) $seed['root_id'], 'sample-1.jpg'],
+    );
+    $sourceIdentity = ['image' => (string) $existingImage['id']] + $inspectorRequest;
+    $originalDetail = $admin->request(
+        $inspectorRoute, ['context' => 'source-detail'] + $sourceIdentity, true,
+    );
+    check(
+        ($originalDetail['json']['sourcePreview'] ?? false)
+            && str_contains($originalDetail['json']['galleryUrl'] ?? '', 'admin_edit_gallery'),
+        'A registered original did not expose its admitted gallery and preview.',
+    );
+    $originalPreview = $admin->request(
+        $inspectorRoute, ['context' => 'source-preview'] + $sourceIdentity,
+    );
+    check(
+        $originalPreview['status'] === 200
+            && $originalPreview['body'] === file_get_contents($sample)
+            && ($originalPreview['headers']['x-content-type-options'] ?? '') === 'nosniff',
+        'The original preview did not send the exact private registered file.',
+    );
+    check(
+        $anonymous->request($inspectorRoute, ['context' => 'source-preview'] + $sourceIdentity)['status'] !== 200
+            && $admin->request($inspectorRoute, ['context' => 'source-master-preview'] + $sourceIdentity)['status'] === 404,
+        'An unauthorized stream or a nonexistent master was admitted.',
+    );
+    $thumbDirectory = dirname($sample) . '/thumbs';
+    check(is_dir($thumbDirectory) || mkdir($thumbDirectory), 'Could not provision the isolated derivatives directory.');
+    $fixtureStem = pathinfo($existingImage['filename'], PATHINFO_FILENAME);
+    if ((int) $existingImage['thumbnail_source_identity_version'] === 1) {
+        $fixtureStem .= '_' . hash('sha256', $existingImage['relative_path']);
+    }
+    $variantRelative = 'thumbs/' . $fixtureStem . '_thumb' . GALLERY_WORKFLOW_INSPECTOR_THUMBNAIL_SIZE . '.jpg';
+    $variantPath = dirname($sample) . '/' . $variantRelative;
+    $variantBytes = file_get_contents(dirname($sample) . '/sample-2.jpg');
+    check(!file_exists($variantPath) && is_string($variantBytes), 'The isolated derivative path was already occupied.');
+    check(file_put_contents($variantPath, $variantBytes) === strlen($variantBytes), 'Could not provision derivative bytes.');
+    $pdo->prepare(
+        "INSERT INTO image_thumbnail_variants
+            (image_id, size_px, format, file_size, derivative_version, checked_at, created_at, updated_at)
+         VALUES (?, ?, 'jpg', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+    )->execute([
+        $existingImage['id'], GALLERY_WORKFLOW_INSPECTOR_THUMBNAIL_SIZE,
+        strlen($variantBytes), max(1, (int) $existingImage['thumbnail_derivative_version']),
+    ]);
+    $indexedVariant = $pdo->lastInsertId();
+    try {
+        $variantPreview = $admin->request($inspectorRoute, [
+            'context' => 'thumbnail-preview', 'image' => $indexedVariant,
+        ] + $inspectorRequest);
+        check(
+            $variantPreview['status'] === 200 && $variantPreview['body'] === $variantBytes,
+            'The thumbnail preview did not send the exact indexed variant.',
+        );
+    } finally {
+        unlink($variantPath);
+        $pdo->prepare('DELETE FROM image_thumbnail_variants WHERE id = ?')->execute([$indexedVariant]);
+    }
+    $fixtureMaster = dirname($sample) . '/thumbs/inspector-master_display_' . $existingImage['id'] . '.webp';
+    $sourceIdentityUpdate = $pdo->prepare(
+        'UPDATE images SET filename = ?, relative_path = ?, mime_type = ? WHERE id = ?',
+    );
+    try {
+        $sourceIdentityUpdate->execute(['inspector-master.dng', 'inspector-master.dng', 'image/x-adobe-dng', $existingImage['id']]);
+        $missingMaster = $admin->request($inspectorRoute, ['context' => 'source-master-preview'] + $sourceIdentity);
+        check(
+            $missingMaster['status'] === 404 && !is_file($fixtureMaster),
+            'Inspecting a missing display master generated a derivative.',
+        );
+        $raster = imagecreatefromjpeg($sample);
+        check($raster !== false && imagewebp($raster, $fixtureMaster), 'Could not provision the exact WebP fixture.');
+        $masterPreview = $admin->request($inspectorRoute, ['context' => 'source-master-preview'] + $sourceIdentity);
+        check(
+            $masterPreview['status'] === 200 && $masterPreview['body'] === file_get_contents($fixtureMaster)
+                && ($masterPreview['headers']['content-type'] ?? '') === 'image/webp',
+            'Inspecting a display master returned a substituted file.',
+        );
+    } finally {
+        if (is_file($fixtureMaster)) {
+            unlink($fixtureMaster);
+        }
+        $sourceIdentityUpdate->execute([
+            $existingImage['filename'], $existingImage['relative_path'], $existingImage['mime_type'], $existingImage['id'],
+        ]);
+    }
     $inspectorExport = $admin->request(
         $inspectorRoute,
         [
@@ -3352,6 +3468,46 @@ try {
         'The inspector did not produce the authorized filtered export.',
     );
     $mediaSetCapabilities(true, true);
+    $pdfInspector = $admin->request($inspectorRoute, [
+        'context' => 'attachment-detail', 'target' => 'pdf:' . $id . ':' . $mediaDocumentId,
+    ] + $inspectorRequest, true);
+    $pdfInspectorUrl = $pdfInspector['json']['attachmentUrl'] ?? '';
+    check(
+        $pdfInspectorUrl !== '' && $admin->request($pdfInspectorUrl)['body'] === $mediaPdfBytes,
+        'The inspector PDF link did not open the selected original through its existing route.',
+    );
+    $repositoryDirectory = $directory . '/data/music';
+    check(is_dir($repositoryDirectory) || mkdir($repositoryDirectory, recursive: true), 'Cannot provision the isolated music repository.');
+    $fixtureAudioId = bin2hex(random_bytes(16));
+    $fixtureAudioPath = $repositoryDirectory . '/' . $fixtureAudioId . '.bin';
+    $pdo->exec("INSERT INTO music_songs (title, created_at, updated_at) VALUES ('Inspector Audio', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    $fixtureSongId = $pdo->lastInsertId();
+    try {
+        $pdo->prepare(
+            "INSERT INTO music_repository_assets
+                (id, song_id, filename, indexed_title, mime, byte_size, sha256, created_at, updated_at)
+             VALUES (?, ?, 'Inspector.wav', 'Inspector Audio', 'audio/wav', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+        )->execute([$fixtureAudioId, $fixtureSongId, strlen($audioBytes), hash('sha256', $audioBytes)]);
+        check(file_put_contents($fixtureAudioPath, $audioBytes) === strlen($audioBytes), 'Cannot provision the exact audio fixture.');
+        $repositoryTarget = 'repository:0:' . $fixtureAudioId;
+        $repositoryDetail = $admin->request($inspectorRoute, [
+            'context' => 'attachment-detail', 'target' => $repositoryTarget,
+        ] + $inspectorRequest, true);
+        $repositoryAudio = $admin->request($inspectorRoute, [
+            'context' => 'repository-audio', 'target' => $repositoryTarget,
+        ] + $inspectorRequest);
+        check(
+            ($repositoryDetail['json']['repositoryAvailable'] ?? false)
+                && $repositoryAudio['status'] === 200 && $repositoryAudio['body'] === $audioBytes,
+            'The inspector repository link did not stream the exact registered audio.',
+        );
+    } finally {
+        if (is_file($fixtureAudioPath)) {
+            unlink($fixtureAudioPath);
+        }
+        $pdo->prepare('DELETE FROM music_repository_assets WHERE id = ?')->execute([$fixtureAudioId]);
+        $pdo->prepare('DELETE FROM music_songs WHERE id = ?')->execute([$fixtureSongId]);
+    }
     check(
         $anonymous->request($mediaPdfRoute)['body'] === $mediaPdfBytes
             && $anonymous->request($sourceAudioUrl)['body'] === $otherAudio,

@@ -140,7 +140,7 @@ function admin_database_usage_summary(): array
  * Prepare live metadata estimates for an admitted database overview context.
  *
  * @param string $context Admitted database overview context.
- * @return list<array{name:string,size:string,inspectable:bool}> Table names and formatted storage estimates.
+ * @return list<array{name:string,size:string,context:string}> Table names and formatted storage estimates.
  */
 function admin_database_usage_inspector_page(string $context): array
 {
@@ -154,12 +154,12 @@ function admin_database_usage_inspector_page(string $context): array
         ? admin_database_usage_gallery_table_names()
         : [];
     return array_map(
-        /** Format one admitted table estimate. @param array{table_name:string,total_bytes:int|string} $row Metadata row. @return array{name:string,size:string,inspectable:bool} Display values. */
+        /** Format one admitted table estimate. @param array{table_name:string,total_bytes:int|string} $row Metadata row. @return array{name:string,size:string,context:string} Display values. */
         static fn (array $row): array => [
             'name' => (string) $row['table_name'],
             'size' => $metric === 'rows' ? number_format((int) $row['total_bytes'])
                 : \Gallery\Core\format_bytes((int) $row['total_bytes']),
-            'inspectable' => admin_database_usage_inspector_allows_table($row['table_name']),
+            'context' => admin_database_usage_inspector_allows_table($row['table_name']) ? 'table-data' : 'table-metadata',
         ],
         admin_database_usage_model_inspector_page($metric, $tables),
     );
@@ -175,6 +175,7 @@ function admin_database_usage_inspector_allows_table(string $table): bool
 {
     return in_array($table, [
         'galleries', 'images', 'tags', 'gallery_tags', 'image_tags', 'image_thumbnail_variants',
+        'schema_migrations', 'gallery_attachment_storage',
     ], true);
 }
 
@@ -385,6 +386,8 @@ function admin_database_usage_inspector_projection(string $table): array
         'galleries' => [['id'], ['parent_id', 'cover_image_id', 'sort_order']],
         'images' => [['id'], ['gallery_id', 'width', 'height', 'file_size', 'sort_order']],
         'tags' => [['id'], []],
+        'schema_migrations' => [['version'], []],
+        'gallery_attachment_storage' => [['gallery_id', 'kind'], ['file_count', 'file_bytes', 'errors']],
         'gallery_tags' => [['gallery_id', 'tag_id'], []],
         'image_tags' => [['image_id', 'tag_id'], []],
         default => [[], []],
@@ -403,6 +406,8 @@ function admin_database_usage_inspector_typed_fields(string $table): array
     return match ($table) {
         'galleries' => ['title' => 'text', 'slug' => 'text', 'visibility' => 'enum', 'created_at' => 'datetime', 'updated_at' => 'datetime'],
         'images' => ['filename' => 'text', 'title' => 'text', 'mime_type' => 'text', 'visibility' => 'enum', 'modified_at' => 'datetime', 'created_at' => 'datetime', 'updated_at' => 'datetime'],
+        'schema_migrations' => ['version' => 'text', 'applied_at' => 'datetime'],
+        'gallery_attachment_storage' => ['kind' => 'text'],
         'tags' => ['name' => 'text', 'slug' => 'text', 'media_type' => 'enum', 'created_at' => 'datetime', 'updated_at' => 'datetime'],
         'image_thumbnail_variants' => ['format' => 'enum', 'status' => 'enum', 'modified_at' => 'datetime'],
         default => [],
@@ -534,7 +539,10 @@ function admin_database_usage_inspector_data(string $table, array $input): array
 function admin_database_usage_inspector_plan(string $table, array $input): array
 {
     [$key, $fields] = admin_database_usage_inspector_projection($table);
-    $fieldTypes = array_fill_keys(array_merge($key, $fields), 'integer') + admin_database_usage_inspector_typed_fields($table);
+    $fieldTypes = array_replace(
+        array_fill_keys(array_merge($key, $fields), 'integer'),
+        admin_database_usage_inspector_typed_fields($table),
+    );
     $columns = array_keys($fieldTypes);
     if ($columns === [] || admin_database_usage_model_inspector_identity($table) !== $key) {
         throw new \InvalidArgumentException('Unknown inspector projection');

@@ -68,7 +68,7 @@ function cms_admin_storage_inspector(): void
         admin_storage_statistics_json_response(['ok' => false]);
         return;
     }
-    if (in_array($context, ['source-detail', 'source-verify', 'source-master-verify', 'thumbnail-detail', 'thumbnail-verify', 'thumbnail-preview'], true)
+    if (in_array($context, ['source-detail', 'source-verify', 'source-master-verify', 'thumbnail-detail', 'thumbnail-verify', 'thumbnail-preview', 'source-preview', 'source-master-preview'], true)
         && (!is_string($image) || !preg_match('/\A[1-9][0-9]{0,19}\z/', $image))
     ) {
         http_response_code(400);
@@ -86,10 +86,10 @@ function cms_admin_storage_inspector(): void
         : !in_array($context, [
             'database', 'gallery-database', 'database-data', 'database-indexes', 'database-rows', 'gallery-database-rows', 'table-metadata', 'source-images', 'source-detail', 'source-verify', 'source-thumbnails', 'source-master-verify',
             'source-types', 'source-buckets', 'source-galleries', 'source-generated',
-            'thumbnail-detail', 'thumbnail-verify', 'thumbnail-preview',
+            'thumbnail-detail', 'thumbnail-verify', 'thumbnail-preview', 'source-preview', 'source-master-preview',
             'source-type', 'source-bucket', 'source-gallery', 'source-largest', 'source-masters',
             'source-all-media', 'source-all-pictures', 'source-pdf', 'source-music',
-            'source-pdf-gallery', 'source-music-gallery', 'source-music-repository', 'attachment-detail', 'attachment-verify',
+            'source-pdf-gallery', 'source-music-gallery', 'source-music-repository', 'attachment-detail', 'attachment-verify', 'repository-audio',
         ], true)
     ) {
         http_response_code(400);
@@ -104,8 +104,10 @@ function cms_admin_storage_inspector(): void
             ));
             return;
         }
-        if ($context === 'thumbnail-preview') {
-            $preview = \Gallery\Services\admin_storage_statistics_inspector_preview($image);
+        if (in_array($context, ['thumbnail-preview', 'source-preview', 'source-master-preview', 'repository-audio'], true)) {
+            $preview = $context === 'repository-audio'
+                ? \Gallery\Services\admin_storage_statistics_inspector_repository_audio($target)
+                : \Gallery\Services\admin_storage_statistics_inspector_preview($image, $context, ($_POST['external'] ?? '') === '1');
             if ($preview === null) {
                 http_response_code(404);
                 admin_storage_statistics_json_response(['ok' => false]);
@@ -115,13 +117,13 @@ function cms_admin_storage_inspector(): void
             return;
         }
         $payload = match ($context) {
-            'source-detail' => \Gallery\Services\admin_storage_statistics_inspector_original($image)
+            'source-detail', 'source-verify' => \Gallery\Services\admin_storage_statistics_inspector_original($image, $context === 'source-verify')
                 + ['variants' => \Gallery\Services\admin_storage_statistics_inspector_thumbnails($image)],
-            'source-verify' => ['sourceDetail' => \Gallery\Services\admin_storage_statistics_inspector_source($image, true)],
             'thumbnail-detail', 'thumbnail-verify' => [
                 'thumbnail' => \Gallery\Services\admin_storage_statistics_inspector_thumbnail_detail($image, $context === 'thumbnail-verify'),
             ],
-            'source-master-verify' => ['sourceDetail' => \Gallery\Services\admin_storage_statistics_inspector_master($image), 'masterDetail' => true],
+            'source-master-verify' => \Gallery\Services\admin_storage_statistics_inspector_master($image)
+                + ['variants' => \Gallery\Services\admin_storage_statistics_inspector_thumbnails($image)],
             'source-thumbnails' => [
                 'rows' => \Gallery\Services\admin_storage_statistics_inspector_thumbnails(
                     format: in_array($target, ['jpg', 'webp'], true) ? $target : null,
@@ -136,10 +138,9 @@ function cms_admin_storage_inspector(): void
             'source-all-media', 'source-all-pictures', 'source-pdf', 'source-music'
                 => ['links' => \Gallery\Services\admin_storage_statistics_inspector_media_links($context),
                     'cached' => in_array($context, ['source-all-media', 'source-all-pictures'], true)],
-            'attachment-detail', 'attachment-verify' => [
-                'sourceDetail' => \Gallery\Services\admin_storage_statistics_inspector_attachment_detail($target, $context === 'attachment-verify'),
-                'attachment' => true,
-            ],
+            'attachment-detail', 'attachment-verify' => \Gallery\Services\admin_storage_statistics_inspector_attachment_detail(
+                $target, $context === 'attachment-verify',
+            ),
             'source-pdf-gallery', 'source-music-gallery', 'source-music-repository'
                 => ['rows' => \Gallery\Services\admin_storage_statistics_inspector_attachment_files($context, $target), 'source' => true],
             'table-forward', 'table-reverse' => ['relationships' => \Gallery\Services\admin_database_usage_inspector_relationships($table, $context === 'table-reverse')],
@@ -159,6 +160,25 @@ function cms_admin_storage_inspector(): void
                 'estimated' => str_ends_with($context, '-rows'),
             ],
         };
+        if (isset($payload['thumbnail']['galleryId'])) {
+            $payload['galleryId'] = $payload['thumbnail']['galleryId'];
+            unset($payload['thumbnail']['galleryId']);
+        }
+        if (isset($payload['galleryId'])) {
+            $payload['galleryUrl'] = \Gallery\Core\url_for('admin_edit_gallery', ['id' => $payload['galleryId']]);
+            if (isset($payload['attachmentRoute'], $payload['attachmentKey'])
+                && \Gallery\Services\feature_flag_route_enabled($payload['attachmentRoute'])
+            ) {
+                $params = ['id' => $payload['galleryId']];
+                if ($payload['attachmentRoute'] === 'gallery_music') {
+                    $params['track'] = $payload['attachmentKey'];
+                } elseif ($payload['attachmentKey'] !== 'ofp') {
+                    $params['document'] = $payload['attachmentKey'];
+                }
+                $payload['attachmentUrl'] = \Gallery\Core\url_for($payload['attachmentRoute'], $params);
+            }
+            unset($payload['galleryId'], $payload['attachmentRoute'], $payload['attachmentKey']);
+        }
         $metrics = \Gallery\Core\database_inspector_observation_finish();
         $metrics['serverMs'] = (hrtime(true) - $startedAt) / 1000000;
         $sections = $payload['definition']['sections'] ?? [];
@@ -179,7 +199,7 @@ function cms_admin_storage_inspector(): void
 }
 
 /**
- * Stream an admitted existing JPEG or WebP preview without caching it.
+ * Stream an admitted existing media file without caching it.
  *
  * @param array{stream:resource,bytes:int,mime:string} $preview Confined preview handle.
  * @return void Sends the bounded image and releases the handle.
@@ -189,6 +209,9 @@ function admin_storage_inspector_send_preview(array $preview): void
     $output = fopen('php://output', 'wb');
     try {
         header('Content-Type: ' . $preview['mime']);
+        if ($preview['mime'] === 'application/octet-stream') {
+            header('Content-Disposition: attachment; filename="original.dng"');
+        }
         header('Cache-Control: no-store, private, max-age=0');
         header('X-Content-Type-Options: nosniff');
         if (is_resource($output)) {

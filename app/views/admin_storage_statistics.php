@@ -205,6 +205,7 @@ function view_render_admin_storage_inspector(string $scope): void
     foreach ([
         'verify' => t('admin.storage.inspector.verify', 'Verify file'),
         'cached' => t('admin.storage.inspector.cached', 'Cached totals'),
+        'display-master' => t('admin.storage.display_masters', 'Display masters'),
         'masters' => t('admin.storage.inspector.master_candidates', 'DNG sources'),
         'master-verify' => t('admin.storage.inspector.master_verify', 'Verify display master'),
         'thumbnails' => t('admin.storage.generated_thumbnails', 'Generated thumbnails'),
@@ -248,6 +249,8 @@ function view_render_admin_storage_inspector(string $scope): void
         'returned-rows' => t('admin.storage.inspector.returned_rows', 'Returned rows'),
         'response-bytes' => t('admin.storage.inspector.response_bytes', 'Response bytes'),
         'diagnostics' => t('admin.storage.inspector.diagnostics', 'Diagnostics'),
+        'open-external' => t('admin.storage.inspector.open_external', 'Open in new tab'),
+        'compare' => t('admin.storage.inspector.compare', 'Compare'),
         'preview' => t('admin.storage.inspector.preview', 'Preview'),
         'original' => t('admin.storage.inspector.original', 'Original'),
         'browse-limited' => t('admin.storage.inspector.browse_limited', 'Browse limit reached'),
@@ -276,7 +279,10 @@ function view_render_admin_storage_inspector(string $scope): void
             . ($action === 'back' ? ' hidden' : '') . '>'
             . view_admin_menu_icon($icon) . '</button>';
     }
-    echo '</header><div class="ui-dialog__body" data-inspector-body></div>'
+    echo '</header>'
+        . '<template data-inspector-icon="preview">' . view_admin_menu_icon('gallery-eye') . '</template>'
+        . '<template data-inspector-icon="open-external">' . view_admin_menu_icon('external-link') . '</template>'
+        . '<div class="ui-dialog__body" data-inspector-body></div>'
         . '<p class="ui-feedback" role="status" data-ui-state="working" data-inspector-loading hidden>'
         . e(t('admin.storage.inspector.loading', 'Loading…')) . '</p>'
         . '<p class="ui-feedback" role="alert" data-ui-state="error" data-inspector-error hidden>'

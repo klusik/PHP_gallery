@@ -157,7 +157,7 @@ function admin_storage_statistics_inspector_media_links(string $context): array
  * @param string $kind Exact PDF or music category.
  * @param array{id:int,folder_path:string} $gallery Persisted owner.
  * @param string $root Resolved confined gallery root.
- * @return array<string,array{filename:string,size:?int,relative:string}> Indexed display names and private relative paths.
+ * @return array<string,array{filename:string,size:?int,relative:string,routable?:bool}> Indexed display names and private relative paths.
  */
 function admin_storage_statistics_inspector_attachment_index(string $kind, array $gallery, string $root): array
 {
@@ -181,7 +181,7 @@ function admin_storage_statistics_inspector_attachment_index(string $kind, array
         if (empty($entry['asset_id'])) {
             $records[$entry['id']] = [
                 'filename' => $entry['filename'], 'size' => (int) $entry['size'],
-                'relative' => '/.gallery-music/' . $entry['id'] . '.bin',
+                'relative' => '/.gallery-music/' . $entry['id'] . '.bin', 'routable' => true,
             ];
         }
     }
@@ -235,18 +235,19 @@ function admin_storage_statistics_inspector_attachment_files(string $context, st
  *
  * @param string $target Opaque category, gallery and attachment identity.
  * @param bool $verify Whether to perform the physical file check.
- * @return array<string,string> Recorded metadata and optional observed size.
+ * @return array{sourceDetail:array<string,string>,attachment:bool,galleryId?:int,attachmentRoute?:string,attachmentKey?:string,repositoryAvailable?:bool} Metadata and admitted routing identities.
  */
 function admin_storage_statistics_inspector_attachment_detail(string $target, bool $verify): array
 {
+    $missing = ['sourceDetail' => [], 'attachment' => true];
     if (!preg_match('/\A(pdf|music|repository):([0-9]{1,20}):([a-f0-9]{32}|ofp)\z/', $target, $matches)) {
-        return [];
+        return $missing;
     }
     [, $kind, $owner, $key] = $matches;
     if ($kind === 'repository') {
         $row = gallery_attachment_storage_model_inspector_music_repository($key)[0] ?? null;
         if ($row === null) {
-            return [];
+            return $missing;
         }
         $entry = ['filename' => $row['filename'], 'size' => (int) $row['byte_size'], 'relative' => '/' . $key . '.bin'];
         $root = $verify ? music_repository_directory(false) : null;
@@ -255,11 +256,11 @@ function admin_storage_statistics_inspector_attachment_detail(string $target, bo
         $gallery = $id === false ? null : gallery_model_find_by_id($id);
         $root = $gallery === null ? null : gallery_pdf_documents_gallery_directory($gallery);
         if ($root === null) {
-            return [];
+            return $missing;
         }
         $entry = admin_storage_statistics_inspector_attachment_index($kind, $gallery, $root)[$key] ?? null;
         if ($entry === null) {
-            return [];
+            return $missing;
         }
     }
     $data = [
@@ -274,7 +275,18 @@ function admin_storage_statistics_inspector_attachment_detail(string $target, bo
             ? t('admin.configuration_audit.value_status.missing', 'Missing') : t('admin.upload.available', 'Available');
         $data['verified'] = $bytes === null ? '—' : \Gallery\Core\format_bytes($bytes);
     }
-    return $data;
+    $result = ['sourceDetail' => $data, 'attachment' => true];
+    if ($kind === 'repository') {
+        $result['repositoryAvailable'] = !$verify || $bytes !== null;
+    } else {
+        $result['sourceDetail']['gallery'] = (string) $gallery['title'];
+        $result['galleryId'] = $id;
+        if ((!$verify || $bytes !== null) && ($kind === 'pdf' || !empty($entry['routable']))) {
+            $result['attachmentRoute'] = $kind === 'pdf' ? 'gallery_ofp_pdf' : 'gallery_music';
+            $result['attachmentKey'] = $key;
+        }
+    }
+    return $result;
 }
 
 /**
@@ -361,13 +373,13 @@ function admin_storage_statistics_inspector_thumbnail_record(string $id): ?array
  *
  * @param string $id Exact indexed variant identity.
  * @param bool $verify Whether to check current physical existence and size.
- * @return array{details:array<string,string>,image:string} Metadata and original identity.
+ * @return array{details:array<string,string>,image:string,galleryId:?int,compareOriginal:bool} Metadata, gallery and original identity.
  */
 function admin_storage_statistics_inspector_thumbnail_detail(string $id, bool $verify): array
 {
     $record = admin_storage_statistics_inspector_thumbnail_record($id);
     if ($record === null) {
-        return ['details' => [], 'image' => ''];
+        return ['details' => [], 'image' => '', 'galleryId' => null, 'compareOriginal' => false];
     }
     $row = $record['row'];
     $details = [
@@ -385,11 +397,16 @@ function admin_storage_statistics_inspector_thumbnail_detail(string $id, bool $v
             ? t('admin.configuration_audit.value_status.missing', 'Missing') : t('admin.upload.available', 'Available');
         $details['verified'] = $size === null ? '—' : \Gallery\Core\format_bytes($size);
     }
-    return ['details' => $details, 'image' => (string) $row['image_id']];
+    return [
+        'details' => $details,
+        'image' => (string) $row['image_id'],
+        'galleryId' => (int) $record['source']['gallery_id'],
+        'compareOriginal' => admin_storage_statistics_inspector_inline_image($record['source']['mime_type']),
+    ];
 }
 
 /**
- * Maximum admitted preview size. Type: integer. Units: bytes. Scope: one thumbnail.
+ * Maximum admitted preview size. Type: integer. Units: bytes. Scope: one image.
  * Consumers: inspector preview. Rationale: bound an explicitly requested image stream.
  *
  * @var int
@@ -397,30 +414,104 @@ function admin_storage_statistics_inspector_thumbnail_detail(string $id, bool $v
 const ADMIN_STORAGE_INSPECTOR_PREVIEW_BYTES = 5 * 1024 * 1024;
 
 /**
- * Open one existing indexed thumbnail only, after validating identity and signature.
+ * Maximum admitted new-tab media size. Type: integer. Units: bytes. Scope: one stream.
+ * Consumers: inspector external media actions. Rationale: bound an explicit full-size read.
  *
- * @param string $id Exact indexed variant identity.
- * @return ?array{stream:resource,bytes:int,mime:string} Confined readable variant, or null.
+ * @var int
  */
-function admin_storage_statistics_inspector_preview(string $id): ?array
+const ADMIN_STORAGE_INSPECTOR_EXTERNAL_MEDIA_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Resolve an indexed image or exact derivative without invoking public media repair.
+ *
+ * @param string $id Exact source or variant identity.
+ * @param string $kind Admitted image context.
+ * @param bool $external Whether the user opened the exact file in a new tab.
+ * @return ?array{stream:resource,bytes:int,mime:string} Confined readable image.
+ */
+function admin_storage_statistics_inspector_preview(string $id, string $kind, bool $external): ?array
 {
-    $record = admin_storage_statistics_inspector_thumbnail_record($id);
-    if ($record === null) {
+    if ($kind === 'thumbnail-preview') {
+        $record = admin_storage_statistics_inspector_thumbnail_record($id);
+        if ($record === null) {
+            return null;
+        }
+        $gallery = $record['gallery'];
+        $relative = '/' . $record['relative'];
+        $format = $record['row']['format'];
+    } else {
+        $row = admin_storage_statistics_model_inspector_source(
+            $id, db_column_exists('images', 'thumbnail_derivative_version'),
+            db_column_exists('images', 'thumbnail_source_identity_version'),
+        );
+        if ($row === null) {
+            return null;
+        }
+        $gallery = admin_storage_statistics_gallery_shape($row);
+        if ($kind === 'source-master-preview') {
+            $image = admin_storage_statistics_image_shape($row);
+            $image['thumbnail_source_identity_version'] = (int) $row['thumbnail_source_identity_version'];
+            if (!image_uses_dng_display_derivatives($row) || !thumbnail_legacy_identity_owned($image)) {
+                return null;
+            }
+            $relative = '/thumbs/' . dng_display_master_filename($image);
+            $format = 'webp';
+        } else {
+            $relative = '/' . \Gallery\Core\normalize_relative_path($row['relative_path']);
+            $format = match ($row['mime_type']) {
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'image/gif' => 'gif',
+                default => $external && image_uses_dng_display_derivatives($row) ? 'dng' : null,
+            };
+        }
+    }
+    $root = gallery_pdf_documents_gallery_directory($gallery);
+    if ($root === null || $format === null) {
         return null;
     }
+    $file = admin_storage_statistics_inspector_open(
+        $root, $relative, $external ? ADMIN_STORAGE_INSPECTOR_EXTERNAL_MEDIA_BYTES : ADMIN_STORAGE_INSPECTOR_PREVIEW_BYTES,
+    );
+    if ($file === null) {
+        return null;
+    }
+    ['stream' => $stream, 'bytes' => $bytes] = $file;
+    $magic = fread($stream, 12);
+    $mime = is_string($magic) ? match ($format) {
+        'webp' => str_starts_with($magic, 'RIFF') && substr($magic, 8, 4) === 'WEBP' ? 'image/webp' : null,
+        'jpg' => str_starts_with($magic, "\xff\xd8\xff") ? 'image/jpeg' : null,
+        'png' => str_starts_with($magic, "\x89PNG\r\n\x1a\n") ? 'image/png' : null,
+        'dng' => str_starts_with($magic, "II\x2a\x00") || str_starts_with($magic, "MM\x00\x2a") ? 'application/octet-stream' : null,
+        'gif' => str_starts_with($magic, 'GIF87a') || str_starts_with($magic, 'GIF89a') ? 'image/gif' : null,
+        default => null,
+    } : null;
+    if ($mime === null || !rewind($stream)) {
+        fclose($stream);
+        return null;
+    }
+    return ['stream' => $stream, 'bytes' => $bytes, 'mime' => $mime];
+}
+
+/**
+ * Open one exact regular file under a canonical root without following aliases.
+ *
+ * @param string $root Canonical authorized storage root.
+ * @param string $relative Server-derived root-relative path with leading slash.
+ * @param int $limit Maximum admitted stream size.
+ * @return ?array{stream:resource,bytes:int} Open verified file and observed size.
+ */
+function admin_storage_statistics_inspector_open(string $root, string $relative, int $limit): ?array
+{
     clearstatcache(true);
-    $root = gallery_pdf_documents_gallery_directory($record['gallery']);
-    if ($root === null) {
-        return null;
-    }
-    $relative = '/' . $record['relative'];
     $bytes = gallery_attachment_storage_file_size($root, $relative);
-    if ($bytes === null || $bytes <= 0 || $bytes > ADMIN_STORAGE_INSPECTOR_PREVIEW_BYTES) {
+    if ($bytes === null || $bytes <= 0 || $bytes > $limit) {
         return null;
     }
     $candidate = $root . $relative;
     $before = @lstat($candidate);
-    if ($before === false || ($before['mode'] & 0170000) !== 0100000) {
+    if (realpath($candidate) !== $candidate || $before === false || ($before['mode'] & 0170000) !== 0100000) {
         return null;
     }
     $stream = @fopen($candidate, 'rb');
@@ -431,37 +522,46 @@ function admin_storage_statistics_inspector_preview(string $id): ?array
     clearstatcache(true);
     if ($actual === false || ($actual['mode'] & 0170000) !== 0100000
         || $actual['dev'] !== $before['dev'] || $actual['ino'] !== $before['ino']
-        || $actual['size'] !== $bytes || is_link($candidate) || !\Gallery\Core\path_inside($root, $candidate)
+        || $actual['size'] !== $bytes || realpath($candidate) !== $candidate
     ) {
         fclose($stream);
         return null;
     }
-    $magic = fread($stream, 12);
-    $format = $record['row']['format'];
-    $matches = is_string($magic) && ($format === 'webp'
-        ? str_starts_with($magic, 'RIFF') && substr($magic, 8, 4) === 'WEBP'
-        : str_starts_with($magic, "\xff\xd8\xff"));
-    if (!$matches || !rewind($stream)) {
-        fclose($stream);
-        return null;
-    }
-    return ['stream' => $stream, 'bytes' => $bytes, 'mime' => $format === 'webp' ? 'image/webp' : 'image/jpeg'];
+    return ['stream' => $stream, 'bytes' => $bytes];
 }
 
 /**
- * Expose indexed image information and verify one existing file only on request.
+ * Open the exact registered repository asset after an explicit inspector request.
  *
- * @param string $id Validated decimal image identity.
- * @param bool $verify Whether to perform the explicit physical metadata check.
- * @return array<string,string> Source details with optional verified file size and state.
+ * @param string $target Opaque inspector attachment identity.
+ * @return ?array{stream:resource,bytes:int,mime:string} Confined and verified audio.
  */
-function admin_storage_statistics_inspector_source(string $id, bool $verify): array
+function admin_storage_statistics_inspector_repository_audio(string $target): ?array
 {
-    $row = admin_storage_statistics_model_inspector_source($id);
-    if ($row === null) {
-        return [];
+    if (!preg_match('/\Arepository:0:([a-f0-9]{32})\z/', $target, $matches)) {
+        return null;
     }
-    return admin_storage_statistics_inspector_source_view($row, $verify);
+    $asset = gallery_attachment_storage_model_inspector_music_repository($matches[1])[0] ?? null;
+    if ($asset === null || !in_array($asset['mime'], ['audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/flac'], true)) {
+        return null;
+    }
+    $root = realpath(music_repository_directory(false));
+    if ($root === false) {
+        return null;
+    }
+    $file = admin_storage_statistics_inspector_open($root, '/' . $matches[1] . '.bin', ADMIN_STORAGE_INSPECTOR_EXTERNAL_MEDIA_BYTES);
+    if ($file === null) {
+        return null;
+    }
+    $digest = hash_init('sha256');
+    $read = hash_update_stream($digest, $file['stream'], $file['bytes']);
+    if ($read !== $file['bytes'] || $read !== (int) $asset['byte_size']
+        || !hash_equals($asset['sha256'], hash_final($digest)) || !rewind($file['stream'])
+    ) {
+        fclose($file['stream']);
+        return null;
+    }
+    return $file + ['mime' => $asset['mime']];
 }
 
 /**
@@ -509,17 +609,32 @@ function admin_storage_statistics_inspector_source_links(array $row): array
 }
 
 /**
+ * Identify original formats admitted for signature-checked inline viewing.
+ *
+ * @param ?string $mime Recorded original MIME type.
+ * @return bool Whether the inspector has a safe raster representation.
+ */
+function admin_storage_statistics_inspector_inline_image(?string $mime): bool
+{
+    return in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true);
+}
+
+/**
  * Prepare the indexed source detail and allowlisted navigation using one lookup.
  *
  * @param string $id Validated source image identity.
- * @return array{sourceDetail:array<string,string>,sourceLinks:list<array{name:string,context:string,id:string}>} Details and available navigation.
+ * @param bool $verify Whether to check current physical metadata.
+ * @return array{sourceDetail:array<string,string>,sourceLinks:list<array{name:string,context:string,id:string}>,galleryId:?int,sourcePreview:bool,masterCandidate:bool} Details and available navigation.
  */
-function admin_storage_statistics_inspector_original(string $id): array
+function admin_storage_statistics_inspector_original(string $id, bool $verify = false): array
 {
     $row = admin_storage_statistics_model_inspector_source($id);
     return [
-        'sourceDetail' => $row === null ? [] : admin_storage_statistics_inspector_source_view($row, false),
+        'sourceDetail' => $row === null ? [] : admin_storage_statistics_inspector_source_view($row, $verify),
         'sourceLinks' => $row === null ? [] : admin_storage_statistics_inspector_source_links($row),
+        'galleryId' => $row === null ? null : (int) $row['gallery_id'],
+        'sourcePreview' => $row !== null && admin_storage_statistics_inspector_inline_image($row['mime_type']),
+        'masterCandidate' => $row !== null && image_uses_dng_display_derivatives($row),
     ];
 }
 
@@ -527,33 +642,38 @@ function admin_storage_statistics_inspector_original(string $id): array
  * Verify one existing DNG display master without generating derivatives.
  *
  * @param string $id Validated indexed source identity.
- * @return array<string,string> Format, confined relative path and observed size.
+ * @return array{sourceDetail:array<string,string>,masterDetail:bool,galleryId?:int} Observed metadata and owning gallery.
  */
 function admin_storage_statistics_inspector_master(string $id): array
 {
+    $missing = ['sourceDetail' => [], 'masterDetail' => true];
     $row = admin_storage_statistics_model_inspector_source(
         $id, db_column_exists('images', 'thumbnail_derivative_version'),
         db_column_exists('images', 'thumbnail_source_identity_version'),
     );
     if ($row === null || !image_uses_dng_display_derivatives($row)) {
-        return [];
+        return $missing;
     }
     $image = admin_storage_statistics_image_shape($row);
     $image['thumbnail_source_identity_version'] = (int) $row['thumbnail_source_identity_version'];
+    if (!thumbnail_legacy_identity_owned($image)) {
+        return $missing;
+    }
     $gallery = admin_storage_statistics_gallery_shape($row);
     $root = gallery_pdf_documents_gallery_directory($gallery);
     if ($root === null) {
-        return [];
+        return $missing;
     }
     clearstatcache(true);
     $relative = '/thumbs/' . dng_display_master_filename($image);
     $bytes = gallery_attachment_storage_file_size($root, $relative);
-    return [
+    return ['sourceDetail' => [
+        'gallery' => $row['gallery_title'],
         'format' => 'WEBP',
         'path' => ltrim($relative, DIRECTORY_SEPARATOR),
         'file-status' => $bytes === null
             ? t('admin.configuration_audit.value_status.missing', 'Missing')
             : t('admin.upload.available', 'Available'),
         'verified' => $bytes === null ? '—' : \Gallery\Core\format_bytes($bytes),
-    ];
+    ], 'masterDetail' => true, 'galleryId' => (int) $row['gallery_id']];
 }
