@@ -701,6 +701,7 @@ try {
         {mode: 'cold'}, {mode: 'warm'}, {mode: 'zero'},
         {mode: 'warm', dynamicRange: 'high', target: 'hdr'},
         {mode: 'warm', dynamicRange: 'high', target: 'sdr'},
+        {mode: 'windowed-hdr', dynamicRange: 'high'}, {mode: 'slideshow'},
         {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'}, {mode: 'native-progress'}, {mode: 'native-no-store', target: 'sdr'},
     ];
     const neighborScenarios = [

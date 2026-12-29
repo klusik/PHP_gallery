@@ -73,14 +73,16 @@ namespace Gallery\Core {
             'presentation' => ['autoplay' => false, 'music' => false],
         ]);
         echo '</main><script type="module">
-            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261228-fullscreen-neighbor-preload-v2";
-            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261228-fullscreen-neighbor-preload-v2";
+            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261229-lightbox-original-handoff";
+            import {lightboxImageSource} from "/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261229-lightbox-original-handoff";
+            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261229-lightbox-original-handoff";
             window.adminI18n = {};
             window.__photoDescriptionErrors = [];
             window.addEventListener("error", event => window.__photoDescriptionErrors.push(String(event.message || "unknown").slice(0, 180)));
             window.addEventListener("unhandledrejection", event => window.__photoDescriptionErrors.push(String(event.reason || "unknown").slice(0, 180)));
             setupGalleryLightbox();
             setupAdminGallerySidePanel();
+            window.__photoDescriptionImageSource = lightboxImageSource;
             window.__photoDescriptionReady = true;
         </script></body></html>';
     }

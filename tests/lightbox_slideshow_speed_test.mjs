@@ -36,7 +36,7 @@ test('manual fullscreen duration is independent of slideshow availability', () =
     const listeners = new Map();
     const attributes = {};
     const input = {
-        value: '1',
+        value: '2',
         addEventListener: (name, callback) => listeners.set(name, callback),
         setAttribute: (name, value) => { attributes[name] = value; },
     };
@@ -57,8 +57,8 @@ test('manual fullscreen duration is independent of slideshow availability', () =
     const control = createLightboxManualTransitionControl(overlay, {
         onInteraction: interacting => interactions.push(interacting),
     });
-    assert.equal(control.duration, 80, 'Fast remains the existing manual default.');
-    assert.equal(attributes['aria-valuetext'], 'Fast (80 ms)');
+    assert.equal(control.duration, 500, 'The Medium preset provides a gradual manual default.');
+    assert.equal(attributes['aria-valuetext'], 'Medium (500 ms)');
     control.sync({fullscreen: true, slideshow: false});
     assert.equal(container.hidden, false,
         'The manual control is available when slideshow is forbidden or inactive.');
@@ -347,6 +347,7 @@ function fixture() {
         reportDisplayedLightboxPhotoOpened: () => {},
         lightboxSlideshowActive: true,
         manualLightboxTransition: {duration: 160, interacting: false},
+        lightboxHdrOutput: {matches: false},
         displayedLightboxPhoto: {card: {dataset: {fullSrc: 'original'}}},
         lightboxHasReadySource: src => src === 'original',
         lightboxNeedsFullSource: () => false,

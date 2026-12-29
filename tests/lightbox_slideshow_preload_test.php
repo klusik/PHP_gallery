@@ -83,7 +83,7 @@ slideshow_preload_assert(
 $resourceStart = strpos($source, 'async function prepareLightboxSource(');
 $resourceEnd = strpos(
     $source,
-    'function prepareLightboxModeTarget(',
+    'function presentLightboxPreparedTarget(',
     $resourceStart === false ? 0 : $resourceStart,
 );
 slideshow_preload_assert(

@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.17.0}
-\newcommand{\manualdate}{28.~Dezember~2026}
+\newcommand{\version}{1.17.1}
+\newcommand{\manualdate}{30.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -6536,14 +6536,15 @@ manuellen Bildwechsel für die laufende Sitzung. Sie steht auch in Galerien
 ohne Diashow zur Verfügung. Die Diashow hat
 eigene Einstellungen.
 
-Beim manuellen Blättern im Vollbild erscheint das autorisierte Original,
-sobald es bereitsteht. Ist die Vorschau früher bereit, zeigt der Betrachter
-sie zuerst und ersetzt sie durch das dekodierte Original, solange dasselbe
-Foto ausgewählt ist. Zoom, Bildposition und Ausschnitt bleiben erhalten.
-Schlägt das Laden des Originals fehl, bleibt die Vorschau sichtbar. Solange
-beide Quellen noch vorbereitet werden, bleibt das vorherige Foto sichtbar.
-Bei reduzierter Bewegung oder ausgeschaltetem Übergang erfolgt der Bildwechsel
-sofort.
+Beim manuellen Blättern im Vollbild bleibt das aktuelle Foto sichtbar, bis
+das nächste autorisierte Original dekodiert ist. Die Voreinstellung Mittel
+dauert 500~ms und beginnt, sobald das Original bereitsteht. Fehlt das Original
+oder schlägt das Laden fehl, kann eine autorisierte Vorschau das Zielbild für
+diesen Schritt sein. Meldet der Browser einen HDR-fähigen Bildschirm, verwendet
+auch der Fenstermodus Originale. Der Browser passt kompatible Originale an den
+Bildschirm an. Bei einem Moduswechsel oder beim Zoomen kann der Betrachter das
+Original des aktuellen Fotos vorbereiten. Bei reduzierter Bewegung oder
+ausgeschaltetem Übergang erfolgt der Bildwechsel sofort.
 
 Die mittige Prozentangabe zeigt den Download des aktuellen Originals bei
 bekannter Dateigröße. Zwei kleine Balken zeigen die Vorbereitung des vorherigen

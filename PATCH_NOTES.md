@@ -1,5 +1,48 @@
 # Patch notes
 
+## Version 1.17.1
+
+This patch improves manual Lightbox transitions for HDR and SDR photos by
+sharing the prepared-original handoff used by slideshow.
+
+### Highlights
+
+#### Lightbox browsing
+
+- Fixed manual fullscreen steps that briefly displayed a preview before the
+  original. The current photo remains visible while the next original
+  decodes, then the prepared photo enters the fade.
+  [Issue #510](https://github.com/klusik/PHP_gallery/issues/510)
+- Set the default manual fade to Medium (500 ms). The existing controls retain
+  their speed choices, and rapid steps and reduced motion use a direct swap.
+
+### Technical Details
+
+#### Frontend
+
+- Unified original selection, decode readiness and image handoff in
+  `public/assets/gallery-modules/lightbox.js`. The windowed viewer also uses
+  originals when the browser reports HDR display capability.
+- Updated `public/assets/gallery-modules/lightbox-resource-lifecycle.js` to
+  reuse the fetched original bytes for native decode. A bounded neighbor
+  cache can prepare those bytes when decoded-image memory is tight.
+- Updated all four manuals to describe manual transitions, progress indicators
+  and the authorized preview used when an original fails.
+
+#### Tests
+
+- Extended `tests/lightbox_race_browser_test.mjs` to check original identity
+  before, during and after the fade, including held responses, slideshow,
+  cancellation, rapid reversal and cache cleanup.
+
+### User Impact
+
+#### For visitors
+
+- A ready neighbor can start fading immediately. During a cold step the
+  previous photo and its caption stay visible while the target prepares.
+- HDR originals retain their gain-map data for compatible browsers and displays.
+
 ## Version 1.17.0
 
 This release adds a read-only inspector to Admin Storage Statistics. It gives

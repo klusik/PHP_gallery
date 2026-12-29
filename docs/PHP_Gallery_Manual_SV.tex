@@ -66,8 +66,8 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.17.0}
-\newcommand{\manualdate}{28~december~2026}
+\newcommand{\version}{1.17.1}
+\newcommand{\manualdate}{30~december~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -6066,12 +6066,14 @@ Valet gäller från nästa manuella bildbyte under den aktuella visarsessionen.
 Reglaget finns även när bildspel är avstängt för
 galleriet. Bildspelet har egna inställningar.
 
-Vid manuell bläddring i helskärm visas det behöriga originalet när det är klart.
-Om förhandsvisningen blir klar först visar visaren den och ersätter den med
-det avkodade originalet så länge samma foto är valt. Zoom, panorering och
-beskärning behålls. Om originalet inte kan laddas visas förhandsvisningen
-fortfarande. Medan båda källorna förbereds ligger det föregående fotot kvar.
-Visaren byter direkt vid minskad rörelse eller när övergången är avstängd.
+Vid manuell bläddring i helskärm ligger det aktuella fotot kvar tills nästa
+behöriga original har avkodats. Standardvalet Medel tar 500~ms och börjar så
+snart originalet är klart. En behörig förhandsvisning kan vara slutbild för det
+steget om originalet saknas eller inte kan läsas in. När webbläsaren anger
+HDR-stöd för bildskärmen används original även i fönsterläget. Webbläsaren
+anpassar kompatibla original till bildskärmen. Ett lägesbyte eller zoomning
+kan förbereda originalet av det aktuella fotot. Visaren byter direkt vid
+minskad rörelse eller när övergången är avstängd.
 
 Procenttalet i mitten visar hämtningen av det aktuella originalet när filstorleken
 är känd. Två mindre indikatorer visar hur föregående och nästa original
