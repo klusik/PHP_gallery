@@ -724,8 +724,8 @@ try {
             await waitFor(`(() => {
                 const dialog=document.querySelector('[data-lightbox-description-dialog]');
                 const image=document.querySelector('[data-lightbox-img]');
-                if (!dialog?.open || !image) return false;
-                const source=new URL(image.currentSrc || image.src, location.href);
+                if (!dialog?.open || !image?.complete || !image.naturalWidth) return false;
+                const source=new URL(window.__photoDescriptionImageSource(image), location.href);
                 return source.pathname + source.search === ${JSON.stringify(smartPhotoFullPath)};
             })()`, 'fullscreen editor remains on photo 401 and installs its exact FULL source');
             const fullscreenState = await evaluate(`(() => ({native:!!document.fullscreenElement,
@@ -733,7 +733,7 @@ try {
                 photo:document.querySelector('[data-lightbox-img]').dataset.lightboxImageId,
                 viewerPhoto:document.querySelector('[data-lightbox]').dataset.currentImageId,
                 editDescription:document.querySelector('[data-lightbox-description-field]').value,
-                imageSource:document.querySelector('[data-lightbox-img]').currentSrc,
+                imageSource:new URL(window.__photoDescriptionImageSource(document.querySelector('[data-lightbox-img]')), location.href).href,
                 dialogWidth:document.querySelector('[data-lightbox-description-dialog]').getBoundingClientRect().width,
                 viewport:innerWidth}))()`);
             assert.equal(fullscreenState.native, true, 'Capture uses native browser fullscreen');

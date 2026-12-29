@@ -1188,7 +1188,7 @@ test('fullscreen adopts tracked preparation success/failure, mode abort, and sha
     timedOut.owner.dispose();
 });
 
-test('tracked Fetch reports real byte progress, decodes the exact URL, and isolates throwing observers', async () => {
+test('tracked Fetch reports progress and decodes the exact response without a second URL load', async () => {
     const responseState = {};
     let fetched;
     const f = createFixture({
@@ -1231,15 +1231,17 @@ test('tracked Fetch reports real byte progress, decodes the exact URL, and isola
     assert.equal(f.owner.snapshot().activeTrackedLoads, 1);
     assert.equal(f.owner.snapshot().activeFetchTransfers, 0, 'the byte transfer has finished before detached decoding starts');
     assert.equal(f.owner.snapshot().activeDetachedImageLoads, 1, 'the Image node is counted separately from its tracked request');
-    assert.equal(f.images.urls[0], '/approved/active-full.jpg');
-    f.images.images[0].finish();
+    assert.match(f.images.urls[0], /^blob:/);
+    const detached = f.images.images[0];
+    detached.getAttribute = () => detached.src;
+    detached.finish();
     const image = await load;
-    assert.equal(image.src, '/approved/active-full.jpg');
+    assert.equal(f.owner.sourceFor(image), '/approved/active-full.jpg');
     assert.deepEqual(progress, [[0, 3], [2, 3], [3, 3], [3, 3]]);
     assert.equal(responseState.released, true);
     assert.equal(f.owner.snapshot().activeTrackedLoads, 0);
     assert.equal(f.owner.snapshot().activeDetachedImageLoads, 0);
-    assert.deepEqual(f.images.urls, ['/approved/active-full.jpg']);
+    assert.deepEqual(f.images.urls, [image.src]);
     f.owner.dispose();
 });
 
@@ -1333,6 +1335,55 @@ test('HTTP warming skips a non-cacheable speculative body and preserves its fore
         assert.equal(f.owner.sourceFor(await foreground), source);
         assert.deepEqual(requests, [source, source]);
         assert.equal(cancelled, 1);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+test('bounded encoded originals are decoded from retained bytes and release their working URL on eviction', async () => {
+    const source = '/approved/warmed-hdr.jpg';
+    const oversized = '/approved/excessive-response.jpg';
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    // Type: number. Units: bytes. Scope: one metadata-only fixture response.
+    // Consumers: speculative admission. Rationale: exceed the encoded allowance without allocating the body.
+    const oversizedLength = 32 * 1024 * 1024;
+    const requests = [];
+    let cancelled = 0;
+    const f = createFixture({fetchImpl: async (src) => {
+        requests.push(src);
+        const total = src === oversized ? oversizedLength : bytes.length;
+        const response = responseFor([bytes], total);
+        response.headers = {get: (name) => ({
+            'Cache-Control': 'private, max-age=60',
+            'Content-Length': String(total),
+            'Content-Type': 'image/jpeg',
+        })[name] || null};
+        response.body.cancel = async () => { cancelled += 1; };
+        return response;
+    }});
+    const options = {kind: 'full', width: 8064, height: 6048, allowHttpWarm: true};
+    try {
+        f.owner.setPreloadWindow([source, oversized]);
+        assert.equal(await f.owner.preload(oversized, options), null);
+        assert.equal(cancelled, 1, 'An oversized speculative body is declined at headers');
+        assert.equal(await f.owner.preload(source, options), null);
+        assert.equal(f.owner.cacheStatus(source), null, 'Encoded readiness preserves the decoded readiness distinction');
+        assert.equal(f.owner.snapshot().preloadedEncodedBytes, bytes.length);
+        const foreground = f.owner.loadDecoded(source, options);
+        await settlePromises();
+        assert.deepEqual(requests, [oversized, source], 'Foreground must consume the retained body without a new URL request');
+        const [node] = f.images.images;
+        node.getAttribute = () => node.src;
+        node.finish();
+        assert.equal(await foreground, node);
+        assert.equal(f.owner.sourceFor(node), source);
+        assert.equal(f.owner.snapshot().preloadedEncodedBytes, 0);
+        assert.equal(f.owner.snapshot().reusableResponseBytes, bytes.length);
+        const opened = await fetch(node.src);
+        assert.deepEqual(new Uint8Array(await opened.arrayBuffer()), bytes, 'A reusable image keeps the exact authorized bytes available');
+        f.owner.setPreloadWindow([]);
+        assert.equal(f.owner.snapshot().reusableResponseBytes, 0);
+        await assert.rejects(() => fetch(node.src), 'Retiring the node releases its object URL');
     } finally {
         f.owner.dispose();
     }

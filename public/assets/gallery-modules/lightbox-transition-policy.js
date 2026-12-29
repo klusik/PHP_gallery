@@ -24,9 +24,17 @@
  * Manual transition choices and translated labels are rendered by the PHP view.
  * Type: array of integer milliseconds. Units: milliseconds. Scope: one viewer.
  * Consumers: range control and selectLightboxTransition().
- * Rationale: preserve the 80 ms default while offering off and longer fades.
+ * Rationale: keep Off and the existing four speeds available during manual viewing.
  */
 const LIGHTBOX_MANUAL_TRANSITION_DURATIONS = [0, 80, 500, 1000, 2000];
+
+/**
+ * Use the Medium preset for manual viewing before a visitor selects a speed.
+ * Type: number. Units: preset index. Scope: one viewer. Consumers:
+ * createLightboxManualTransitionControl(). Rationale: allow a gradual fade
+ * between prepared originals while keeping deliberate manual input responsive.
+ */
+const LIGHTBOX_MANUAL_TRANSITION_DEFAULT_INDEX = 2;
 
 /**
  * Bound all configured lightbox fades to the coordinator's accepted maximum.
@@ -58,9 +66,10 @@ export function createLightboxManualTransitionControl(
     const input = container?.querySelector(
         '[data-lightbox-manual-transition-duration]',
     );
+    const defaultDuration = LIGHTBOX_MANUAL_TRANSITION_DURATIONS[LIGHTBOX_MANUAL_TRANSITION_DEFAULT_INDEX];
     if (!container || !input) {
         return {
-            duration: 80,
+            duration: defaultDuration,
             interacting: false,
             /** Keep calls safe when the optional control is absent.
              * @param {{fullscreen:boolean,slideshow:boolean}} state Current
@@ -71,9 +80,7 @@ export function createLightboxManualTransitionControl(
         };
     }
 
-    let duration = LIGHTBOX_MANUAL_TRANSITION_DURATIONS[
-        Math.max(0, Math.min(4, Number(input.value) || 1))
-    ];
+    let duration = defaultDuration;
     let interacting = false;
     const optionLabels = Array.from(container.querySelectorAll(
         '[data-lightbox-speed-option]',

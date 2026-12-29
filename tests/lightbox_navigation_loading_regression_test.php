@@ -177,11 +177,12 @@ $rebaseSource = substr(
     (int) $rebaseEnd - (int) $rebaseStart,
 );
 lightbox_navigation_loading_assert(
-    str_contains($rebaseSource, "addNeighbors(lightboxActiveFullPreloadRadius(), 'full');")
+    str_contains($rebaseSource, 'const fullRadius = lightboxActiveFullPreloadRadius();')
+        && str_contains($rebaseSource, "addNeighbors(fullRadius, 'full');")
         && str_contains($rebaseSource, "addNeighbors(lightboxActivePreviewPreloadRadius(), 'preview');")
         && str_contains($rebaseSource, 'lightboxPreloads.rebase(orderedItems);')
         && str_contains($rebaseSource, 'const orderedSources = orderedItems.map((item) => item.src);')
-        && str_contains($rebaseSource, 'lightboxResources.setPreloadWindow(orderedSources);'),
+        && str_contains($rebaseSource, 'lightboxResources.setPreloadWindow(retainedSources);'),
     'Navigation must adaptively rebase ordered authorized preview/full neighbors while retaining cache ownership.',
 );
 

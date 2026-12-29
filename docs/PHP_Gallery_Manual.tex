@@ -5861,12 +5861,14 @@ The~choice applies to~the~next manual change and~stays in~this viewer session.
 It~is~available in~galleries with slideshow disabled. The~slideshow has its own
 settings.
 
-Manual fullscreen uses the~authorized original when it~is~ready. When the~preview
-is~ready first, the~viewer displays it~and~replaces it~with the~decoded original
-while that photo is~still selected. Zoom, pan, and~crop stay in~place. A~failed
-original leaves the~preview visible. If~both sources are~still preparing, the~last
-photo stays on~screen. The~viewer switches immediately when motion is~reduced
-or~the~transition is~Off.
+In~manual fullscreen the~current photo stays visible until the~next authorized
+original is~decoded. The~default Medium transition takes 500~ms and~starts
+as~soon as~the~original is~ready. An~authorized preview can serve as~the~final
+image for that step if~the~original is~unavailable or~fails.
+When the~browser reports HDR display capability, the~windowed viewer also
+selects originals. The~browser adapts compatible originals to~the~display.
+Changing modes or~zooming can prepare the~original of~the~current photo.
+The~viewer switches immediately with reduced motion or~the~transition Off.
 
 The~centered percentage measures the~current original transfer when its size
 is~known. The~two small tracks show preparation of~the~previous and~next

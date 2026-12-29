@@ -63,7 +63,7 @@ lightbox_zoom_lifecycle_assert(
     !str_contains($openSource, 'resetLightboxZoom(false, true);')
         && str_contains(
             $openSource,
-            'progressive: preferFull && !lightboxSlideshowActive && !lightboxPresentationIntro',
+            'const recoverWithPreview = preferFull && !lightboxSlideshowActive && !lightboxPresentationIntro;',
         )
         && str_contains($openSource, 'prepareLightboxTarget(card, preferFull,'),
     'A pending navigation must keep the current displayed photo and zoom model alive.',
@@ -121,7 +121,7 @@ lightbox_zoom_lifecycle_assert(
         && $adoptedQualityPosition < $newPreparationPosition
         && $newPreparationPosition < $terminalFailurePosition
         && $terminalFailurePosition < $modeInstallationPosition
-        && str_contains($fullscreenSource, 'mode.target = prepareLightboxModeTarget('),
+        && str_contains($fullscreenSource, 'mode.target = prepareLightboxSource('),
     'Fullscreen must adopt an active full-quality request and must not retry after its terminal failure.',
 );
 lightbox_zoom_lifecycle_assert(

@@ -403,6 +403,13 @@ function view_render_lightbox(array $viewModel): void
         }
         $slideshowSpeedHtml .= '</div>';
     }
+    /**
+     * Select the Medium fade in the initial manual fullscreen control.
+     * @var int
+     * Units: preset index. Scope: one Lightbox. Consumers: manual transition input.
+     * Rationale: provide a gradual fade between prepared full-size photos.
+     */
+    $manualTransitionDefaultIndex = 2;
     $manualTransitionHtml =
         "\n                    " . '<div class="lightbox-manual-transition lightbox-hud"'
         . ' data-lightbox-manual-transition hidden>'
@@ -418,19 +425,20 @@ function view_render_lightbox(array $viewModel): void
         . '">'
         . e(t('lightbox.manual_transition_duration', 'Manual transition'))
         . '</span>'
-        . "\n                        " . '<input type="range" min="0" max="4" step="1" value="1"'
+        . "\n                        " . '<input type="range" min="0" max="4" step="1" value="'
+        . $manualTransitionDefaultIndex . '"'
         . ' data-lightbox-manual-transition-duration'
         . ' aria-labelledby="lightbox-manual-transition-label"'
         . ' aria-describedby="lightbox-manual-transition-help"'
         . ' aria-valuetext="'
-        . e(t('lightbox.transition_speed_fast', 'Fast'))
+        . e(t('lightbox.transition_speed_medium', 'Medium'))
         . '">'
         . "\n                        " . '<span class="lightbox-slideshow-speed-options" aria-hidden="true">'
         . '<span data-lightbox-speed-option>'
         . e(t('lightbox.transition_speed_off', 'Off'))
-        . '</span><span data-lightbox-speed-option class="is-selected">'
-        . e(t('lightbox.transition_speed_fast', 'Fast'))
         . '</span><span data-lightbox-speed-option>'
+        . e(t('lightbox.transition_speed_fast', 'Fast'))
+        . '</span><span data-lightbox-speed-option class="is-selected">'
         . e(t('lightbox.transition_speed_medium', 'Medium'))
         . '</span><span data-lightbox-speed-option>'
         . e(t('lightbox.transition_speed_slow', 'Slow'))

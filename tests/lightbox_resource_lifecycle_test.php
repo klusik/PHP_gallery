@@ -153,7 +153,7 @@ lightbox_resource_assert(
             $source,
             'lightboxResources.loadDecoded(src, {\n            signal:',
         )
-        && str_contains($resourceSource, 'const load = options.onProgress ? loadTracked : loadFresh;')
+        && str_contains($resourceSource, 'const load = options.onProgress || deferredDecode ? loadTracked : loadFresh;')
         && str_contains($resourceSource, 'entry.transfer.listeners.add(onProgress);')
         && str_contains($source, 'lightboxResources.preload(src, {'),
     'Coordinator must use the owner while keeping shared decode independent from navigation cancellation.',

@@ -492,12 +492,14 @@ for (const renderer of ['progressive', 'responsive']) {
         }));
         const rebases = [];
         const cacheWindows = [];
+        const decoded = new Set();
         const policy = {fullRequired: false};
         const context = vm.createContext({
             cards,
             document: {hidden: false, body: {dataset: {publicThumbnailRenderingMode: renderer}}},
             navigator: {connection: {effectiveType: '4g', saveData: false}},
             isMobileTouchDevice: false,
+            lightboxHdrOutput: {matches: false},
             lightboxPreviewPreloadRadius: 4,
             lightboxFullPreloadRadius: 1,
             lightboxNearestPreviewPriority: 2,
@@ -517,7 +519,8 @@ for (const renderer of ['progressive', 'responsive']) {
             fetchLightboxWindowAround: async () => true,
             isCurrentLightboxImageRequest: () => true,
             preloadedSources: new Set(),
-            lightboxResources: {setPreloadWindow: sources => cacheWindows.push(sources)},
+            lightboxResources: {setPreloadWindow: sources => cacheWindows.push(sources),
+                cacheStatus: source => decoded.has(source) ? 'cached' : null},
             lightboxPreloads: {rebase: items => rebases.push(items)},
         });
         const declarations = [
@@ -564,10 +567,13 @@ for (const renderer of ['progressive', 'responsive']) {
 
         context.navigator.connection.saveData = false;
         context.navigator.connection.effectiveType = '3g';
+        decoded.add('/authorized/photo-3/original.jpg');
         vm.runInContext('preloadAdjacentImages(4, false);', context);
         assert.equal(rebases.at(-1).length, 4,
             'Slow mobile networks use two preview neighbors per direction.');
         assert.ok(rebases.at(-1).every(item => item.kind === 'preview'));
+        assert.ok(cacheWindows.at(-1).includes('/authorized/photo-3/original.jpg'),
+            'Slow-network policy keeps an existing ready neighbor without queuing an original transfer');
 
         context.navigator.connection.effectiveType = '4g';
         vm.runInContext('lightboxPreloadDirection = -1;', context);

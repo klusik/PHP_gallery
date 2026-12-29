@@ -61,7 +61,8 @@ License: MIT License (see LICENSE file in repository)
     <p class="quick-photo-tag-status" data-quick-photo-tag-status id="quick-photo-tag-status" role="status" aria-live="polite"></p>
 </section>
 <script type="module">
-    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261228-fullscreen-neighbor-preload-v2';
+    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261229-lightbox-original-handoff';
+    import {lightboxImageSource} from '/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261229-lightbox-original-handoff';
     import {setupQuickPhotoTags} from '/public/assets/gallery-modules/quick-photo-tags.js?v=20261220-stage5-adoption-v1';
 
     // Type: integer. Units: CSS pixels.
@@ -425,7 +426,7 @@ License: MIT License (see LICENSE file in repository)
     };
     window.Image.prototype = NativeImage.prototype;
     HTMLImageElement.prototype.decode = function (...args) {
-        const source = this.currentSrc || this.src;
+        const source = lightboxImageSource(this);
         const key = source ? mediaKey(source) : '';
         const count = decodeGateCounts.get(key) || 0;
         const shouldGate = createdDetachedImages.includes(this) && decodeGateSources.has(key) && count === 0;

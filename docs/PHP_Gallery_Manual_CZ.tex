@@ -5845,12 +5845,14 @@ Velmi pomalý (2000~ms). Volba platí od~dalšího ručního přepnutí po~dobu
 relace prohlížeče fotografií. Je~dostupná i~v~galerii
 s~vypnutou prezentací. Prezentace má vlastní nastavení.
 
-Při~ručním listování na~celé obrazovce se použije připravený autorizovaný
-originál. Je-li dříve připraven náhled, prohlížeč jej zobrazí a~u~stále vybrané
-fotografie jej později nahradí dekódovaným originálem. Přiblížení, posun
-a~výřez zůstanou zachovány. Při~selhání originálu zůstane náhled viditelný.
-Dokud se oba zdroje připravují, zůstává na~obrazovce poslední fotografie.
-Při~omezeném pohybu nebo vypnutém přechodu prohlížeč přepne okamžitě.
+Při~ručním listování na~celé obrazovce zůstane aktuální fotografie viditelná,
+dokud se další autorizovaný originál nedekóduje. Výchozí střední přechod trvá
+500~ms a~začne hned, jakmile je originál připravený. Když originál chybí nebo
+selže, může se pro daný krok zobrazit autorizovaný náhled.
+Pokud prohlížeč hlásí podporu HDR na displeji, vybírá originály i~v~okně.
+Kompatibilní originály přizpůsobí displeji prohlížeč. Při~změně režimu nebo
+přiblížení může připravit originál aktuální fotografie. Při~omezeném pohybu
+nebo vypnutém přechodu prohlížeč přepne okamžitě.
 
 Procenta uprostřed udávají průběh stahování originálu, pokud je~známá
 jeho velikost. Dva menší proužky zobrazují přípravu předchozího a~dalšího
