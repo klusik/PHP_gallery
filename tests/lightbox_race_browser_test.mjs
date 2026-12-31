@@ -103,6 +103,7 @@ const auditEnabled = process.argv.includes('--interrupt-audit')
     || (Boolean(process.env.PHP_GALLERY_CHROMIUM_PROFILE_LEASE)
         && process.env.GITHUB_REF_NAME === 'diagnostics/lightbox-interrupt-audit');
 const auditLedger = [];
+let auditNetworkPreview = null;
 const auditActive = new Map();
 // Audit HTTP link profiles: shared MiB/s and minimum request-to-first-byte ms.
 const auditProfiles = {normal: {mibps: 8, delay: 40}, slow: {mibps: 3, delay: 100}};
@@ -349,6 +350,10 @@ const server = createServer(async (request, response) => {
             ? (phoneKind === 'screenshot' ? screenshotMedia : phoneMedia[phoneKind])
             : neighbor && kind === 'sdr' ? neighborMedia : hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
         const source = url.pathname + url.search;
+        if (auditEnabled && version === 'audit-network' && kind === 'preview' && url.searchParams.has('largePreview')) {
+            sendHdrMedia(response, auditNetworkPreview);
+            return;
+        }
         if (auditEnabled && version === 'audit-network' && kind === 'hdr' && auditProfiles[url.searchParams.get('link')]) {
             streamAuditOriginal(response, url, phoneMedia.hdr);
             return;
@@ -769,10 +774,12 @@ try {
         await mkdir(output, {recursive: true});
         const baseUrl = `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?benchmark_token=lightbox-hdr-fixture`;
         const cases = [
-            {case: 'permanent-regression', mode: 'fullscreen-ready-hdr', dynamicRange: 'high', duringFade: '1'},
-            {case: 'ready-c', mode: 'audit-visual', steps: '2,3', readyC: '1'},
-            {case: 'reverse', mode: 'audit-visual', steps: '2,1'},
-            {case: 'preview', mode: 'audit-visual', steps: '2,3', held: '3'},
+            {case: 'near-complete-reverse', mode: 'audit-network', cadence: '250', link: 'slow',
+                steps: '2,3,2', controlled: 'near-complete', largePreview: '1'},
+            {case: 'preload-overlap', mode: 'audit-network', cadence: '250', link: 'slow',
+                steps: '3', controlled: 'overlap', largePreview: '1'},
+            {case: 'foreground-solo', mode: 'audit-network', cadence: '250', link: 'slow',
+                steps: '3', controlled: 'solo', largePreview: '1'},
         ];
         try {
             const audit = await runHeadlessBrowserFixture(executable,
@@ -781,6 +788,7 @@ try {
                     interact: async ({evaluate, key, readPage, captureScreenshot}) => {
                         const rasters = await evaluate(`(${capturePhoneRaster})(${JSON.stringify(phoneRaster)})`);
                         phoneMedia = assemblePhoneMedia(rasters);
+                        auditNetworkPreview = Buffer.from(rasters.gain, 'base64');
                         await evaluate('window.lightboxAuditStarted = true');
                         let variants;
                         while (!variants) {
@@ -792,6 +800,7 @@ try {
                         await writeFile(path.join(output, 'media.json'), JSON.stringify({
                             networkBytes: phoneMedia.hdr.length, networkDimensions: phoneRaster,
                             profiles: auditProfiles, chunkMs: auditChunkMs, cases,
+                            networkPreviewBytes: auditNetworkPreview.length, networkPreviewDimensions: {width: 1008, height: 756},
                             visualBytes: auditVisualMedia.map(item => Object.fromEntries(
                                 Object.entries(item).map(([kind, body]) => [kind, body.length]))),
                         }));

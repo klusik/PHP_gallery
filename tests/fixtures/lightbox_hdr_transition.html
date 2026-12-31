@@ -594,6 +594,9 @@ License: MIT License (see LICENSE file in repository)
         const src = lightboxImageSource(node) || node?.currentSrc || '';
         return src.startsWith(location.origin) ? src.slice(location.origin.length) : src;
         };
+    if (query.get('controlled') === 'solo') {
+        Object.defineProperty(navigator, 'connection', {value: {effectiveType: '3g', saveData: false}});
+    }
     if (auditVisual || auditNetwork) {
         Object.defineProperty(navigator, 'deviceMemory', {value: 8});
         const nativeDecode = HTMLImageElement.prototype.decode;
@@ -785,6 +788,8 @@ License: MIT License (see LICENSE file in repository)
                 await waitFor(async () => (await progress()).aborted, 'B original connection aborted');
                 await frame();
                 navigate(2);
+            } else if (control === 'solo') {
+                navigate(3, true);
             } else if (control === 'overlap') {
                 await waitFor(async () => (await progress()).bytes >= 0.1 * auditOriginalBytes,
                     'B speculative transfer reached 10 percent before direct A to C');
@@ -832,6 +837,7 @@ License: MIT License (see LICENSE file in repository)
         // Keep real media cache keys independent across visits in one browser.
         const mediaVariant = new URLSearchParams({v: mode, case: query.get('media') || caseId});
         if (auditNetwork) mediaVariant.set('link', query.get('link'));
+        if (query.has('largePreview')) mediaVariant.set('largePreview', '1');
         if (phone) mediaVariant.set('phone', phone);
         const source = kind => `/__lightbox_hdr_media/${kind}.jpg?${mediaVariant}`;
         const pairedHdr = ['slideshow', 'windowed-hdr', 'fullscreen-ready-hdr'].includes(mode);
