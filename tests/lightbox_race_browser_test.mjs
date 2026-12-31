@@ -98,6 +98,63 @@ const neighborMedia = Buffer.concat([
     hdrFixtureMedia.sdr.subarray(2),
 ]);
 const neighborTransfers = new Map();
+// Explicit profiling diagnostics only. Ordinary race coverage keeps its own cases.
+const auditEnabled = process.argv.includes('--interrupt-audit')
+    || (Boolean(process.env.PHP_GALLERY_CHROMIUM_PROFILE_LEASE)
+        && process.env.GITHUB_REF_NAME === 'diagnostics/lightbox-interrupt-audit');
+const auditLedger = [];
+const auditActive = new Map();
+// Audit HTTP link profiles: shared MiB/s and minimum request-to-first-byte ms.
+const auditProfiles = {normal: {mibps: 8, delay: 40}, slow: {mibps: 3, delay: 100}};
+// Fixed 25 ms application-body quanta keep partial bytes observable on abort.
+const auditChunkMs = 25;
+const auditNow = () => performance.timeOrigin + performance.now();
+let auditTicker = null;
+let auditVisualMedia = null;
+
+/** Stream exact JPEG bytes under one shared, equal-share link for the audit case.
+ * @param {import('node:http').ServerResponse} response Browser-owned response.
+ * @param {URL} url Exact fixture URL.
+ * @param {Buffer} body Original JPEG bytes.
+ * @returns {void} Records response lifecycle and written body chunks.
+ */
+function streamAuditOriginal(response, url, body) {
+    const source = url.pathname + url.search;
+    const profile = auditProfiles[url.searchParams.get('link')];
+    const record = {source, start: auditNow(), bytes: 0, end: null, aborted: null, chunks: []};
+    auditLedger.push(record);
+    auditActive.set(response, {record, profile, body});
+    response.once('close', () => {
+        auditActive.delete(response);
+        record.end = auditNow();
+        record.aborted = !response.writableFinished;
+    });
+    if (auditTicker !== null) return;
+    auditTicker = setInterval(() => {
+        if (!auditActive.size) {
+            clearInterval(auditTicker);
+            auditTicker = null;
+            return;
+        }
+        const now = auditNow();
+        const ready = [...auditActive].filter(([, item]) => now - item.record.start >= item.profile.delay);
+        for (const [stream, item] of ready) {
+            if (stream.writableEnded || stream.writableNeedDrain) continue;
+            const {record, body: jpeg} = item;
+            if (!stream.headersSent) stream.writeHead(200, {
+                'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length,
+                'Cache-Control': 'private, max-age=600',
+            });
+            const quota = Math.floor(item.profile.mibps * 1048576 * auditChunkMs / 1000 / ready.length);
+            const end = Math.min(jpeg.length, record.bytes + quota);
+            stream.write(jpeg.subarray(record.bytes, end));
+            record.chunks.push([now, end - record.bytes]);
+            record.bytes = end;
+            if (end === jpeg.length) stream.end();
+        }
+    }, auditChunkMs);
+}
+
 // Type: integer pixels. Scope: full-size paired SDR/gain-map browser cases.
 // Consumers: capturePhoneRaster() and fixture URL metadata. Rationale: match a
 // common 12 MP mobile camera mode with the same base raster for both formats.
@@ -148,7 +205,7 @@ async function capturePhoneRaster(dimensions) {
  * @param {{base:string,gain:string}} rasters Base64 primary and auxiliary JPEGs.
  * @returns {{sdr:Buffer,hdr:Buffer}} Matching SDR and Ultra HDR representations.
  */
-function assemblePhoneMedia(rasters) {
+function assemblePhoneMedia(rasters, minimumBytes = neighborMedia.length) {
     const template = hdrFixtureMedia.hdr;
     const sizeOfSegment = offset => template.readUInt16BE(offset + 2) + 2;
     const section = (signature, start = 0) => {
@@ -182,7 +239,7 @@ function assemblePhoneMedia(rasters) {
     mpf.writeUInt32BE(auxiliary.length, entries + 16 + 4);
     mpf.writeUInt32BE(primaryLength - tiffOffset, entries + 16 + 8);
     const hdr = Buffer.concat([sdr.subarray(0, 2), primaryMetadata, mpf, sdr.subarray(2), auxiliary]);
-    assert.ok(sdr.length >= neighborMedia.length, 'Full-size SDR and HDR must both transfer multiple MiB of JPEG data');
+    assert.ok(sdr.length >= minimumBytes, 'Full-size SDR and HDR must both transfer multiple MiB of JPEG data');
     return {sdr, hdr};
 }
 
@@ -292,6 +349,20 @@ const server = createServer(async (request, response) => {
             ? (phoneKind === 'screenshot' ? screenshotMedia : phoneMedia[phoneKind])
             : neighbor && kind === 'sdr' ? neighborMedia : hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
         const source = url.pathname + url.search;
+        if (auditEnabled && version === 'audit-network' && kind === 'hdr' && auditProfiles[url.searchParams.get('link')]) {
+            streamAuditOriginal(response, url, phoneMedia.hdr);
+            return;
+        }
+        if (auditEnabled && version === 'audit-visual' && auditVisualMedia) {
+            const variant = Number(url.searchParams.get('photo')) % auditVisualMedia.length;
+            const visualBody = auditVisualMedia[variant][kind];
+            if (url.searchParams.has('hold') && !releasedHdrPaths.has(source)) {
+                heldHdrResponses.set(response, {source, body: visualBody, cacheable: true});
+                response.once('close', () => heldHdrResponses.delete(response));
+            } else sendHdrMedia(response, visualBody);
+            hdrRequests.set(source, (hdrRequests.get(source) || 0) + 1);
+            return;
+        }
         hdrRequests.set(source, (hdrRequests.get(source) || 0) + 1);
         if (releasedHdrPaths.get(source) === 'fail'
             || (kind === 'hdr' && version === 'failure')
@@ -693,6 +764,92 @@ async function verifyViewerRaces() {
 }
 
 try {
+    if (auditEnabled) {
+        const output = path.join(root, 'cache/test-audit/lightbox-interrupt-audit');
+        await mkdir(output, {recursive: true});
+        const baseUrl = `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?benchmark_token=lightbox-hdr-fixture`;
+        const cases = [
+            {case: 'forward', mode: 'audit-visual', steps: '2,3'},
+            {case: 'reverse', mode: 'audit-visual', steps: '2,1'},
+            {case: 'preview', mode: 'audit-visual', steps: '2,3', held: '3'},
+            {case: 'promotion', mode: 'audit-visual', steps: '2,3', held: '2', promotion: '1'},
+            {case: 'takeover', mode: 'audit-visual', steps: '2,3', held: '2', takeover: '1'},
+            {case: '250-cold', mode: 'audit-network', cadence: '250', link: 'normal', steps: '2,3,4,5,6,7,8,9'},
+            {case: '250-warm', mode: 'audit-network', cadence: '250', link: 'normal', steps: '2,3,4,5,6,7,8,9', media: '250-cold'},
+            {case: '50-cold', mode: 'audit-network', cadence: '50', link: 'slow', steps: '2,3,4,5,4,3,4,5,6,7,8,9,10,11,12,13'},
+            {case: '50-warm', mode: 'audit-network', cadence: '50', link: 'slow', steps: '2,3,4,5,4,3,4,5,6,7,8,9,10,11,12,13', media: '50-cold'},
+            {case: '250-reverse', mode: 'audit-network', cadence: '250', link: 'slow', steps: '2,3,4,5,4,3,4,5,6,7'},
+            {case: '1000-cold', mode: 'audit-network', cadence: '1000', link: 'normal', steps: '2,3,4,5'},
+            {case: '3000-cold', mode: 'audit-network', cadence: '3000', link: 'normal', steps: '2,3,4'},
+            {case: '3000-warm', mode: 'audit-network', cadence: '3000', link: 'normal', steps: '2,3,4', media: '3000-cold'},
+        ];
+        try {
+            const audit = await runHeadlessBrowserFixture(executable,
+                `${baseUrl}&mode=audit-setup&case=setup`, 'lightbox-hdr-transition-profile-', {
+                    viewport: {width: 1440, height: 900},
+                    interact: async ({evaluate, key, readPage, captureScreenshot}) => {
+                        const rasters = await evaluate(`(${capturePhoneRaster})(${JSON.stringify(phoneRaster)})`);
+                        phoneMedia = assemblePhoneMedia(rasters);
+                        await evaluate('window.lightboxAuditStarted = true');
+                        let variants;
+                        while (!variants) {
+                            variants = await evaluate('window.lightboxAuditRastersResult ?? null');
+                            if (!variants) await new Promise(resolve => setTimeout(resolve, interactionPollMs));
+                        }
+                        auditVisualMedia = variants.map(variant => ({...assemblePhoneMedia(variant, 0),
+                            preview: Buffer.from(variant.preview, 'base64')}));
+                        await writeFile(path.join(output, 'media.json'), JSON.stringify({
+                            networkBytes: phoneMedia.hdr.length, networkDimensions: phoneRaster,
+                            profiles: auditProfiles, chunkMs: auditChunkMs, cases,
+                            visualBytes: auditVisualMedia.map(item => Object.fromEntries(
+                                Object.entries(item).map(([kind, body]) => [kind, body.length]))),
+                        }));
+                        for (const scenario of cases) {
+                            const url = `${baseUrl}&${new URLSearchParams(scenario)}`;
+                            await evaluate(`setTimeout(() => location.replace(${JSON.stringify(url)}), 0)`);
+                            const deadline = performance.now() + interactionDeadlineMs + 3000;
+                            let fullscreenRequested = false;
+                            let passed = false;
+                            while (performance.now() < deadline) {
+                                const state = await readPage(`(() => {
+                                    const marker = document.querySelector('#results');
+                                    return {id: marker?.dataset.hdrCase, input: marker?.dataset.hdrInput,
+                                        shot: marker?.dataset.auditShot, result: marker?.textContent};
+                                })()`);
+                                if (state?.id === scenario.case) {
+                                    if (state.input === 'fullscreen' && !fullscreenRequested) {
+                                        fullscreenRequested = true;
+                                        await key('keyDown', 'f');
+                                        await key('keyUp', 'f');
+                                    }
+                                    if (state.shot) {
+                                        const png = await captureScreenshot({fullPage: false});
+                                        await writeFile(path.join(output, `${scenario.case}-${state.shot}.png`), Buffer.from(png, 'base64'));
+                                        await evaluate("delete document.querySelector('#results').dataset.auditShot");
+                                    }
+                                    if (state.result.startsWith('BROWSER FAIL')) throw new Error(state.result);
+                                    if (state.result.startsWith('BROWSER PASS')) {
+                                        await writeFile(path.join(output, `${scenario.case}.json`),
+                                            JSON.stringify(await evaluate('window.lightboxAuditEvidence')));
+                                        console.log(scenario.case, state.result);
+                                        passed = true;
+                                        break;
+                                    }
+                                }
+                                await new Promise(resolve => setTimeout(resolve, interactionPollMs));
+                            }
+                            assert.ok(passed, `Timed out collecting ${scenario.case}`);
+                        }
+                    },
+                });
+            assert.equal(audit.exitCode, 0);
+        } finally {
+            await writeFile(path.join(output, 'transfers.json'), JSON.stringify(auditLedger));
+            clearInterval(auditTicker);
+            server.closeAllConnections();
+            server.close();
+        }
+    } else {
     if (!process.argv.includes('--neighbors')) await verifyViewerRaces();
 
     // Real gain-map and paired SDR bytes exercise the production CSS/module path.
@@ -778,6 +935,7 @@ try {
     assert.ok(hdrTransition.result?.startsWith('BROWSER PASS'),
         'HDR transition browser must retain the final document result');
 
+    }
 } finally {
     server.close();
 }

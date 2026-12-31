@@ -583,9 +583,212 @@ License: MIT License (see LICENSE file in repository)
         result.textContent = 'BROWSER PASS: adaptive navigation, interruption, reversal, and native decode failure.';
     }
 
+    // Audit-only exposure through the existing opt-in benchmark fixture.
+    const auditVisual = mode === 'audit-visual';
+    const auditNetwork = mode === 'audit-network';
+    const auditSteps = (query.get('steps') || '').split(',').map(Number);
+    const auditHeld = Number(query.get('held')) || 0;
+
+    const auditDecodes = [];
+    const auditSource = node => {
+        const src = lightboxImageSource(node) || node?.currentSrc || '';
+        return src.startsWith(location.origin) ? src.slice(location.origin.length) : src;
+        };
+    if (auditVisual || auditNetwork) {
+        Object.defineProperty(navigator, 'deviceMemory', {value: 8});
+        const nativeDecode = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = async function () {
+            const record = {src: auditSource(this), start: performance.now(), end: null, status: 'pending'};
+            auditDecodes.push(record);
+            try {
+                const value = await nativeDecode.call(this);
+                record.status = 'complete';
+                return value;
+            } catch (error) {
+                record.status = error.name;
+                throw error;
+            } finally {
+                record.end = performance.now();
+            }
+        };
+    }
+
+    /** Generate distinct photographic SDR previews and matching gain-map test rasters.
+     * @returns {Promise<void>} Exposes the encoded fixture-only rasters to the owned driver.
+     */
+    async function prepareAuditRasters() {
+        const photo = new Image();
+        photo.src = '/tests/fixtures/description-overlay-photos/nasa-frozen-lake.jpg';
+        await photo.decode();
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        const render = (width, height, index) => {
+            canvas.width = width;
+            canvas.height = height;
+            context.fillStyle = ['#542015', '#134478', '#236c3c'][index];
+            context.fillRect(0, 0, width, height);
+            context.globalAlpha = 0.6;
+            context.drawImage(photo, 0, 0, width, height);
+            return canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
+        };
+        window.lightboxAuditRastersResult = [0, 1, 2].map(index => ({
+            base: render(480, 320, index), gain: render(120, 80, index),
+            preview: render(240, 160, index),
+        }));
+    }
+
+    /** Exercise the current F-mode owner using the existing HTTP and native-decode gates.
+     * @param {HTMLAnchorElement[]} cards Ordered fixture catalog.
+     * @returns {Promise<void>} Publishes native decode, resource, rAF and ownership evidence.
+     */
+    async function verifyInterruptAudit(cards) {
+        const draws = [];
+        const inputs = [];
+        const events = new Map();
+        const resources = [];
+        const tasks = [];
+        const edit = auditDecodes;
+        const epoch = performance.timeOrigin;
+        const full = card => card.dataset.fullSrc;
+        document.addEventListener('keydown', event => {
+            if (event.key === 'f') edit.push({type: 'fullscreen-input', at: performance.now(), trusted: event.isTrusted});
+        }, {capture: true});
+        const observer = new PerformanceObserver(list => {
+            tasks.push(...list.getEntries().map(entry => [entry.startTime, entry.duration]));
+        });
+        if (PerformanceObserver.supportedEntryTypes.includes('longtask')) observer.observe({entryTypes: ['longtask']});
+        let recording = true;
+        let sampleNumber = 0;
+        const layer = (node, host = node) => {
+            if (!node) return null;
+            const style = getComputedStyle(host);
+            const rect = node.getBoundingClientRect();
+            return {id: Number(node.dataset.lightboxImageId), src: auditSource(node),
+                full: node.dataset.lightboxFullSource === '1', opacity: +style.opacity,
+                visible: style.visibility === 'visible' && style.display !== 'none',
+                blend: style.mixBlendMode, rect: [rect.x, rect.y, rect.width, rect.height],
+                natural: [node.naturalWidth, node.naturalHeight]};
+        };
+        const record = (stage, at = performance.now()) => {
+            const stageNode = box.querySelector('[data-lightbox-stage]');
+            draws.push({at, stage, live: layer(liveImage(), stageNode), incoming: layer(transitionImage()),
+                title: box.querySelector('[data-lightbox-title]').textContent,
+                committed: Number(box.dataset.currentImageId), target: inputs.at(-1)?.id || 1,
+                hdrClass: box.classList.contains('is-fullscreen-original-fade')});
+            if (sampleNumber++ % 6 === 0 || stage !== 'frame') {
+                const {events: recent, ...res} = lifecycle();
+                resources.push(res);
+                recent.forEach(event => events.set(JSON.stringify(event), event));
+            }
+        };
+        const scan = at => {
+            if (!recording) return;
+            record('frame', at);
+            requestAnimationFrame(scan);
+        };
+        const shot = async name => {
+            result.dataset.auditShot = name;
+            await waitFor(() => !result.dataset.auditShot, 'owned screenshot ' + name);
+            record(name);
+        };
+        const waitFull = card => waitFor(() => shows(card, full(card)) && !transitionImage(), 'full live ' + card.dataset.imageId);
+        const mid = async id => {
+            await waitFor(() => Number(transitionImage()?.dataset.lightboxImageId) === id
+                && Number(getComputedStyle(outgoingStage()).opacity) < 0.60
+                && Number(getComputedStyle(outgoingStage()).opacity) > 0.08, 'partially faded outgoing for ' + id);
+        };
+        const navigate = id => {
+            const previous = inputs.at(-1)?.id || 1;
+            const direction = id > previous ? 'ArrowRight' : 'ArrowLeft';
+            inputs.push({at: performance.now(), id, direction, src: full(cards[id - 1])});
+            record('before-input');
+            document.dispatchEvent(new KeyboardEvent('keydown', {key: direction,
+                code: direction, repeat: query.get('cadence') === '50' && previous !== 1, bubbles: true, cancelable: true}));
+            record('after-input');
+        };
+        const slider = box.querySelector('[data-lightbox-manual-transition-duration]');
+        slider.value = auditVisual ? '3' : '2';
+        slider.dispatchEvent(new Event('input', {bubbles: true}));
+        slider.dispatchEvent(new Event('change', {bubbles: true}));
+        result.dataset.hdrInput = 'fullscreen';
+        await waitFor(() => document.fullscreenElement === box, 'native trusted F entry');
+        await waitFull(cards[0]);
+        await waitFor(() => cards.slice(1, auditVisual ? 3 : 5).every(card => edit.some(item =>
+            item.src === card.dataset.previewSrc && item.status === 'complete'))
+            || auditNetwork && lifecycle().active_preloads === 0 && lifecycle().preload_queue_length === 0,
+        'warm immediate preview window');
+        const started = performance.now();
+        requestAnimationFrame(scan);
+        if (auditVisual) {
+            const [a, b, c] = cards;
+            if (auditHeld !== 2) await waitFor(() => edit.some(item => item.src === full(b) && item.status === 'complete'), 'B decoded');
+            navigate(2);
+            if (query.has('promotion')) {
+                await waitFor(() => shows(b, b.dataset.previewSrc), 'B preview committed');
+                await mediaGate('release-hdr', full(b));
+                await mid(2);
+            } else if (query.has('takeover')) {
+                const gate = holdDecodedSource(full(b));
+                await mediaGate('release-hdr', full(b));
+                await waitFor(gate.entered, 'B native decode ready while preview fade runs');
+                await mid(2);
+                gate.release();
+                await waitFor(() => transitionImage() === gate.node(), 'exact original takes over B');
+                record('decoded-original-takeover');
+            } else {
+                await mid(2);
+            }
+            await shot('before');
+            navigate(auditSteps[1]);
+            await frame();
+            await shot('after');
+            if (auditHeld === 3) {
+                await waitFor(() => shows(c, c.dataset.previewSrc), 'C preview committed');
+                await mediaGate('release-hdr', full(c));
+            }
+            await waitFull(auditSteps[1] === 1 ? a : c);
+            await shot('settled');
+        } else {
+            const cadence = Number(query.get('cadence'));
+            for (const [index, id] of auditSteps.entries()) {
+                const targetTime = started + index * cadence;
+                await waitFor(() => performance.now() >= targetTime, 'audit keyboard cadence');
+                navigate(id);
+            }
+            await waitFull(cards[auditSteps.at(-1) - 1]);
+            await waitFor(() => lifecycle().active_preloads === 0 && lifecycle().preload_queue_length === 0
+                && lifecycle().fetch_transfers === 0, 'retained neighbor work settles');
+        }
+        record('settled');
+        const timing = performance.getEntriesByType('resource').filter(entry => entry.name.includes('/__lightbox_hdr_media/'))
+            .map(entry => ({src: entry.name.slice(location.origin.length), fetch: entry.fetchStart,
+                request: entry.requestStart, first: entry.responseStart, end: entry.responseEnd,
+                bytes: entry.transferSize, body: entry.encodedBodySize, initiator: entry.initiatorType}));
+        const beforeClose = lifecycle();
+        click('close');
+        await waitFor(() => {
+            const state = lifecycle();
+            return box.hidden && state.active_preloads === 0 && state.fetch_transfers === 0
+                && state.decoded_image_cache_size === 0 && state.presentation_surfaces === 0;
+        }, 'close releases resource and presentation owners');
+        record('after-close');
+        recording = false;
+        observer.disconnect();
+        window.lightboxAuditEvidence = {epoch, started, inputs, draws, events: [...events.values()], resources,
+            edits: edit, timing, tasks, beforeClose, afterClose: lifecycle(),
+            durationIndex: slider.value, memory: navigator.deviceMemory, motion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+            network: navigator.connection?.effectiveType, opens: photoOpenEvents};
+        result.textContent = 'BROWSER PASS: observed bounded F interrupt audit';
+    }
+
     try {
+        if (mode === 'audit-setup') {
+            await waitFor(() => window.lightboxAuditStarted, 'audit setup driver');
+            await prepareAuditRasters();
+        } else {
         // Keep real media cache keys independent across visits in one browser.
-        const mediaVariant = new URLSearchParams({v: mode, case: caseId});
+        const mediaVariant = new URLSearchParams({v: mode, case: query.get('media') || caseId});
+        if (auditNetwork) mediaVariant.set('link', query.get('link'));
         if (phone) mediaVariant.set('phone', phone);
         const source = kind => `/__lightbox_hdr_media/${kind}.jpg?${mediaVariant}`;
         const pairedHdr = ['slideshow', 'windowed-hdr', 'fullscreen-ready-hdr'].includes(mode);
@@ -594,6 +797,7 @@ License: MIT License (see LICENSE file in repository)
         if (mode === 'adaptive') kinds.push('sdr', 'hdr', 'sdr');
         if (mode === 'failure' || progressive) kinds.push('sdr');
         if (mode === 'progressive') kinds.push('hdr');
+        if (auditVisual || auditNetwork) kinds.splice(0, kinds.length, ...Array(auditVisual ? 3 : 16).fill('hdr'));
         if (neighbors) kinds.push('sdr', 'hdr', 'sdr', 'hdr');
         document.querySelector('[data-lightbox-config]').dataset.lightboxTotal = String(kinds.length);
         if (mode === 'progressive' || mode === 'slideshow') {
@@ -605,15 +809,16 @@ License: MIT License (see LICENSE file in repository)
             const isTarget = index !== startIndex;
             const sameSizePreview = progressive && index === 1
                 || mode === 'preview-failure' && index === 2;
-            const holdFull = neighbors || mode === 'progressive' || nativeProgress && !isTarget
+            const holdFull = auditVisual && index + 1 === auditHeld || neighbors || mode === 'progressive' || nativeProgress && !isTarget
                 || mode === 'adaptive' && isTarget
                 || mode === 'fullscreen-ready-hdr' && index === kinds.length - 1
                 || isTarget && ['cold', 'preview-failure', 'slideshow', 'windowed-hdr'].includes(mode);
             const fullSrc = mode === 'adaptive' && index === kinds.length - 1 ? '' :
-                source(phone === 'screenshot' ? 'sdr' : phone || kind)
-                + (pairedHdr || phone || index > 1 ? `&photo=${index + 1}` : '')
+                source(auditNetwork ? 'hdr' : phone === 'screenshot' ? 'sdr' : phone || kind)
+                + (auditVisual || auditNetwork || pairedHdr || phone || index > 1 ? `&photo=${index + 1}` : '')
                 + (holdFull ? '&hold' : '') + (mode === 'adaptive' && index === 1 ? '&invalid' : '');
             const previewSrc = source(sameSizePreview ? 'sdr-preview' : 'preview')
+                + (auditVisual ? `&photo=${index + 1}` : '')
                 + (isTarget ? `&target=${index + 1}` : '')
                 + (mode === 'cold' && isTarget || neighbors && index >= 2 && index <= 4 ? '&hold' : '');
             card.href = fullSrc || previewSrc;
@@ -623,14 +828,14 @@ License: MIT License (see LICENSE file in repository)
                 galleryId: '7', sourceGalleryId: String(20 + index),
                 fullSrc,
                 previewSrc,
-                imageWidth: String(fullWidth),
-                imageHeight: String(fullHeight),
+                imageWidth: String(auditNetwork ? 4032 : fullWidth),
+                imageHeight: String(auditNetwork ? 3024 : fullHeight),
                 title: `Synthetic ${kind.toUpperCase()} sample ${index + 1}`,
                 description: `Description ${index + 1}`,
                 lightboxQualitySources: JSON.stringify([
-                    {src: previewSrc, width: sameSizePreview ? 480 : 120,
-                        height: sameSizePreview ? 320 : 80, kind: 'preview'},
-                    {src: fullSrc, width: fullWidth, height: fullHeight, kind: 'full'},
+                    {src: previewSrc, width: auditVisual ? 240 : sameSizePreview ? 480 : 120,
+                        height: auditVisual ? 160 : sameSizePreview ? 320 : 80, kind: 'preview'},
+                    {src: fullSrc, width: auditNetwork ? 4032 : fullWidth, height: auditNetwork ? 3024 : fullHeight, kind: 'full'},
                 ]),
             });
             if (progressive) card.dataset.pageUrl = `/fixture/photo/${index + 1}`;
@@ -647,7 +852,9 @@ License: MIT License (see LICENSE file in repository)
         await waitFor(() => !box.classList.contains('is-initial-loading'), 'initial photo presentation settled');
         const ordinary = snapshot(liveImage());
         const openingEventsBeforeNavigation = photoOpenEvents.map(event => [...event]);
-        if (mode === 'fullscreen-ready-hdr') {
+        if (auditVisual || auditNetwork) {
+            await verifyInterruptAudit(cards);
+        } else if (mode === 'fullscreen-ready-hdr') {
             await verifyFullscreenReadyHdr(cards);
         } else if (mode === 'adaptive') {
             await verifyAdaptiveNavigation(cards);
@@ -722,6 +929,7 @@ License: MIT License (see LICENSE file in repository)
             await verifyOriginalHandoff(cards[0], cards[1], false);
         } else {
             await verifyFullscreenScenario(cards, ordinary, openingEventsBeforeNavigation);
+        }
         }
     } catch (error) {
         result.textContent = `BROWSER FAIL: ${error.message || error}\n${error.stack || ''}`;
