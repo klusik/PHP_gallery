@@ -79,7 +79,7 @@ import {
     createLightboxResourceLifecycle,
     LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS,
     selectLightboxSources,
-} from './lightbox-resource-lifecycle.js?v=20261229-lightbox-original-handoff';
+} from './lightbox-resource-lifecycle.js?v=20261231-fullscreen-transfer-priority';
 import { createLightboxManualTransitionControl, selectLightboxTransition }
     from './lightbox-transition-policy.js?v=20261229-lightbox-original-handoff';
 import {renderPhotoDescriptionOverlay} from './description-overlay-renderer.js?v=20261210-description-overlay-v1';
@@ -1390,7 +1390,7 @@ export function setupGalleryLightbox() {
         onSettled: syncLightboxAdjacentProgress,
         canStartOriginal: () => !lightboxNeedsFullSource() || lightboxSlideshowActive
             || (lightboxNavigation.phase === 'displayed' && !lightboxModePreparation
-                && !pendingLightboxQualitySource),
+                && !pendingLightboxQualitySource && !lightboxResources?.hasFinishingOriginal()),
         preload: (src, options, reason) => preloadDecodedLightboxImage(src, {...options, reason}),
         onError: (error, src) => {
             if (galleryDevModeEnabled) {
@@ -1510,6 +1510,7 @@ export function setupGalleryLightbox() {
             if (event.name === 'settled' || event.name === 'evicted') {
                 syncLightboxAdjacentProgress();
             }
+            if (event.name === 'settled') lightboxPreloads.resume();
             if (event.name === 'deferred' && lightboxBenchmarkDiagnosticsEnabled) {
                 recordLightboxBenchmarkEvent('preload_deferred', {
                     source: benchmarkSourceLabel(event.src), reason: event.reason,
@@ -3028,6 +3029,7 @@ export function setupGalleryLightbox() {
     function resetLightboxPreloadQueue(options = {}) {
         preloadedSources.clear();
         lightboxPreloads.reset(options);
+        lightboxResources?.prioritizeManualOriginal('');
         lightboxResources?.setPreloadWindow([]);
         syncLightboxAdjacentProgress();
     }
@@ -6146,12 +6148,18 @@ export function setupGalleryLightbox() {
             const direction = options.direction || lightboxRelativeOffset(normalizedIndex, lightboxNavigation.index);
             if (direction) lightboxPreloadDirection = Math.sign(direction);
         }
+        // Reconcile running originals before begin() aborts the retiring foreground.
+        // On sparse resume the exact authorized URL may only now be available.
+        const releaseOriginalBridge = isManualLightboxFullscreen() && !lightboxSlideshowActive
+            && !options.automatic && !overlay.hidden && !document.hidden
+            ? prioritizeLightboxManualOriginal(normalizedIndex) : null;
         // Every navigation intent owns a token before sparse metadata or image work begins.
         const imageToken = resumesCurrentNavigation
             ? requestedResumeToken
             : beginLightboxNavigationTransaction(normalizedIndex, String(cards[normalizedIndex]?.dataset.imageId || ''),
                 !options.automatic && !forceImmediateSwap);
         if (imageToken < 0) {
+            releaseOriginalBridge?.();
             slideshowLookahead?.abort();
             options.preparedPhoto?.release();
             return;
@@ -6160,6 +6168,7 @@ export function setupGalleryLightbox() {
         // Variable `card` stores this steps working value.
         const card = cards[normalizedIndex];
         if (card && !lightboxNavigation.bindImageId(normalizedIndex, imageToken, String(card.dataset.imageId || ''))) {
+            releaseOriginalBridge?.();
             slideshowLookahead?.abort();
             options.preparedPhoto?.release();
             finalizeLightboxNavigationTransaction(normalizedIndex, imageToken, false, 'metadata-target-mismatch');
@@ -6170,6 +6179,7 @@ export function setupGalleryLightbox() {
             showInitialLightboxLoader(normalizedIndex, estimateInitialLightboxProgress(normalizedIndex));
         }
         if (!card) {
+            releaseOriginalBridge?.();
             slideshowLookahead?.abort();
             options.preparedPhoto?.release();
             preloadAdjacentImages(normalizedIndex, false);
@@ -6256,6 +6266,7 @@ export function setupGalleryLightbox() {
             markLightboxNavigationDiagnostic(normalizedIndex, imageToken, 'setup-failed', presentationFailureReason);
             initialMainPromise = Promise.resolve(false);
         } finally {
+            releaseOriginalBridge?.();
             slideshowLookahead?.abort();
         }
         Promise.resolve(initialMainPromise)
@@ -6777,6 +6788,7 @@ export function setupGalleryLightbox() {
         resetLightboxZoom(false, true);
         applyLightboxZoomState(false);
         lightboxSlideshowActive = true;
+        lightboxResources.prioritizeManualOriginal('');
         if (lightboxTransitionRetargeted || frozenLightboxStageOpacity !== null) {
             // Resolve the latest intent under the slideshow's original-first policy.
             reopenLightboxWithSourcePolicy(lightboxNavigation.index, true);
@@ -7094,6 +7106,24 @@ export function setupGalleryLightbox() {
             const complete = src && lightboxHasReadySource(src) ? 1 : 0;
             setLightboxQualityProgress(complete, complete);
         }
+    }
+
+    /**
+     * Reconcile a manual original selection with its authorized immediate neighbors.
+     * @param {number} index Zero-based requested card index.
+     * @returns {(function():void)|null} Releases the temporary exact-source interest if a matching flight exists.
+     */
+    function prioritizeLightboxManualOriginal(index) {
+        const src = cards[index]?.dataset.fullSrc || '';
+        if (!src || lightboxActiveFullPreloadRadius() === 0) {
+            return lightboxResources.prioritizeManualOriginal(src);
+        }
+        const ahead = normalizeLightboxIndex(index + lightboxPreloadDirection);
+        const behind = normalizeLightboxIndex(index - lightboxPreloadDirection);
+        const order = lightboxNavigation.index === behind ? [behind, ahead] : [ahead, behind];
+        const neighbors = order.map(neighbor => cards[neighbor]?.dataset.fullSrc || '')
+            .filter(neighbor => neighbor && neighbor !== src);
+        return lightboxResources.prioritizeManualOriginal(src, neighbors);
     }
 
     /**
@@ -8039,6 +8069,7 @@ export function setupGalleryLightbox() {
      */
     function restoreWindowedLightboxState() {
         stopLightboxSlideshow();
+        lightboxResources.prioritizeManualOriginal('');
         overlay.classList.remove('is-fullscreen');
         overlay.classList.remove('is-css-fullscreen');
         overlay.classList.remove('is-mobile-fullscreen');

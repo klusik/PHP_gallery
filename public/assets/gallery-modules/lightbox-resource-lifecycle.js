@@ -66,6 +66,14 @@ const constrainedDecodedBudgetBytes = 128 * 1024 * 1024;
  * measured 8K camera JPEGs fit within 24 MiB even when their decoded pixels do not.
  */
 const encodedPreloadBudgetBytes = 24 * 1024 * 1024;
+
+/**
+ * Bound competing bytes of a useful fullscreen neighbor already downloading.
+ * Type: number. Units: bytes remaining. Scope: one near-complete manual handoff.
+ * Consumers: canFinishOriginal(). Rationale: let a short tail finish without
+ * giving an unrelated speculative response a large share of the foreground link.
+ */
+const manualOriginalTailBytes = 768 * 1024;
 /**
  * Base FULL decode estimate. Type: number. Units: bytes/pixel. Scope: cached
  * FULL source pixels. Consumers: estimateDecodedBytes(). Rationale: reserve
@@ -234,7 +242,9 @@ export function lightboxImageSource(image) {
  * @property {number} [deadlineMs] Total shared transfer and native decode deadline in milliseconds.
  * @property {function():boolean} [hasForeground] Whether foreground now owns a speculative transfer.
  * @property {function(number):boolean} [canWarmBody] Admit the given encoded byte count for speculative retention.
+ * @property {function():boolean} [shouldWarmBody] Whether an unowned response should finish without native decode.
  * @property {function(Blob):void} [onWarmBody] Retain the completed speculative response for foreground decode.
+ * @property {function(number):void} [onCacheableUntil] Record the monotonic expiry of a fresh cacheable response.
  * @property {boolean} [retainDecodeUrl] Preserve the object URL for a reusable image's lifetime.
  */
 
@@ -267,6 +277,8 @@ export function lightboxImageSource(image) {
  * @property {number} bytes Estimated decoded-source bytes (not compositor layers).
  * @property {boolean} [deferredDecode] Flight admitted without speculative decoded pixels.
  * @property {Blob} [warmBody] Bounded encoded original waiting for foreground decode.
+ * @property {number} [cacheableUntil] Monotonic deadline for reusing an encoded response.
+ * @property {boolean} [finishEncoded] A manual handoff may finish this short tail without a decode.
  * @property {HTMLImageElement|null} image Settled physical reusable image node.
  * @property {Set<AbortController>} consumers Active foreground consumer controllers.
  * @property {Set<Object>} speculativeConsumers Active preload queue interests.
@@ -337,6 +349,8 @@ export function lightboxImageSource(image) {
  * @property {function(string,AbortSignal|null=):function():void} retainForPresentation Acquire an idempotent exact-source lease and return its release function.
  * @property {function(string,HTMLImageElement):boolean} forget Remove only if source maps to that exact image node.
  * @property {function(string):({loaded:number,total:number,complete:boolean,failed:boolean}|null)} transferStatus Inspect a shared tracked source.
+ * @property {function(string, string[]=):(function():void)|null} prioritizeManualOriginal Reconcile tracked originals and borrow the matching active flight during the input task.
+ * @property {function():boolean} hasFinishingOriginal Whether a retained competing tail still occupies the original slot.
  * @property {function(Array<string>):void} setPreloadWindow Set URL eviction order.
  * @property {function(HTMLImageElement|null):string|null} sourceFor Read the exact authorized identity of a live or prepared image.
  * @property {function(HTMLImageElement):string} cacheResultFor Read an image's bounded cache-result label.
@@ -396,6 +410,9 @@ export function createLightboxResourceLifecycle(options = {}) {
     let hiddenCleanupTimer = null;
     let idleCleanupTimer = null;
     let documentHidden = false;
+    let manualOriginalSrc = '';
+    let finishingOriginalSrc = '';
+    const preemptedOriginals = new Set();
     let viewerOpen = false;
     const effectiveIdleMs = Number.isFinite(idleMs) && idleMs >= 0 ? idleMs : defaultIdleMs;
     const reportedDeviceMemory = deviceMemory === null || deviceMemory === undefined
@@ -494,7 +511,8 @@ export function createLightboxResourceLifecycle(options = {}) {
         if (!preloadWindowConfigured) return;
         const inWindow = new Set(preloadWindow);
         for (const [src, entry] of cache) {
-            if (entry.kind !== 'full' || inWindow.has(src) || isPinned(src)) continue;
+            if (entry.kind !== 'full' || inWindow.has(src) || isPinned(src)
+                || (src === finishingOriginalSrc && !entry.settled)) continue;
             if (entry.consumers.size || (!entry.settled && entry.speculativeConsumers.size)) continue;
             if (!entry.settled) entry.flightController?.abort();
             cache.delete(src);
@@ -986,14 +1004,21 @@ export function createLightboxResourceLifecycle(options = {}) {
             const supportsStreaming = typeof response.body?.getReader === 'function';
             const cacheControl = response.headers?.get?.('Cache-Control') || '';
             const vary = response.headers?.get?.('Vary') || '';
-            // Encoded speculation follows the same cache privacy policy as
-            // HTTP warming and admits only bodies we can retain in the window.
+            const maxAge = Number(cacheControl.match(/(?:^|,)\s*max-age\s*=\s*([1-9]\d*)(?:\s*,|\s*$)/i)?.[1] || 0);
+            const age = Number(response.headers?.get?.('Age') || 0);
+            const responseDate = Date.parse(response.headers?.get?.('Date') || '');
+            const apparentAge = Number.isFinite(responseDate) ? Math.max(0, Date.now() - responseDate) : 0;
+            const freshnessMs = maxAge * 1000 - Math.max(apparentAge, age * 1000);
+            const cacheable = vary.trim() !== '*'
+                && !/(?:^|,)\s*no-(?:store|cache)(?:\s*[,=]|\s*$)/i.test(cacheControl)
+                && Number.isSafeInteger(freshnessMs) && Number.isSafeInteger(age) && age >= 0 && freshnessMs > 0;
+            const cacheableUntil = cacheable ? now() + freshnessMs : 0;
+            report(options.onCacheableUntil, cacheableUntil);
+            // Encoded admission uses the same privacy policy for speculative
+            // warming and a foreground flight relinquished by navigation.
             if (speculative()) {
-                const cacheable = vary.trim() !== '*'
-                    && !/(?:^|,)\s*no-(?:store|cache)(?:\s*[,=]|\s*$)/i.test(cacheControl)
-                    && /(?:^|,)\s*max-age\s*=\s*[1-9]\d*(?:\s*,|\s*$)/i.test(cacheControl);
                 if (!options.canWarmBody(declaredTotal) || (!supportsStreaming && !declaredTotal)
-                    || (options.onWarmBody && (!cacheable || !declaredTotal))) {
+                    || (options.shouldWarmBody?.() && (!cacheable || !declaredTotal))) {
                     await response.body?.cancel();
                     return null;
                 }
@@ -1038,7 +1063,8 @@ export function createLightboxResourceLifecycle(options = {}) {
                 throw abortError();
             }
             if (speculative() && !options.canWarmBody(loaded)) return null;
-            if (options.onWarmBody && speculative()) {
+            if (options.shouldWarmBody?.() && speculative()) {
+                if (cacheableUntil <= now() || loaded !== declaredTotal) return null;
                 options.onWarmBody(responseBody);
                 reportProgress(loaded, loaded, true);
                 return null;
@@ -1116,12 +1142,15 @@ export function createLightboxResourceLifecycle(options = {}) {
             signal: flightController.signal,
             retainDecodeUrl: true,
             deadlineMs: reason === 'load-cache-retry' ? retryLoadDeadlineMs : firstLoadDeadlineMs,
-            hasForeground: options.speculative ? () => Boolean(entry?.consumers.size) : undefined,
-            canWarmBody: options.speculative
-                ? (size) => preloadedEncodedBytes() + size <= encodedPreloadBudgetBytes : undefined,
-            onWarmBody: deferredDecode ? (body) => {
-                if (cache.get(src) === entry && entry.epoch === epoch) entry.warmBody = body;
-            } : undefined,
+            hasForeground: () => !(options.speculative || entry?.finishEncoded) || Boolean(entry?.consumers.size),
+            canWarmBody: (size) => preloadedEncodedBytes() + size <= encodedPreloadBudgetBytes,
+            shouldWarmBody: () => deferredDecode || Boolean(entry?.finishEncoded),
+            onCacheableUntil: (expiresAt) => { if (entry) entry.cacheableUntil = expiresAt; },
+            onWarmBody: (body) => {
+                if (cache.get(src) !== entry || entry.epoch !== epoch) return;
+                entry.deferredDecode = true;
+                entry.warmBody = body;
+            },
             onImage: (image) => {
                 if (image && entry?.deferredDecode) entry.deferredDecode = false;
                 entryState.image = image;
@@ -1181,7 +1210,8 @@ export function createLightboxResourceLifecycle(options = {}) {
                 entry.consumers.delete(consumer);
                 entry.transfer?.listeners.delete(onProgress);
                 evictOutOfWindowFull();
-                if (!entry.consumers.size && !entry.speculativeConsumers.size && !entry.settled) entry.flightController?.abort();
+                if (!entry.consumers.size && !entry.speculativeConsumers.size && !entry.settled
+                    && src !== finishingOriginalSrc) entry.flightController?.abort();
                 fn(value);
             };
             const onAbort = () => finish(reject, abortError());
@@ -1239,7 +1269,7 @@ export function createLightboxResourceLifecycle(options = {}) {
         entry.speculativeConsumers.add(interest);
         const release = () => {
             if (!entry.speculativeConsumers.delete(interest)) return false;
-            if (!entry.consumers.size && !entry.speculativeConsumers.size && !entry.settled) {
+            if (!entry.consumers.size && !entry.speculativeConsumers.size && !entry.settled && !entry.finishEncoded) {
                 entry.flightController?.abort();
             }
             return true;
@@ -1285,7 +1315,7 @@ export function createLightboxResourceLifecycle(options = {}) {
             report(options.onCacheResult, 'miss', src);
             report(onCacheEvent, {name: 'miss', src});
             if (disposed || requestEpoch !== epoch) return Promise.reject(abortError());
-            const warmBody = entry?.warmBody || null;
+            const warmBody = entry?.cacheableUntil > now() ? entry.warmBody || null : null;
             if (entry) delete entry.warmBody;
             const created = startDecodedMiss(src, options, 'load-fresh', false, warmBody);
             return consumeEntry(src, created, options.signal || null, {...options, cacheResult: 'miss'}).then((image) => image || retryFailedEntry(src, created, options));
@@ -1304,6 +1334,7 @@ export function createLightboxResourceLifecycle(options = {}) {
             if (epoch !== entry.epoch || disposed) {
                 throw abortError();
             }
+            if (cache.get(src) === entry && entry.warmBody) return loadDecoded(src, options);
             report(options.onCacheResult, 'miss', src);
             report(onCacheEvent, {name: 'miss', src});
             return retryFailedEntry(src, entry, options);
@@ -1317,7 +1348,8 @@ export function createLightboxResourceLifecycle(options = {}) {
      * @return {Promise<HTMLImageElement|null>} Reusable decoded image or null for HTTP warming, failure, cancellation, or deferred admission.
      */
     function preload(src, options = {}) {
-        if (!src || disposed || options.signal?.aborted) {
+        if (!src || disposed || options.signal?.aborted
+            || (options.kind === 'full' && preemptedOriginals.has(src))) {
             return Promise.resolve(null);
         }
         const entry = useEntry(src);
@@ -1429,6 +1461,77 @@ export function createLightboxResourceLifecycle(options = {}) {
     }
 
     /**
+     * Check whether streaming an adjacent original's short tail can save a useful body.
+     * @param {string} src Exact authorized neighboring original URL.
+     * @returns {boolean} The body is in flight, worth preserving, fresh and within the existing encoded budget.
+     */
+    function canFinishOriginal(src) {
+        const entry = cache.get(src);
+        const progress = transferStatus(src);
+        if (!entry || entry.kind !== 'full' || entry.settled || !progress || progress.complete
+            || !(entry.cacheableUntil > now()) || progress.total <= progress.loaded) return false;
+        const remaining = progress.total - progress.loaded;
+        return remaining <= manualOriginalTailBytes && remaining <= progress.loaded
+            && preloadedEncodedBytes() + progress.total <= encodedPreloadBudgetBytes;
+    }
+
+    /**
+     * Keep an adjacent short tail owned before navigation cancels the previous foreground.
+     * @param {string} src Exact authorized selected original, or empty outside manual fullscreen.
+     * @param {string[]} [neighbors=[]] Authorized immediate originals in reuse preference order.
+     * @returns {(function():void)|null} Releases a temporary exact-source interest after foreground attaches, or null when no bridge is needed.
+     */
+    function prioritizeManualOriginal(src, neighbors = []) {
+        if (src !== manualOriginalSrc) preemptedOriginals.clear();
+        const previous = manualOriginalSrc;
+        manualOriginalSrc = src;
+        const selected = src ? cache.get(src) : null;
+        const bridge = selected?.flightController && !selected.settled
+            && !selected.flightController.signal.aborted ? new AbortController() : null;
+        if (bridge) void consumeSpeculativeEntry(selected, bridge.signal);
+        const release = bridge ? () => bridge.abort() : null;
+        const foregroundNeedsBytes = Boolean(src && cacheStatus(src) !== 'cached'
+            && !(selected?.warmBody && selected.cacheableUntil > now())
+            && !(bridge && selected.transfer?.complete) && !presentationSurfaces.has(src));
+        const retained = src && finishingOriginalSrc === src ? src : neighbors.find(neighbor =>
+            neighbor !== src && (foregroundNeedsBytes || neighbor === previous || neighbor === finishingOriginalSrc)
+            && canFinishOriginal(neighbor)) || '';
+        const released = finishingOriginalSrc && finishingOriginalSrc !== retained
+            ? cache.get(finishingOriginalSrc) : null;
+        if (released) {
+            released.finishEncoded = false;
+            if (!released.settled && !released.consumers.size && !released.speculativeConsumers.size) {
+                released.flightController?.abort();
+            }
+        }
+        finishingOriginalSrc = retained;
+        const finisher = cache.get(retained);
+        if (finisher && !finisher.settled) finisher.finishEncoded = true;
+        if (!foregroundNeedsBytes) return release;
+
+        for (const [other, entry] of cache) {
+            if (other === src || other === retained || entry.kind !== 'full' || entry.consumers.size
+                || !entry.transfer || entry.transfer.complete || entry.settled
+                || entry.flightController?.signal.aborted) continue;
+            // Fetch cannot reprioritize an issued request. Stop this competing
+            // preload and suppress its speculative restart for the same intent.
+            preemptedOriginals.add(other);
+            entry.flightController.abort();
+        }
+        return release;
+    }
+
+    /**
+     * Check whether the manual handoff still occupies the speculative original slot.
+     * @returns {boolean} True for one live adjacent response with a short tail.
+     */
+    function hasFinishingOriginal() {
+        const entry = cache.get(finishingOriginalSrc);
+        return Boolean(entry && finishingOriginalSrc !== manualOriginalSrc
+            && !entry.settled && !entry.flightController.signal.aborted && !entry.transfer.complete);
+    }
+
+    /**
      * Return whether one exact URL currently has a reusable cache entry.
      * @param {string} src Exact URL to inspect.
      * @return {boolean} Whether a cache entry currently owns the URL.
@@ -1536,6 +1639,12 @@ export function createLightboxResourceLifecycle(options = {}) {
     function setPreloadWindow(sources) {
         preloadWindow = Array.isArray(sources) ? sources.filter((src) => typeof src === 'string') : [];
         preloadWindowConfigured = true;
+        if (finishingOriginalSrc && finishingOriginalSrc !== manualOriginalSrc
+            && !preloadWindow.includes(finishingOriginalSrc)) {
+            const entry = cache.get(finishingOriginalSrc);
+            if (entry) entry.finishEncoded = false;
+            finishingOriginalSrc = '';
+        }
         evictOutOfWindowFull();
         trim();
     }
@@ -1619,6 +1728,9 @@ export function createLightboxResourceLifecycle(options = {}) {
             return;
         }
         epoch += 1;
+        manualOriginalSrc = '';
+        finishingOriginalSrc = '';
+        preemptedOriginals.clear();
         cache.clear();
         for (const url of reusableResponseUrls.keys()) URL.revokeObjectURL(url);
         reusableResponseUrls.clear();
@@ -1648,6 +1760,9 @@ export function createLightboxResourceLifecycle(options = {}) {
         }
         disposed = true;
         epoch += 1;
+        manualOriginalSrc = '';
+        finishingOriginalSrc = '';
+        preemptedOriginals.clear();
         cache.clear();
         presentationSurfaces.clear();
         for (const release of Array.from(activePresentationLeaseReleases)) release();
@@ -1677,6 +1792,8 @@ export function createLightboxResourceLifecycle(options = {}) {
         loadFresh,
         loadTracked,
         transferStatus,
+        prioritizeManualOriginal,
+        hasFinishingOriginal,
         sourceFor: lightboxImageSource,
         sweep,
         setHidden,
