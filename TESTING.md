@@ -354,6 +354,41 @@ unresponsive Node fixture with a detached Chromium descendant. It verifies
 that independent recovery settles the owned descendant and preserves both the
 audit timeout and an unrelated process with a look-alike profile argument.
 
+### Chromium performance profiles
+
+Routine browser fixtures retain advisory [performance evidence](docs/BROWSER_LIFECYCLE.md#chromium-performance-evidence)
+without adding browser cases. For an explicit Linux capture, use one registered
+browser-map fixture or a name from `tests/support/chromium_performance_registry.json`.
+
+```bash
+mkdir -p cache
+jq -n --arg candidate "$(git rev-parse HEAD)" '{
+  schema_version: 1, occurrences: [],
+  chromium_performance: {
+    candidate_sha: $candidate, mode: "trace", kind: "scenario",
+    target: "lightbox-map-navigation"
+  }
+}' > cache/chromium-profile-request.json
+PHP_GALLERY_BROWSER=/usr/bin/chromium php scripts/audit.php \
+  --profile=local-integration --diagnostic-inventory=cache/chromium-profile-request.json
+```
+
+Choose one of `trace`, `cpu`, `network`, `heap` or `render`. Use `kind: "fixture"`
+with an existing browser-map test filename. Read the selected fixture's
+`performance.profile` status and artifact filename in `cache/test-audit/`.
+
+On hosted Actions dispatch the selected branch as the repository owner.
+
+```bash
+gh workflow run winapp-gallery-sections.yml --ref <working-branch> \
+  -f profile=browser-performance \
+  -f browser_performance=trace:scenario:lightbox-map-navigation
+```
+
+The selection syntax is `MODE:KIND:TARGET`. The hosted job validates its exact
+checkout and retains `chromium-profile-<sha>`. This opt-in evidence stays
+outside ordinary qualification and contains one selected capture.
+
 ### Browser observation contract
 
 <a id="owned-browser-fixture-reliability"></a>

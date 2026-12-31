@@ -1,6 +1,6 @@
 {
     "version": "1.17.1",
-    "generated_at": "2026-12-31T15:27:39+00:00",
+    "generated_at": "2026-12-31T16:29:12+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -266,7 +266,7 @@
         "app/models/viewer_tokens.php": "sha256:4ff816c58b35c7c0961b5e6b5a43d7b89bef67f41c25f89a8817260b4369b009",
         "app/models/votes.php": "sha256:bc624baed3d20a6f54ba749f449a7d2e06b660a47e51a675dbb1a2e3a44f1c14",
         "app/policy_constants.php": "sha256:b8374c5878fb1ef8e78d19977aafb99e43871d4c9ad6174588fb05237fed24ad",
-        "app/production-files.json": "sha256:7ba938fd6fcd66cc99c4bdad28dd029f2d742f1f4ce17aeba8f437d9edc55ab4",
+        "app/production-files.json": "sha256:333593f9954f486cfa3a5f11d7b467d171dea2c4c0a2ed88d2499d415c68a593",
         "app/release_file_policy.php": "sha256:2b1172a281482bf9a20b53bd829ecfe2804f1de1cfd2d240cfab0bbc67604eb0",
         "app/request_data.php": "sha256:2adbeafcdca483d5e2aeba4f8b8463a2940ff214e8f04c77ac1ced687f078de7",
         "app/runtime/Kernel.php": "sha256:346e119e66b56095e6a52514387ad1ace5c2b42a04caafd12b70aa1532f8d5ea",
@@ -1034,7 +1034,7 @@
         "scripts/application_update.php": "sha256:f25b8bee1823cdf213eb695824b89292ec968c85a273f424820c2002e8dadea3",
         "scripts/audit.php": "sha256:510483d48c9e3ae8ef7ef27a80e3e8e1518b8e3e9412f4f3f4095488e8b8b1d7",
         "scripts/audit_authoring_environment.php": "sha256:d7cc1e3d69956582a8846f711dc1802cad925480b65149e591847b7912ce6ec9",
-        "scripts/audit_failure_inventory.php": "sha256:33f0431473309ae56d104fbdab7dfd61f61998f7c67a818ab8659ceb3c5c000c",
+        "scripts/audit_failure_inventory.php": "sha256:fd10c473121e90313666127182b075d6ca627d9edacff199012629828fe7d0e9",
         "scripts/audit_lib.php": "sha256:fbe12d9eeb1eb54004350d87b56716cd3277205ccee3a91adb7d4a284298ab62",
         "scripts/audit_loader_benchmark.php": "sha256:b9426cf2ef06837958dcbff07192b9799c9ceedf5c4f06c7b1df844712fe5514",
         "scripts/audit_local_integration.php": "sha256:239d47c65f3b547304135e0a1e04507ea0750f83994c48bf6b05e33768be24e5",

@@ -18,6 +18,7 @@ import {execFile, spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createChromiumPerformance} from './chromium_performance.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const startupTimeoutMs = 15000;
@@ -289,6 +290,9 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
     const resolvedProfile = path.resolve(profile);
     const downloadsDirectory = path.join(resolvedProfile, 'downloads');
     const checkpointPath = path.join(cacheRoot, 'test-audit', 'browser-fixture-' + path.basename(profile) + '.json');
+    const performancePrefix = checkpointPath.slice(0, -'.json'.length);
+    const telemetry = createChromiumPerformance(profilePrefix, fixtureUrl.origin, performancePrefix);
+    const elapsed = () => performance.now() - phaseStartedAt;
     const lifecycle = {
         created: ['spawning'],
         spawning: ['transport-connecting'],
@@ -312,6 +316,11 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
     let watchdog;
     let ownedSnapshot = new Map();
     let transport;
+    let attachedSession;
+    let documentGeneration = 0;
+    const advisoryCommand = (method, params, deadline, browserLevel = false) => transport?.usable()
+        ? transport.send(method, params, browserLevel ? undefined : attachedSession, deadline, true)
+        : Promise.reject(browserError('transport', 'Owned Chromium transport unavailable to advisory collection'));
     let cleanupPromise;
     let output = '';
     let errors = '';
@@ -339,7 +348,7 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         phase_deadline_ms: Math.round(activeDeadline - phaseStartedAt), remaining_ms: Math.round(remaining(activeDeadline)),
         viewport: options.viewport ? {width: options.viewport.width, height: options.viewport.height} : null,
         browser: browserVersion, node: process.version, transport: 'pipe', protocol: protocolFailure,
-        assertion_outcome: assertionOutcome,
+        assertion_outcome: assertionOutcome, performance: telemetry.snapshot(elapsed()),
         result: sanitizeBrowserEvidence(fixtureResult.slice(0, 500), resolvedProfile),
         timeout_detail: sanitizeBrowserEvidence(timeoutDetail, resolvedProfile),
         cleanup: cleanupFailure ? sanitizeBrowserEvidence(cleanupFailure.message, resolvedProfile) : null,
@@ -351,10 +360,36 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
     });
     const checkpoint = async outcome => {
         if (checkpointWrite) return;
-        const record = JSON.stringify({...evidence(), outcome}) + '\n';
+        const record = {...evidence(), outcome};
         const temporaryCheckpoint = checkpointPath + '.tmp';
-        checkpointWrite = writeFile(temporaryCheckpoint, record).then(() => rename(temporaryCheckpoint, checkpointPath))
-            .finally(() => { checkpointWrite = null; });
+        checkpointWrite = writeFile(temporaryCheckpoint, JSON.stringify(record) + '\n').then(() => rename(temporaryCheckpoint, checkpointPath))
+            .then(async () => {
+                if (record.stage !== 'terminated') return;
+                const observation = record.performance;
+                const present = value => value === null || value === undefined ? 'unavailable'
+                    : typeof value === 'number' ? value.toFixed(2) : String(value);
+                const lines = [
+                    '# Chromium fixture performance',
+                    '',
+                    identity + ' · ' + record.outcome + ' · ' + record.timestamp_utc,
+                    '',
+                    '- Candidate ' + present(observation.candidate_sha),
+                    '- Browser and runtime ' + present(browserVersion) + ' · ' + process.version + ' · '
+                        + observation.os + '/' + observation.architecture,
+                    '- Scenario ' + present(observation.scenario),
+                    '- Fixture ' + present(observation.elapsed_ms) + ' ms · Sampling '
+                        + present(observation.foreground_sampling_ms) + ' ms foreground / '
+                        + present(observation.background_sampling_ms) + ' ms background',
+                    '- ' + Object.entries(observation.phases).map(([name, value]) => name + ' ' + present(value)).join(' · ') + ' (ms)',
+                    '- Script and task duration deltas ' + present(observation.metrics.cumulative.ScriptDuration.delta) + ' / '
+                        + present(observation.metrics.cumulative.TaskDuration.delta) + ' s',
+                    '- Network requests and encoded bytes ' + present(observation.network?.requests) + ' / '
+                        + present(observation.network?.encoded_bytes),
+                    '- Selected profile ' + present(observation.profile?.status),
+                    '',
+                ];
+                await writeFile(performancePrefix + '.md', lines.join('\n'));
+            }).finally(() => { checkpointWrite = null; });
         await withTimeout(checkpointWrite, Math.min(checkpointTimeoutMs, remaining(activeDeadline)),
             'Owned Chromium evidence checkpoint').catch(() => {});
     };
@@ -365,7 +400,8 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         }
         stage = next;
         if (mayFail && next !== 'failed' && next !== 'closing') lastSuccessfulStage = stage;
-        stageEvidence.push({stage, elapsed_ms: Math.round(performance.now() - phaseStartedAt)});
+        telemetry.mark(stage, elapsed());
+        stageEvidence.push({stage, elapsed_ms: Math.round(elapsed())});
         console.log('BROWSER PHASE ' + stage);
         await checkpoint(next === 'terminated' ? (primaryFailure || cleanupFailure || assertionOutcome === 'fail' ? 'failed' : 'terminal') : 'in_progress');
     };
@@ -528,15 +564,19 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             browser.once('error', reject);
         });
         spawned.catch(() => {});
-        let attachedSession;
         let requireFixtureOrigin = false;
         transport = openDevToolsPipe(browser.stdio[3], browser.stdio[4], message => {
+            try { telemetry.observe(message, Boolean(attachedSession && message.sessionId === attachedSession)); }
+            catch { /* Optional observations cannot replace a fixture assertion. */ }
             // Observe committed main-frame navigation even with an out-of-band result reader.
-            if (requireFixtureOrigin && message.sessionId === attachedSession && message.method === 'Page.frameNavigated') {
+            if (message.sessionId === attachedSession && message.method === 'Page.frameNavigated') {
                 const frame = message.params?.frame;
-                if (frame && !frame.parentId && (!URL.canParse(frame.url)
-                    || new URL(frame.url).origin !== fixtureUrl.origin || frame.unreachableUrl)) {
-                    throw browserError('navigation', 'Owned Chromium main frame navigated outside the fixture origin');
+                if (frame && !frame.parentId) {
+                    documentGeneration++;
+                    if (requireFixtureOrigin && (!URL.canParse(frame.url)
+                        || new URL(frame.url).origin !== fixtureUrl.origin || frame.unreachableUrl)) {
+                        throw browserError('navigation', 'Owned Chromium main frame navigated outside the fixture origin');
+                    }
                 }
             }
             if (message.method === 'Runtime.exceptionThrown' && typeof options.onRuntimeException === 'function') {
@@ -618,7 +658,10 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         }
         // One explicit navigation avoids command-line startup stalls and never
         // reloads an already-running authenticated workflow.
+        try { telemetry.sendStart(advisoryCommand, activeDeadline, workDeadline); }
+        catch { /* Optional setup cannot delay navigation. */ }
         phase = 'navigation';
+        telemetry.mark('navigate', elapsed());
         requireFixtureOrigin = true;
         const navigation = await command('Page.navigate', {url}, sessionId);
         if (navigation.errorText) throw new Error('Owned fixture navigation failed');
@@ -639,10 +682,12 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         for (const [pid, started] of await captureOwnedProcessTree(browser, true, activeDeadline)) {
             ownedSnapshot.set(pid, started);
         }
+        telemetry.baseline(advisoryCommand, activeDeadline, () => documentGeneration);
         await transition('navigation-ready');
         await transition('running');
         if (options.interact) {
             phase = 'interaction';
+            telemetry.mark('interaction-start', elapsed());
             activeDeadline = Math.min(workDeadline, performance.now() + interactionBudget);
             // Document focus emulation does not itself activate the browser tab;
             // native fullscreen is granted only to the active WebContents.
@@ -830,7 +875,9 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             await withTimeout(transport.watch(options.interact({evaluate, readPage: readPageValue, captureScreenshot, mouse, wheel, key, setViewport, setMediaFeatures, setVisualViewportScale, signal: workAbort.signal,
                 ...(options.touchEmulation ? {touch} : {})})), remaining(activeDeadline), 'Owned browser interaction deadline');
         }
+        if (options.interact) telemetry.mark('interaction-end', elapsed());
         phase = 'result';
+        telemetry.mark('result-start', elapsed());
         activeDeadline = Math.min(workDeadline, performance.now() + resultBudget);
         const deadline = activeDeadline;
         let lastCheckpoint = performance.now();
@@ -873,6 +920,7 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         }
         if (assertionOutcome !== 'fail') transport.assertUsable();
         assertionOutcome = /^BROWSER PASS\b/.test(fixtureResult) ? 'pass' : 'fail';
+        telemetry.mark('result-observed', elapsed());
         if (options.downloadName !== undefined && assertionOutcome === 'pass') {
             activeDeadline = Math.min(workDeadline, performance.now() + protocolRequestTimeoutMs);
             download = await withTimeout(readFile(path.join(downloadsDirectory, options.downloadName), 'utf8'),
@@ -893,6 +941,10 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         };
         await transition('failed');
     } finally {
+        try {
+            const samplingDeadline = attachedSession ? Math.min(activeDeadline, workDeadline) : performance.now();
+            await telemetry.finish(advisoryCommand, samplingDeadline, () => documentGeneration);
+        } catch { /* Telemetry is advisory even when the CDP session is already unavailable. */ }
         await cleanup();
     }
     const error = primaryFailure ?? cleanupFailure;
@@ -929,7 +981,7 @@ function browserError(category, message) {
  * @param {function({method:string,params?:Record<string,unknown>,sessionId?:string}):void} notify Owned session event receiver.
  * @param {function(string|null,string):void} observe Sanitized method and failure checkpoint receiver.
  * @param {{now:function():number,schedule:function(function():void,number):ReturnType<typeof setTimeout>,clear:function(ReturnType<typeof setTimeout>):void}} [clock] Monotonic time and timer operations, injectable for deterministic ordering tests.
- * @returns {{send:function(string,Record<string,unknown>,string|undefined,number):Promise<Record<string,unknown>>,usable:function():boolean,assertUsable:function():void,watch:function(Promise<unknown>):Promise<unknown>,abort:function(Error,string):void,cancelPending:function(Error):void,dispose:function():void}} Bounded command and cancellation owner.
+ * @returns {{send:function(string,Record<string,unknown>,string|undefined,number,boolean=):Promise<Record<string,unknown>>,usable:function():boolean,assertUsable:function():void,watch:function(Promise<unknown>):Promise<unknown>,abort:function(Error,string):void,cancelPending:function(Error):void,dispose:function():void}} Bounded command and cancellation owner.
  */
 export function openDevToolsPipe(writer, reader, notify, observe,
     clock = {now: () => performance.now(), schedule: setTimeout, clear: clearTimeout}) {
@@ -998,7 +1050,7 @@ export function openDevToolsPipe(writer, reader, notify, observe,
                             throw error;
                         } else if (message.error) {
                             const detail = typeof message.error.message === 'string' ? message.error.message : 'unknown protocol error';
-                            observe(request.method, 'command-error');
+                            if (!request.advisory) observe(request.method, 'command-error');
                             const error = new Error('Owned Chromium DevTools ' + request.method + ' failed: ' + detail);
                             error.protocolCode = message.error.code;
                             request.reject(error);
@@ -1040,7 +1092,7 @@ export function openDevToolsPipe(writer, reader, notify, observe,
                 watchers.delete(rejectWatch);
             }
         },
-        send: (method, params, sessionId, deadline) => {
+        send: (method, params, sessionId, deadline, advisory = false) => {
             if (failure) return Promise.reject(failure);
             const id = ++sequence;
             // The single bootstrap request includes browser startup. Later
@@ -1049,7 +1101,7 @@ export function openDevToolsPipe(writer, reader, notify, observe,
             const commandDeadline = method === 'Browser.getVersion' ? deadline
                 : Math.min(deadline, started + protocolRequestTimeoutMs);
             const deadlineError = () => {
-                observe(method, 'deadline');
+                if (!advisory) observe(method, 'deadline');
                 const expression = typeof params.expression === 'string'
                     ? params.expression.replace(/\s+/g, ' ').slice(0, protocolFailureContextLength)
                     : '';
@@ -1064,7 +1116,7 @@ export function openDevToolsPipe(writer, reader, notify, observe,
                     return;
                 }
                 const expire = () => reject(deadlineError());
-                const request = {resolve, reject, timer: null, method, sessionId, deadline: commandDeadline, expire};
+                const request = {resolve, reject, timer: null, method, sessionId, deadline: commandDeadline, expire, advisory};
                 const onDeadline = () => {
                     if (!pending.has(id)) return;
                     const left = commandDeadline - clock.now();

@@ -84,6 +84,9 @@ interruption and durable continuation under the
   disposable profiles. Arm Linux recovery before spawn and preserve the
   watchdog's timeout independently of the recovery checkpoint. Preserve native
   input and caller assertions.
+- Keep browser performance measurements advisory. Use the existing owned
+  CDP session, bounded numeric evidence and explicit mode-specific profiling
+  under the [performance contract](../docs/BROWSER_LIFECYCLE.md#chromium-performance-evidence).
 - For external phases such as GeckoDriver session creation, emit
   `BROWSER PHASE <lowercase-stage>` before awaiting. Persist the last step in
   `cache/test-audit/` so the audit can report it on watchdog expiry. Register

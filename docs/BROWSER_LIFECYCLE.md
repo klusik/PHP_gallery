@@ -63,6 +63,80 @@ lifecycle regression uses disposable processes and the real harness pipe.
 The website's independent preview and publication gate retains its real browser
 assertions and screenshot evidence.
 
+### Chromium performance evidence
+
+The existing checkpoint includes a versioned `performance` object on
+successful and failed fixtures. The collector uses the same owned page
+session and its existing deadlines. Setup and the first sample are queued
+without delaying navigation or assertions. Final metadata collection can
+spend up to 100 ms of unused active time after the terminal outcome. Mode
+selection does not affect the ordinary fixture outcome. Transport failures still belong to the lifecycle.
+
+The JSON retains the exact checkout SHA when verified, fixture and optional
+named scenario, platform, architecture, hosted run ID, runtime and browser
+versions, requested and observed viewport, UTC checkpoint timestamp and
+monotonic elapsed times. Phase samples cover spawn, CDP and target readiness,
+navigation, interaction, result, teardown and profile cleanup. The scenario
+registry marks the existing Gallery visit, Admin panel and Lightbox map
+journeys from navigation to the observed result. A `null` sample or phase
+means unavailable or incomplete. The adjacent `browser-fixture-*.md` is a
+compact terminal summary.
+
+`Performance.getMetrics` retains first and final values for script and task
+duration, layout and style recalculation times and counts. CDP duration units
+are seconds. The collector records the Chromium clock domain and prefers
+renderer thread ticks for CPU duration. The first sample follows interactive
+document readiness. A difference is emitted only when both readings exist
+in the same committed document generation and the second is at least the
+first. Navigation during or between the asynchronous samples leaves differences unavailable. DOM counters
+and JavaScript used and allocated heap bytes are instantaneous gauges.
+Available Navigation Timing, first paint, first contentful paint and resource
+entry count are read as fixed numeric fields. Navigation and paint offsets
+are milliseconds relative to the document time origin.
+
+Network aggregation counts request hops, redirects, failures, open requests,
+encoded bytes, observed cache and disk cache hits, and service worker
+responses. Counts describe the observed owned page session. Excess in-flight
+identities increment `untracked`; encoded bytes describe observed completions
+and redirects. No network request identifiers, original URLs, headers, bodies
+or cookies appear in performance evidence. `foreground_sampling_ms` measures the final awaited metadata window.
+`background_sampling_ms` sums the independent setup and baseline windows.
+These observations do not measure Chromium execution costs, optional
+profiling, notification processing or artifact upload.
+Compare natural runs under #476 at matched environment, fixture and viewport.
+
+Explicit on-demand selection on Linux uses a single canonical browser-map
+case, one mode and a private, single-use lease. Admission validates the
+live audit parent, the explicit diagnostic inventory and the actual checkout. Ordinary BASIC, FULL, integration and release
+qualification never grant a profiling lease. A fixture with several Chromium
+sessions profiles its first matching session. The independent capture modes
+retain only sanitized evidence:
+
+| Mode | Output beside the fixture checkpoint | Recorded evidence |
+| --- | --- | --- |
+| `trace` | `.trace.json` | Perfetto-compatible Chrome trace with allowlisted timeline event names and numeric microsecond timestamps and process identities |
+| `render` | `.render.trace.json` | Selected rendering, layout, paint and V8 garbage collection timeline events |
+| `cpu` | `.cpuprofile` | CDP CPU stack topology, script IDs, numeric source positions and microsecond sample time deltas |
+| `network` | `.waterfall.json` | Bounded request-hop timing, status, resource kind, fixture locality, cache and byte counts |
+| `heap` | `.heapprofile.json` | Sampled allocation sizes and stack positions with numeric parent identities |
+
+The recorder requests stop after five seconds or at fixture completion. Stop
+and output are bounded by the active lifecycle budget. It permits up to
+2 MiB per artifact. Trace bodies and arguments, arbitrary script and function
+names, URL paths and raw heap strings are excluded. The summary records
+availability, truncation, duration, artifact filename and byte count. A
+failed or truncated diagnostic does not change the fixture assertions or
+the teardown reserve.
+
+CPU profiles retain their original microsecond start and end times. Every
+retained stack sample keeps its original timestamp. When a node or sample
+limit removes attribution, the timeline uses an `(unattributed samples)`
+root child for the missing spans, including a bounded suffix through the
+original end of the capture. The `phpGalleryCoverage` field identifies
+partial profiles and reports retained samples, omitted samples and omitted
+nodes. Frame totals describe the captured stacks only. Viewers may include
+the unattributed time in overall totals and may extrapolate the last sample.
+
 No TeX manual impact. This changes test infrastructure and maintainer evidence.
 
 ## Photo description overlay lifecycle

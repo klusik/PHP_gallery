@@ -533,8 +533,64 @@ const FAILURE_INVENTORY_SUMMARY_GROUPS = 20;
 const FAILURE_INVENTORY_SUMMARY_BYTES = 240;
 
 /**
- * Compile selection solely from registry owners and reported result identities.
- * @param array<string,mixed> $inventory Versioned diagnostic inventory.
+ * Admit one explicit Chromium capture in the canonical diagnostic-only invocation.
+ * @param array<string,mixed> $inventory Versioned selection document with no failure rows.
+ * @param list<string> $allowed Ordinary integration owners available for diagnostic selection.
+ * @param list<string> $extra Explicit suite additions, prohibited for a scoped profile.
+ * @param array<string,mixed> $current Verified current checkout identity.
+ * @return array{browser-map:list<string>} One canonical browser-map owner selection.
+ * @throws InvalidArgumentException On malformed selection, unavailable registry or wrong source.
+ */
+function failure_inventory_chromium_profile(array $inventory, array $allowed, array $extra, array $current): array
+{
+    $request = $inventory['chromium_performance'];
+    $path = dirname(__DIR__) . '/tests/support/chromium_performance_registry.json';
+    $registry = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+    if (($registry['schema_version'] ?? null) !== 1 || !is_array($request)
+        || $inventory['occurrences'] !== [] || $extra !== [] || !in_array('browser-map', $allowed, true)
+        || !preg_match('/^[a-f0-9]{40}$/D', $current['head_sha'])
+        || ($request['candidate_sha'] ?? null) !== $current['head_sha']
+        || !in_array($request['mode'] ?? null, $registry['modes'], true)
+        || !is_string($request['target'] ?? null)) {
+        throw new InvalidArgumentException('Chromium profiling requires one explicit mode, target and exact diagnostic checkout.');
+    }
+    $scenario = null;
+    $target = $request['target'];
+    if (($request['kind'] ?? null) === 'scenario') {
+        $scenario = $target;
+        $target = $registry['scenarios'][$scenario]['fixture'] ?? '';
+    } elseif (($request['kind'] ?? null) !== 'fixture') {
+        throw new InvalidArgumentException('Choose a Chromium fixture or named scenario.');
+    }
+    if (!preg_match('/^[a-z][a-z0-9_-]*_test\.mjs$/D', $target)) {
+        throw new InvalidArgumentException('Unknown Chromium profiling target.');
+    }
+    if (PHP_OS_FAMILY !== 'Linux') {
+        throw new InvalidArgumentException('Chromium profiling requires Linux process-bound diagnostic admission.');
+    }
+    $cache = dirname(__DIR__) . '/cache';
+    $leasePath = tempnam($cache, 'chromium-profile-lease-');
+    if ($leasePath === false || dirname($leasePath) !== $cache) {
+        if (is_string($leasePath)) unlink($leasePath);
+        throw new InvalidArgumentException('Could not allocate the private Chromium profiling lease.');
+    }
+    register_shutdown_function(static fn(): bool => !is_file($leasePath) || unlink($leasePath));
+    $nonce = bin2hex(random_bytes(16));
+    $lease = json_encode([
+        'audit_parent_pid' => getmypid(), 'candidate_sha' => $current['head_sha'],
+        'fixture' => $target, 'scenario' => $scenario, 'mode' => $request['mode'], 'nonce' => $nonce,
+    ], JSON_THROW_ON_ERROR);
+    if (file_put_contents($leasePath, $lease, LOCK_EX) !== strlen($lease)) {
+        throw new InvalidArgumentException('Could not persist the private Chromium profiling lease.');
+    }
+    putenv('PHP_GALLERY_CHROMIUM_PROFILE_LEASE=' . $leasePath);
+    putenv('PHP_GALLERY_CHROMIUM_PROFILE_NONCE=' . $nonce);
+    return ['browser-map' => [$target]];
+}
+
+/**
+ * Compile selection from existing registry owners and an explicit diagnostic request or reported result identities.
+ * @param array<string,mixed> $inventory Versioned diagnostic inventory or one explicit Chromium profile.
  * @param list<string> $allowed Ordinary local integration owners.
  * @param list<string> $extra Explicit whole-suite additions.
  * @param array<string,mixed> $current Verified current checkout identity.
@@ -547,6 +603,9 @@ function failure_inventory_select(array $inventory, array $allowed, array $extra
         || ($current['blocker'] ?? null) !== null || !is_string($current['head_sha'] ?? null)
         || !is_string($current['comparison_base'] ?? null)) {
         throw new InvalidArgumentException('A readable inventory and verified checkout identity are required.');
+    }
+    if (array_key_exists('chromium_performance', $inventory)) {
+        return failure_inventory_chromium_profile($inventory, $allowed, $extra, $current);
     }
     $selection = [];
     foreach ($inventory['occurrences'] as $row) {

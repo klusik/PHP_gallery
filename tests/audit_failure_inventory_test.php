@@ -128,6 +128,48 @@ try {
         }
     }
 
+    $oldProfilePath = getenv('PHP_GALLERY_CHROMIUM_PROFILE_LEASE');
+    $oldProfileNonce = getenv('PHP_GALLERY_CHROMIUM_PROFILE_NONCE');
+    $profileRequest = ['schema_version' => 1, 'occurrences' => [], 'chromium_performance' => [
+        'mode' => 'trace', 'kind' => 'scenario', 'target' => 'lightbox-map-navigation',
+        'candidate_sha' => $source['head_sha'],
+    ]];
+    if (PHP_OS_FAMILY === 'Linux') {
+        try {
+            $profileSelection = failure_inventory_select($profileRequest, ['browser-map'], [], $source);
+            $leasePath = getenv('PHP_GALLERY_CHROMIUM_PROFILE_LEASE');
+            $lease = json_decode((string) file_get_contents($leasePath), true, flags: JSON_THROW_ON_ERROR);
+            inventory_check($lease['nonce'] === getenv('PHP_GALLERY_CHROMIUM_PROFILE_NONCE') && (fileperms($leasePath) & 0077) === 0,
+                'The audit lease is private and bound to the explicit selection.');
+            inventory_check($profileSelection === ['browser-map' => ['lightbox_map_browser_test.mjs']]
+                && $lease['audit_parent_pid'] === getmypid() && $lease['candidate_sha'] === $source['head_sha']
+                && $lease['mode'] === 'trace', 'Admit one existing Chromium fixture with a parent-bound exact-candidate lease.');
+            foreach ([
+                ['mode' => 'all'], ['target' => '../exec'], ['candidate_sha' => $source['comparison_base']],
+            ] as $invalidProfile) {
+                $invalidRequest = $profileRequest;
+                $invalidRequest['chromium_performance'] = array_replace($profileRequest['chromium_performance'], $invalidProfile);
+                try {
+                    failure_inventory_select($invalidRequest, ['browser-map'], [], $source);
+                    inventory_check(false, 'Reject invalid explicit Chromium profiling requests.');
+                } catch (InvalidArgumentException) {
+                    // Expected refusal.
+                }
+            }
+            try {
+                failure_inventory_select($profileRequest, ['browser-map', 'node-full'], ['node-full'], $source);
+                inventory_check(false, 'An explicit profile must not accompany ordinary or extra suites.');
+            } catch (InvalidArgumentException) {
+                // Expected refusal.
+            }
+        } finally {
+            putenv($oldProfilePath === false ? 'PHP_GALLERY_CHROMIUM_PROFILE_LEASE'
+                : 'PHP_GALLERY_CHROMIUM_PROFILE_LEASE=' . $oldProfilePath);
+            putenv($oldProfileNonce === false ? 'PHP_GALLERY_CHROMIUM_PROFILE_NONCE'
+                : 'PHP_GALLERY_CHROMIUM_PROFILE_NONCE=' . $oldProfileNonce);
+        }
+    }
+
     $otherEnvironment = array_replace($rows[1], ['environment' => ['runtime' => 'different runner']]);
     $pass = array_replace($rows[1], ['status' => 'PASS', 'completed_child' => true]);
     $comparison = failure_inventory_compare(
