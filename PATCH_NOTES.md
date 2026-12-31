@@ -1,5 +1,75 @@
 # Patch notes
 
+## Version 1.17.2
+
+This maintenance release improves the reliability of Chromium test runs and
+adds performance evidence for the Gallery, Admin and Lightbox journeys that
+already run during qualification.
+
+### Highlights
+
+#### Chromium reliability
+
+- Moved the shared Chromium fixtures to a private DevTools pipe with separate
+  checks for the browser, target and interactive document. The fixtures retain
+  their sandbox and isolate each run in a disposable profile.
+  [Issue #460](https://github.com/klusik/PHP_gallery/issues/460)
+  [PR #735](https://github.com/klusik/PHP_gallery/pull/735)
+- Made the command deadline deterministic and added a Linux watchdog that
+  verifies process ownership before cleaning up a detached browser after its
+  Node owner exits. The original fixture failure remains visible.
+  [PR #737](https://github.com/klusik/PHP_gallery/pull/737)
+
+#### Performance diagnostics
+
+- Added advisory lifecycle, renderer, navigation and network observations to
+  the audit JSON and Markdown for existing browser runs. Named Gallery, Admin
+  and Lightbox spans support comparison of matching qualification runs.
+  [Issue #736](https://github.com/klusik/PHP_gallery/issues/736)
+  [PR #738](https://github.com/klusik/PHP_gallery/pull/738)
+- Added an owner-dispatched diagnostic for one Linux fixture or named scenario.
+  It captures a bounded, sanitized Perfetto trace, rendering and garbage
+  collection trace, JavaScript CPU profile, network waterfall or sampled heap
+  profile. Detailed capture requires an explicit selection.
+  [Issue #736](https://github.com/klusik/PHP_gallery/issues/736)
+
+### Technical Details
+
+#### Tests and CI
+
+- Updated `tests/support/headless_browser_fixture.mjs` and
+  `tests/support/chromium_watchdog_cleanup.mjs` to preserve ordered deadlines,
+  verify browser exit and settle owned processes before removing a profile.
+  Added regression coverage for exact-deadline CDP replies and a watchdog
+  recovering a detached child after Node is killed. Updated the WinApp overlay
+  test to wait for the reloaded document before reading the widget state.
+  [PR #735](https://github.com/klusik/PHP_gallery/pull/735)
+  [PR #737](https://github.com/klusik/PHP_gallery/pull/737)
+- Added `tests/support/chromium_performance.mjs` and
+  `tests/support/chromium_profiling.mjs`. Metrics distinguish instantaneous
+  values from cumulative counters and compute deltas only within the same
+  document. Bounded CPU exports preserve the timestamps of retained samples
+  and mark omitted intervals as unattributed.
+  [PR #738](https://github.com/klusik/PHP_gallery/pull/738)
+- Documented the capture workflow and artifact format in `TESTING.md` and
+  `docs/BROWSER_LIFECYCLE.md`. The website CI now also retains Markdown
+  performance summaries alongside browser checkpoints.
+  [PR #738](https://github.com/klusik/PHP_gallery/pull/738)
+
+### User Impact
+
+#### For maintainers
+
+- A failed browser run now reports the affected lifecycle phase and cleanup
+  outcome. Routine audit artifacts provide advisory timing and network data
+  without adding browser runs. Detailed captures can be requested for one
+  existing scenario when investigating a performance problem.
+
+#### For visitors and administrators
+
+- Gallery browsing and administration retain the same product behavior. This
+  maintenance release changes test infrastructure and maintainer evidence.
+
 ## Version 1.17.1
 
 This patch improves manual Lightbox transitions for HDR and SDR photos by
