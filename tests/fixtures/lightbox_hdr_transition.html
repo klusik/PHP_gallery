@@ -743,6 +743,14 @@ License: MIT License (see LICENSE file in repository)
             }
             await shot('before');
             navigate(auditSteps[1]);
+            const before = draws.at(-2);
+            const after = draws.at(-1);
+            // The input task must transfer the partially visible composition.
+            // Admit compositor/rAF clock rounding within two opacity points.
+            const interruptionTolerance = 0.02;
+            check(before.live.id === after.live.id && before.incoming.id === after.incoming?.id
+                && Math.abs(before.live.opacity - after.live.opacity) <= interruptionTolerance,
+            `Interrupt must retain the outgoing frame: ${before.live.opacity} -> ${after.live.opacity}`);
             await frame();
             await shot('after');
             if (auditHeld === 3) {
