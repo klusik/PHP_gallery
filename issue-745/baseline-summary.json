@@ -1,0 +1,356 @@
+{
+  "near-complete-reverse": {
+    "inputs": [
+      {
+        "id": 2,
+        "at": 2506.7000000000044,
+        "first": 99.29999999999563,
+        "full": null,
+        "direct": false,
+        "ready": false,
+        "promotion": null,
+        "preview": 1868.800000000003,
+        "previewCensored": true,
+        "transferWait": 3.1603515624956344,
+        "firstByteWait": 103.81733398437063
+      },
+      {
+        "id": 3,
+        "at": 4474.800000000003,
+        "first": 14.399999999996908,
+        "full": null,
+        "direct": false,
+        "ready": false,
+        "promotion": null,
+        "preview": 17.399999999998727,
+        "previewCensored": true,
+        "transferWait": 2.2371093749970896,
+        "firstByteWait": null
+      },
+      {
+        "id": 2,
+        "at": 4506.5999999999985,
+        "first": 16.00000000000182,
+        "full": 2415.9000000000015,
+        "direct": false,
+        "ready": false,
+        "promotion": 2399.8999999999996,
+        "preview": 2399.8999999999996,
+        "previewCensored": false,
+        "transferWait": 1.7718261718764552,
+        "firstByteWait": 112.87875976562646
+      }
+    ],
+    "interval": {
+      "n": 2,
+      "median": 999.95,
+      "p95": 1968.1,
+      "max": 1968.1
+    },
+    "observed": 3,
+    "first": {
+      "n": 3,
+      "median": 16.0,
+      "p95": 99.3,
+      "max": 99.3
+    },
+    "full": {
+      "n": 1,
+      "median": 2415.9,
+      "p95": 2415.9,
+      "max": 2415.9
+    },
+    "direct": 0,
+    "directReady": 0,
+    "promotion": {
+      "n": 1,
+      "median": 2399.9,
+      "p95": 2399.9,
+      "max": 2399.9
+    },
+    "preview": {
+      "n": 3,
+      "median": 1868.8,
+      "p95": 2399.9,
+      "max": 2399.9
+    },
+    "previewCensored": 2,
+    "fgStart": {
+      "n": 3,
+      "median": 2.24,
+      "p95": 3.16,
+      "max": 3.16
+    },
+    "fgByte": {
+      "n": 2,
+      "median": 108.35,
+      "p95": 112.88,
+      "max": 112.88
+    },
+    "stopToFull": 2415.9000000000015,
+    "started": 4,
+    "completed": 2,
+    "aborted": 2,
+    "bytes": 18984567,
+    "bytesDuring": 18984567,
+    "afterLeaving": 6543171,
+    "outsideWindow": 0,
+    "unusedBytes": 6543171,
+    "unusedSelectedBytes": 6543171,
+    "speculativeBytes": 0,
+    "abortedBytes": 5898225,
+    "duplicates": 2,
+    "nearCompleteAborts": [
+      5898225
+    ],
+    "peakTransfers": 2,
+    "fullDecodes": 3,
+    "fullDecodeTime": {
+      "n": 3,
+      "median": 100.7,
+      "p95": 103.8,
+      "max": 103.8
+    },
+    "unusedDecodes": 1,
+    "unusedSelectedDecodes": 1,
+    "httpHits": 1,
+    "frame": {
+      "n": 445,
+      "median": 16.7,
+      "p95": 16.8,
+      "max": 16.8
+    },
+    "longTasks": null,
+    "peakBudget": 388460745,
+    "budget": 402653184,
+    "cacheHits": 3,
+    "misses": 5,
+    "shared": 0,
+    "cachePeak": 12,
+    "encodedPeak": 0,
+    "presentationPeak": 2,
+    "heapPeak": 87984197,
+    "close": {
+      "active_preloads": 0,
+      "fetch_transfers": 0,
+      "decoded_image_cache_size": 0,
+      "presentation_surfaces": 0,
+      "detached_image_loads": 0,
+      "tracked_loads": 0
+    }
+  },
+  "preload-overlap": {
+    "inputs": [
+      {
+        "id": 3,
+        "at": 2787.5,
+        "first": 64.40000000000009,
+        "full": 4130.9,
+        "direct": false,
+        "ready": false,
+        "promotion": 4066.4999999999995,
+        "preview": 4066.4999999999995,
+        "previewCensored": false,
+        "transferWait": 3.51953125,
+        "firstByteWait": 109.663818359375
+      }
+    ],
+    "interval": null,
+    "observed": 1,
+    "first": {
+      "n": 1,
+      "median": 64.4,
+      "p95": 64.4,
+      "max": 64.4
+    },
+    "full": {
+      "n": 1,
+      "median": 4130.9,
+      "p95": 4130.9,
+      "max": 4130.9
+    },
+    "direct": 0,
+    "directReady": 0,
+    "promotion": {
+      "n": 1,
+      "median": 4066.5,
+      "p95": 4066.5,
+      "max": 4066.5
+    },
+    "preview": {
+      "n": 1,
+      "median": 4066.5,
+      "p95": 4066.5,
+      "max": 4066.5
+    },
+    "previewCensored": 0,
+    "fgStart": {
+      "n": 1,
+      "median": 3.52,
+      "p95": 3.52,
+      "max": 3.52
+    },
+    "fgByte": {
+      "n": 1,
+      "median": 109.66,
+      "p95": 109.66,
+      "max": 109.66
+    },
+    "stopToFull": 4130.9,
+    "started": 3,
+    "completed": 3,
+    "aborted": 0,
+    "bytes": 19629513,
+    "bytesDuring": 18921726,
+    "afterLeaving": 0,
+    "outsideWindow": 0,
+    "unusedBytes": 13086342,
+    "unusedSelectedBytes": 0,
+    "speculativeBytes": 13086342,
+    "abortedBytes": 0,
+    "duplicates": 0,
+    "nearCompleteAborts": [],
+    "peakTransfers": 2,
+    "fullDecodes": 3,
+    "fullDecodeTime": {
+      "n": 3,
+      "median": 75.3,
+      "p95": 77.0,
+      "max": 77.0
+    },
+    "unusedDecodes": 2,
+    "unusedSelectedDecodes": 0,
+    "httpHits": 0,
+    "frame": {
+      "n": 418,
+      "median": 16.7,
+      "p95": 16.7,
+      "max": 16.8
+    },
+    "longTasks": null,
+    "peakBudget": 400540227,
+    "budget": 402653184,
+    "cacheHits": 1,
+    "misses": 3,
+    "shared": 0,
+    "cachePeak": 12,
+    "encodedPeak": 0,
+    "presentationPeak": 2,
+    "heapPeak": 17302932,
+    "close": {
+      "active_preloads": 0,
+      "fetch_transfers": 0,
+      "decoded_image_cache_size": 0,
+      "presentation_surfaces": 0,
+      "detached_image_loads": 0,
+      "tracked_loads": 0
+    }
+  },
+  "foreground-solo": {
+    "inputs": [
+      {
+        "id": 3,
+        "at": 2484.699999999997,
+        "first": 82.700000000003,
+        "full": 2399.300000000003,
+        "direct": false,
+        "ready": false,
+        "promotion": 2316.6,
+        "preview": 2316.6,
+        "previewCensored": false,
+        "transferWait": 2.1666992187529104,
+        "firstByteWait": 127.33369140625291
+      }
+    ],
+    "interval": null,
+    "observed": 1,
+    "first": {
+      "n": 1,
+      "median": 82.7,
+      "p95": 82.7,
+      "max": 82.7
+    },
+    "full": {
+      "n": 1,
+      "median": 2399.3,
+      "p95": 2399.3,
+      "max": 2399.3
+    },
+    "direct": 0,
+    "directReady": 0,
+    "promotion": {
+      "n": 1,
+      "median": 2316.6,
+      "p95": 2316.6,
+      "max": 2316.6
+    },
+    "preview": {
+      "n": 1,
+      "median": 2316.6,
+      "p95": 2316.6,
+      "max": 2316.6
+    },
+    "previewCensored": 0,
+    "fgStart": {
+      "n": 1,
+      "median": 2.17,
+      "p95": 2.17,
+      "max": 2.17
+    },
+    "fgByte": {
+      "n": 1,
+      "median": 127.33,
+      "p95": 127.33,
+      "max": 127.33
+    },
+    "stopToFull": 2399.300000000003,
+    "started": 1,
+    "completed": 1,
+    "aborted": 0,
+    "bytes": 6543171,
+    "bytesDuring": 6543171,
+    "afterLeaving": 0,
+    "outsideWindow": 0,
+    "unusedBytes": 0,
+    "unusedSelectedBytes": 0,
+    "speculativeBytes": 0,
+    "abortedBytes": 0,
+    "duplicates": 0,
+    "nearCompleteAborts": [],
+    "peakTransfers": 1,
+    "fullDecodes": 1,
+    "fullDecodeTime": {
+      "n": 1,
+      "median": 74.4,
+      "p95": 74.4,
+      "max": 74.4
+    },
+    "unusedDecodes": 0,
+    "unusedSelectedDecodes": 0,
+    "httpHits": 0,
+    "frame": {
+      "n": 172,
+      "median": 16.7,
+      "p95": 16.7,
+      "max": 16.8
+    },
+    "longTasks": null,
+    "peakBudget": 296901699,
+    "budget": 402653184,
+    "cacheHits": 1,
+    "misses": 3,
+    "shared": 0,
+    "cachePeak": 9,
+    "encodedPeak": 0,
+    "presentationPeak": 2,
+    "heapPeak": 9759500,
+    "close": {
+      "active_preloads": 0,
+      "fetch_transfers": 0,
+      "decoded_image_cache_size": 0,
+      "presentation_surfaces": 0,
+      "detached_image_loads": 0,
+      "tracked_loads": 0
+    }
+  }
+}
