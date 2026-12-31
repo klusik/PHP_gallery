@@ -15,3 +15,9 @@ Fetch the evidence ref before checking out recorded diagnostic SHAs. Use a
 short-lived ref at the exact diagnostic commit when a hosted diagnostic replay
 requires a GitHub workflow ref. Verify the application and fixture SHA and
 browser version before comparing measurements.
+
+The archive also retains the old Lightbox progress source at
+`873e1bcdc65492f766b2f2b0837e0f9e42e4da7a` from closed PR #701. Its patch ID,
+excluding the generated core manifest, matches the integrated #700 commit
+`a0138751d6b857e058cccf50b16b35b66a6d7974`. The original commit remains anchored
+after cleanup of `fix/hdr-fullscreen-progress`.
