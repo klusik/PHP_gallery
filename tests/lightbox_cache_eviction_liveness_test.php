@@ -164,7 +164,7 @@ lightbox_cache_eviction_liveness_assert(
 );
 $preparationPosition = strpos(
     $openSource,
-    'initialMainPromise = prepareLightboxTarget(card, preferFull,',
+    'initialMainPromise = showReadyPreview',
 );
 $sourceSetupTryPosition = strrpos(
     substr($openSource, 0, $preparationPosition === false ? 0 : $preparationPosition),
@@ -179,7 +179,8 @@ $finalizePosition = strpos($openSource, 'Promise.resolve(initialMainPromise)');
 lightbox_cache_eviction_liveness_assert(
     str_contains($openSource, 'options.preparedPhoto')
         && str_contains($openSource, 'signal: lightboxNavigation.signal')
-        && str_contains($openSource, 'fullSource: prepared.fullSource')
+        && str_contains($openSource, 'prepareLightboxTarget(card, preferFull,')
+        && str_contains($openSource, 'presentLightboxPreviewAndOriginal(')
         && str_contains($openSource, 'presentLightboxPreparedTarget(')
         && $preparationPosition !== false
         && $sourceSetupTryPosition !== false
@@ -196,7 +197,8 @@ $preparedPresentation = lightbox_cache_eviction_liveness_function(
     'updateLightboxResourcePresentation',
 );
 lightbox_cache_eviction_liveness_assert(
-    str_contains($preparedPresentation, 'showLightboxImageSource(index, token, prepared.src')
+    str_contains($preparedPresentation, 'index, token, prepared.src, altText, prepared.image')
+        && str_contains($preparedPresentation, 'fullSource: prepared.fullSource')
         && str_contains($preparedPresentation, 'prepared.release();'),
     'The exact prepared image must survive through display ownership, then release its admission lease.',
 );

@@ -381,12 +381,12 @@ leaflet_marker_assert_contains(
 );
 leaflet_marker_assert_contains(
     $galleryEntrypoint,
-    './gallery-modules/lightbox-deferred.js?v=20261229-lightbox-original-handoff',
+    './gallery-modules/lightbox-deferred.js?v=20261231-fullscreen-handoff',
     'authenticated entrypoint cache revision',
 );
 leaflet_marker_assert_contains(
     $publicEntrypoint,
-    './gallery-modules/lightbox-deferred.js?v=20261229-lightbox-original-handoff',
+    './gallery-modules/lightbox-deferred.js?v=20261231-fullscreen-handoff',
     'public entrypoint cache revision',
 );
 leaflet_marker_assert_not_contains(

@@ -382,7 +382,9 @@ try {
 
             const pinnedTest = origin + '/test/profile/' + second;
             await evaluate('location.assign(' + JSON.stringify(pinnedTest) + ')');
-            await checkpoint(readPage, factoryPhase + '?.textContent === "Cruise"');
+            // The outgoing preview can already show Cruise. Observe it on the pinned test page.
+            await checkpoint(readPage, 'location.href === ' + JSON.stringify(pinnedTest)
+                + ' && ' + factoryPhase + '?.textContent === "Cruise"');
             assert.deepEqual(await evaluate(widgetIds), secondIds);
             assert.equal(await evaluate(metric + '.getBoundingClientRect().x'), 260);
             publish({context: 'b', scenario: null});

@@ -37,6 +37,8 @@ License: MIT License (see LICENSE file in repository)
         <button data-lightbox-action="next">Next</button>
         <button data-lightbox-action="fullscreen">Fullscreen</button>
         <button data-lightbox-action="zoom-in">Zoom in</button>
+        <button data-lightbox-action="zoom-reset">Reset zoom</button>
+        <button data-lightbox-description-edit hidden>Edit description</button>
         <button data-lightbox-action="slideshow" hidden>Slideshow</button>
     </div>
     <div class="lightbox-manual-transition lightbox-hud" data-lightbox-manual-transition hidden>
@@ -59,6 +61,9 @@ License: MIT License (see LICENSE file in repository)
     </div>
     <figure><a class="lightbox-stage-link" data-lightbox-stage data-lightbox-zoom-viewport><span class="lightbox-initial-loader" data-lightbox-initial-loader data-lightbox-loading-count-template="Preparing photo {current} of {total}" role="status" aria-live="polite" hidden><span data-lightbox-initial-loader-label>Preparing gallery...</span><span data-lightbox-initial-loader-track aria-hidden="true"><span data-lightbox-initial-loader-fill></span></span><span data-lightbox-initial-loader-count></span></span><div class="lightbox-zoom-surface" data-lightbox-zoom-surface><img data-lightbox-img alt="Synthetic sample"></div></a></figure>
     <div class="lightbox-meta"><h2 data-lightbox-title></h2><p data-lightbox-description></p><span data-lightbox-counter></span></div><div data-lightbox-description-overlay></div>
+    <dialog data-lightbox-description-dialog aria-label="Edit description">
+        <textarea data-lightbox-description-field aria-label="Description"></textarea>
+    </dialog>
 </div>
 <script type="module">
     import {setupGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js';
@@ -89,24 +94,20 @@ License: MIT License (see LICENSE file in repository)
     const photoOpenEvents = [];
     window.PHPGalleryTelemetryPhotoOpened = (...args) => photoOpenEvents.push(args);
     const reportHighDynamicRange = query.get('dynamicRange') === 'high';
+    const reduceMotion = mode === 'reduced-motion';
     const targetKind = query.get('target') === 'sdr' ? 'sdr' : 'hdr';
     const startIndex = targetKind === 'sdr' ? 1 : 0;
     const startId = String(startIndex + 1);
     const targetId = String(startIndex === 0 ? 2 : 1);
     const nativeMatchMedia = window.matchMedia.bind(window);
-    if (reportHighDynamicRange) {
-        // Emulates only the media-query report for the transition-policy
-        // contract. It does not emulate or assert physical HDR output.
-        window.matchMedia = queryText => queryText === '(dynamic-range: high)'
+    if (reportHighDynamicRange || reduceMotion) {
+        // Emulate media-query reports for policy checks and keep native decode.
+        window.matchMedia = queryText => (reportHighDynamicRange && queryText === '(dynamic-range: high)')
+            || (reduceMotion && queryText === '(prefers-reduced-motion: reduce)')
             ? {matches: true, media: queryText, addEventListener: () => {}, removeEventListener: () => {}}
             : nativeMatchMedia(queryText);
     }
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-    // Type: number. Units: milliseconds. Scope: manual fade observations.
-    // Consumers: waits for an isolated step. Rationale: exercise the configured
-    // fade outside the viewer's 220 ms rapid-input direct-swap policy.
-    const rapidNavigationWindowMs = 220;
-    let firstPresentationSettledAt = 0;
     const liveImage = () => box.querySelector('[data-lightbox-img]');
     const transitionImage = () => box.querySelector('.lightbox-transition-image');
     const outgoingStage = () => box.querySelector('.lightbox-stage-link.is-underlay-outgoing');
@@ -180,11 +181,12 @@ License: MIT License (see LICENSE file in repository)
 
     /** Gate the continuation only after Chromium has natively decoded one real JPEG.
      * @param {string} source Exact image URL to hold after decode.
-     * @returns {{entered:function():boolean,node:function():HTMLImageElement|null,release:function():void}} Observe and release the decoded continuation.
+     * @returns {{entered:function():boolean,node:function():HTMLImageElement|null,release:function():void,completed:function():boolean}} Observe and release the decoded continuation.
      */
     function holdDecodedSource(source) {
         const nativeDecode = HTMLImageElement.prototype.decode;
         let prepared = null;
+        let completed = false;
         let releaseGate;
         const gate = new Promise(resolve => { releaseGate = resolve; });
         HTMLImageElement.prototype.decode = function () {
@@ -192,12 +194,13 @@ License: MIT License (see LICENSE file in repository)
             return nativeDecode.call(this).then(() => {
                 if (!matches) return;
                 prepared = this;
-                return gate;
+                return gate.then(() => { completed = true; });
             });
         };
         return {
             entered: () => prepared !== null,
             node: () => prepared,
+            completed: () => completed,
             release: () => {
                 HTMLImageElement.prototype.decode = nativeDecode;
                 releaseGate();
@@ -305,21 +308,21 @@ License: MIT License (see LICENSE file in repository)
             event.type === 'image_load_complete' && event.source === previewPath),
         'production adjacent preview decode before navigation');
         const previous = liveImage();
-        const context = JSON.stringify(photoContext());
         const pendingDecode = holdDecodedSource(target.dataset.fullSrc);
-        await waitFor(() => performance.now() - firstPresentationSettledAt > rapidNavigationWindowMs,
-            'isolated manual step outside the rapid-navigation window');
         const startedAt = performance.now();
         click('next');
+        let previewContext;
         try {
-            await waitFor(async () => (await mediaGate('hdr-pending', target.dataset.fullSrc)).pending === 1,
-                'requested original response held by the server');
+            await waitFor(() => transitionImage()?.dataset.lightboxImageId === target.dataset.imageId
+                && transitionImage().dataset.lightboxFullSource === '0', 'original to ready preview fade');
+            check(liveImage() === previous, 'The fade starts above the previously committed original');
+            await waitForPreviewWithHeldFull(target);
             checkOriginalProgress();
+            previewContext = photoContext();
             await mediaGate('release-hdr', target.dataset.fullSrc);
             await waitFor(pendingDecode.entered, 'requested original held after native decode');
-            check(liveImage() === previous && !transitionImage() && JSON.stringify(photoContext()) === context
-                && !photoOpenEvents.some(event => String(event[0]) === target.dataset.imageId),
-            'The original decode gate must hold the previous photo, its URL, caption and telemetry');
+            check(shows(target, target.dataset.previewSrc) && !transitionImage(),
+                'Received original bytes must leave the target preview in place until decode is acknowledged');
         } finally {
             pendingDecode.release();
         }
@@ -337,10 +340,11 @@ License: MIT License (see LICENSE file in repository)
         'Commit must reuse the prepared original and its geometry');
         const committed = photoContext();
         check(committed.imageId === target.dataset.imageId && committed.sourceGalleryId === target.dataset.sourceGalleryId
-            && committed.title === target.dataset.title && new URL(committed.url).pathname === target.dataset.pageUrl,
-        'The URL, caption and photo identity must switch with the original');
+            && committed.title === target.dataset.title && new URL(committed.url).pathname === target.dataset.pageUrl
+            && JSON.stringify(committed) === JSON.stringify(previewContext),
+        'The preview publishes the target context and the original preserves it');
         check(photoOpenEvents.filter(event => String(event[0]) === target.dataset.imageId).length === 1,
-            'The prepared original must be the only commit for that navigation');
+            'The preview and original must share one photo-open event');
         const elapsed = Math.round(performance.now() - startedAt);
 
         document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', cancelable: true}));
@@ -369,14 +373,16 @@ License: MIT License (see LICENSE file in repository)
 
         click('fullscreen');
         await waitFor(() => box.classList.contains('is-css-fullscreen'), 'manual fullscreen before switching to playback');
-        click('next');
-        await waitFor(async () => (await mediaGate('hdr-pending', modeTarget.dataset.fullSrc)).pending === 1,
-            'manual next original transfer before playback');
         const heldDecode = holdDecodedSource(modeTarget.dataset.fullSrc);
+        click('next');
         try {
+            await waitFor(() => transitionImage()?.dataset.lightboxImageId === modeTarget.dataset.imageId
+                && transitionImage().dataset.lightboxFullSource === '0', 'manual preview fade before playback');
             click('slideshow');
-            check(box.classList.contains('is-slideshow') && shows(zoomTarget, zoomTarget.dataset.fullSrc),
-                'Starting slideshow while a manual target loads must keep the previous original');
+            check(box.classList.contains('is-slideshow') && shows(zoomTarget, zoomTarget.dataset.fullSrc)
+                && !transitionImage(), 'Starting slideshow must retire the preview fade and retain the current original');
+            await waitFor(async () => (await mediaGate('hdr-pending', modeTarget.dataset.fullSrc)).pending === 1,
+                'manual next original transfer survives slideshow entry');
             await mediaGate('release-hdr', modeTarget.dataset.fullSrc);
             await waitFor(heldDecode.entered, 'slideshow keeps the manual in-flight native decode');
             check(!transitionImage() && shows(zoomTarget, zoomTarget.dataset.fullSrc)
@@ -403,10 +409,7 @@ License: MIT License (see LICENSE file in repository)
      */
     async function verifyProgressiveFailure(first, failed, following) {
         click('next');
-        await waitFor(async () => (await mediaGate('hdr-pending', failed.dataset.fullSrc)).pending === 1,
-            'original failure response is held');
-        check(shows(first, first.dataset.fullSrc) && !transitionImage(),
-            'The current photo remains during the original transfer');
+        await waitForPreviewWithHeldFull(failed);
         checkOriginalProgress();
         await mediaGate('release-hdr', failed.dataset.fullSrc, true);
         const failedPath = new URL(failed.dataset.fullSrc, location.href).pathname;
@@ -420,12 +423,14 @@ License: MIT License (see LICENSE file in repository)
             'The authorized preview is final for this step after the bounded original attempts');
 
         click('next');
-        await waitFor(async () => (await mediaGate('hdr-pending', following.dataset.fullSrc)).pending === 1,
-            'next original in flight before leaving fullscreen');
+        await waitForPreviewWithHeldFull(following);
+        const previewBeforeExit = liveImage();
         checkOriginalProgress();
         document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', cancelable: true}));
         await waitFor(() => !box.classList.contains('is-fullscreen') && shows(following, following.dataset.previewSrc),
             'exiting fullscreen reopens the pending target under windowed source policy');
+        check(liveImage() === previewBeforeExit && !transitionImage(),
+            'Leaving fullscreen must retain the committed preview while canceling its original');
         const lateOriginal = holdDecodedSource(following.dataset.fullSrc);
         click('fullscreen');
         await waitForPreviewWithHeldFull(following);
@@ -472,13 +477,121 @@ License: MIT License (see LICENSE file in repository)
             && !transitionImage(), 'The retired catalog original must not alter the reopened viewer');
     }
 
+    /** Exercise supersession and the preview transition matrix using held real media.
+     * @param {HTMLAnchorElement[]} cards Ordered photos with three held originals and one preview-only photo.
+     * @returns {Promise<void>} Resolves after forward, reverse, interrupted, and failed promotions settle.
+     */
+    async function verifyAdaptiveNavigation(cards) {
+        const [first, invalid, returning, stale, previewOnly] = cards;
+        await waitFor(() => lifecycle().active_preloads === 0 && lifecycle().preload_queue_length === 0,
+            'windowed neighbor previews finish preloading');
+        box.requestFullscreen = () => Promise.reject(new Error('Use production CSS fullscreen fallback'));
+        click('fullscreen');
+        await waitFor(() => shows(first, first.dataset.fullSrc) && !box.classList.contains('is-quality-loading'),
+            'initial fullscreen original');
+        await waitFor(async () => (await mediaGate('hdr-pending', invalid.dataset.fullSrc)).pending === 1,
+            'first neighbor original is already preloading');
+        check((await mediaGate('hdr-count', invalid.dataset.fullSrc)).count === 1,
+            'The first manual target starts with one preloaded original request');
+        const sharedFlights = lifecycle().shared_pending_flights;
+        click('next');
+        await waitFor(() => transitionImage()?.dataset.lightboxImageId === invalid.dataset.imageId
+            && transitionImage().dataset.lightboxFullSource === '0', 'the original fades to the ready preview');
+        check(lifecycle().shared_pending_flights > sharedFlights,
+        'The first manual step joins the in-flight preloaded original');
+
+        /** Verify the next decoded preview commits without a fade while originals remain held.
+         * @param {string} direction Toolbar direction or equivalent keyboard action.
+         * @param {HTMLAnchorElement} card Expected photo.
+         * @returns {Promise<void>} Resolves when the exact preview replaces the previous presentation.
+         */
+        async function stepToPreview(direction, card) {
+            const before = lifecycle().events.at(-1)?.at_ms || 0;
+            if (direction === 'ArrowLeft' || direction === 'ArrowRight') {
+                document.dispatchEvent(new KeyboardEvent('keydown', {key: direction, cancelable: true}));
+            } else {
+                click(direction);
+            }
+            await waitFor(() => shows(card, card.dataset.previewSrc), 'requested preview is committed');
+            const prepared = lifecycle().events.filter(event =>
+                event.at_ms >= before && event.type === 'presentation_prepared'
+                && event.index === cards.indexOf(card));
+            check(!transitionImage() && prepared.length === 1
+                && prepared[0].duration_ms === 0 && prepared[0].full_source === false,
+            `The latest preview must swap directly: ${JSON.stringify(prepared)}`);
+        }
+
+        await stepToPreview('next', returning);
+        const returningDecode = holdDecodedSource(returning.dataset.fullSrc);
+        let retiredNode;
+        try {
+            await mediaGate('release-hdr', returning.dataset.fullSrc);
+            await waitFor(returningDecode.entered, 'first selection is held after native decode');
+            retiredNode = returningDecode.node();
+            await stepToPreview('ArrowRight', stale);
+            await stepToPreview('next', previewOnly);
+            await stepToPreview('previous', stale);
+            await stepToPreview('ArrowLeft', returning);
+            await waitFor(() => returningDecode.node() !== retiredNode, 'returning navigation owns a fresh decode continuation');
+            const flightsBeforeZoom = lifecycle().shared_pending_flights;
+            click('zoom-in');
+            check(box.classList.contains('is-zoomed') && lifecycle().shared_pending_flights === flightsBeforeZoom,
+                'Zoom applies immediately while navigation keeps the only original installer');
+            click('zoom-reset');
+            box.querySelector('[data-lightbox-description-edit]').click();
+            const descriptionEditor = box.querySelector('[data-lightbox-description-dialog]');
+            check(descriptionEditor.open && shows(returning, returning.dataset.previewSrc),
+                'The editor opens for the committed preview while the original is held');
+            descriptionEditor.close();
+            check(shows(returning, returning.dataset.previewSrc), 'Neither continuation has been acknowledged');
+        } finally {
+            returningDecode.release();
+        }
+        await waitFor(() => transitionImage() === returningDecode.node(), 'only the newest selection enters the original fade');
+        await waitFor(() => liveImage() === returningDecode.node() && shows(returning, returning.dataset.fullSrc),
+            'A to B to A commits the current decoded node');
+
+        const staleDecode = holdDecodedSource(stale.dataset.fullSrc);
+        try {
+            click('next');
+            await waitForPreviewWithHeldFull(stale);
+            await mediaGate('release-hdr', stale.dataset.fullSrc);
+            await waitFor(staleDecode.entered, 'second original held after native decode');
+            await stepToPreview('next', previewOnly);
+        } finally {
+            staleDecode.release();
+        }
+        await waitFor(staleDecode.completed, 'retired native decode acknowledges after navigation');
+        check(shows(previewOnly, previewOnly.dataset.previewSrc) && !transitionImage(),
+            'A stale original cannot change a preview-only selection');
+
+        invalid.click();
+        await waitForPreviewWithHeldFull(invalid);
+        const previewAfterFailure = liveImage();
+        const requestsBeforeFailure = (await mediaGate('hdr-count', invalid.dataset.fullSrc)).count;
+        await mediaGate('release-hdr', invalid.dataset.fullSrc);
+        await waitFor(() => lifecycle().events.some(event =>
+            event.type === 'quality_failed' && event.index === cards.indexOf(invalid))
+            && !box.classList.contains('is-quality-loading'), 'native JPEG decode error settles the foreground');
+        check(liveImage() === previewAfterFailure && !transitionImage()
+            && !box.classList.contains('is-navigation-error')
+            && (await mediaGate('hdr-count', invalid.dataset.fullSrc)).count <= requestsBeforeFailure + 1,
+        'The preview survives native decode failure and the original retry remains bounded');
+        click('close');
+        await waitFor(() => box.hidden && lifecycle().active_preloads === 0
+            && lifecycle().decoded_image_cache_size === 0 && !transitionImage(), 'viewer releases adaptive resources');
+        result.textContent = 'BROWSER PASS: adaptive navigation, interruption, reversal, and native decode failure.';
+    }
+
     try {
         // Keep real media cache keys independent across visits in one browser.
         const mediaVariant = new URLSearchParams({v: mode, case: caseId});
         if (phone) mediaVariant.set('phone', phone);
         const source = kind => `/__lightbox_hdr_media/${kind}.jpg?${mediaVariant}`;
-        const pairedHdr = mode === 'slideshow' || mode === 'windowed-hdr';
+        const pairedHdr = ['slideshow', 'windowed-hdr', 'fullscreen-ready-hdr'].includes(mode);
         const kinds = pairedHdr ? ['hdr', 'hdr'] : ['sdr', 'hdr'];
+        if (mode === 'fullscreen-ready-hdr') kinds.push('hdr');
+        if (mode === 'adaptive') kinds.push('sdr', 'hdr', 'sdr');
         if (mode === 'failure' || progressive) kinds.push('sdr');
         if (mode === 'progressive') kinds.push('hdr');
         if (neighbors) kinds.push('sdr', 'hdr', 'sdr', 'hdr');
@@ -493,13 +606,17 @@ License: MIT License (see LICENSE file in repository)
             const sameSizePreview = progressive && index === 1
                 || mode === 'preview-failure' && index === 2;
             const holdFull = neighbors || mode === 'progressive' || nativeProgress && !isTarget
+                || mode === 'adaptive' && isTarget
+                || mode === 'fullscreen-ready-hdr' && index === kinds.length - 1
                 || isTarget && ['cold', 'preview-failure', 'slideshow', 'windowed-hdr'].includes(mode);
-            const fullSrc = source(phone === 'screenshot' ? 'sdr' : phone || kind) + (pairedHdr || phone || index > 1 ? `&photo=${index + 1}` : '')
-                + (holdFull ? '&hold' : '');
+            const fullSrc = mode === 'adaptive' && index === kinds.length - 1 ? '' :
+                source(phone === 'screenshot' ? 'sdr' : phone || kind)
+                + (pairedHdr || phone || index > 1 ? `&photo=${index + 1}` : '')
+                + (holdFull ? '&hold' : '') + (mode === 'adaptive' && index === 1 ? '&invalid' : '');
             const previewSrc = source(sameSizePreview ? 'sdr-preview' : 'preview')
                 + (isTarget ? `&target=${index + 1}` : '')
                 + (mode === 'cold' && isTarget || neighbors && index >= 2 && index <= 4 ? '&hold' : '');
-            card.href = fullSrc;
+            card.href = fullSrc || previewSrc;
             Object.assign(card.dataset, {
                 lightboxImage: '',
                 imageId: String(index + 1),
@@ -517,6 +634,7 @@ License: MIT License (see LICENSE file in repository)
                 ]),
             });
             if (progressive) card.dataset.pageUrl = `/fixture/photo/${index + 1}`;
+            if (mode === 'adaptive') card.dataset.descriptionEditEnabled = '1';
             card.textContent = `Photo ${index + 1}`;
             document.querySelector('#cards').append(card);
             return card;
@@ -527,10 +645,13 @@ License: MIT License (see LICENSE file in repository)
         await waitFor(() => shows(firstCard, reportHighDynamicRange ? firstCard.dataset.fullSrc : firstCard.dataset.previewSrc),
             'initial source selected for the reported display capability');
         await waitFor(() => !box.classList.contains('is-initial-loading'), 'initial photo presentation settled');
-        firstPresentationSettledAt = performance.now();
         const ordinary = snapshot(liveImage());
         const openingEventsBeforeNavigation = photoOpenEvents.map(event => [...event]);
-        if (neighbors) {
+        if (mode === 'fullscreen-ready-hdr') {
+            await verifyFullscreenReadyHdr(cards);
+        } else if (mode === 'adaptive') {
+            await verifyAdaptiveNavigation(cards);
+        } else if (neighbors) {
             await verifyNeighborTransfers(cards);
         } else if (nativeProgress) {
             const first = cards[startIndex];
@@ -606,6 +727,91 @@ License: MIT License (see LICENSE file in repository)
         result.textContent = `BROWSER FAIL: ${error.message || error}\n${error.stack || ''}`;
     }
 
+    /**
+     * Compare a manual native-fullscreen original fade to the slideshow paint contract.
+     * @param {HTMLAnchorElement[]} cards Ordered HDR originals with the last neighbor held.
+     * @returns {Promise<void>} Resolves after checking original identity and progress paint before, during and after the fade.
+     */
+    async function verifyFullscreenReadyHdr(cards) {
+        const [first, target, pending] = cards;
+        const progress = qualityProgress();
+        result.dataset.hdrInput = 'fullscreen';
+        await waitFor(async () => document.fullscreenElement === box
+            && progress.querySelector('.lightbox-quality-neighbor[data-state="ready"]')
+            && getComputedStyle(progress).display !== 'none'
+            && (await mediaGate('hdr-pending', pending.dataset.fullSrc)).pending === 1,
+        'target original is decoded while the other neighbor keeps the meter visible');
+        const readyRequestCount = (await mediaGate('hdr-count', target.dataset.fullSrc)).count;
+        check(readyRequestCount === 1, 'The ready target must already own exactly one response');
+        const eventStart = lifecycle().events.at(-1)?.at_ms || 0;
+        click('next');
+        await waitFor(() => transitionImage()?.classList.contains('is-visible'), 'manual original fade starts');
+        const incoming = transitionImage();
+        check(shows(first, first.dataset.fullSrc) && lightboxImageSource(incoming) === target.dataset.fullSrc
+            && getComputedStyle(incoming).opacity === '1' && getComputedStyle(incoming).mixBlendMode === 'normal',
+        'The manual fade must compose the same two opaque originals as slideshow');
+        check(getComputedStyle(progress).display === 'none',
+            'The manual original fade must exclude the transfer meter from its outgoing stage, just like slideshow');
+        await waitFor(() => liveImage() === incoming && shows(target, target.dataset.fullSrc)
+            && getComputedStyle(progress).display !== 'none',
+        'commit retains the decoded node and restores the active neighbor meter');
+        const presentations = lifecycle().events.filter(event => event.at_ms >= eventStart
+            && event.index === cards.indexOf(target) && event.type === 'presentation_prepared');
+        check(presentations.length === 1 && presentations[0].full_source
+            && (await mediaGate('hdr-count', target.dataset.fullSrc)).count === readyRequestCount
+            && (await mediaGate('hdr-pending', pending.dataset.fullSrc)).pending === 1,
+        'Only the decoded original is presented and the rest of the preload window stays active');
+
+        const decode = holdDecodedSource(pending.dataset.fullSrc);
+        const releaseDuringFade = query.has('duringFade');
+        let previewCover = null;
+        let previewRevealed = false;
+        const observer = new MutationObserver(() => {
+            const cover = transitionImage();
+            if (!releaseDuringFade && !previewCover && cover?.dataset.lightboxImageId === pending.dataset.imageId
+                && cover.dataset.lightboxFullSource === '0') {
+                previewCover = cover;
+                decode.release();
+            }
+            if (previewCover?.classList.contains('is-visible')) previewRevealed = true;
+        });
+        try {
+            await mediaGate('release-hdr', pending.dataset.fullSrc);
+            await waitFor(decode.entered, 'neighbor original awaits native decode acknowledgement');
+            observer.observe(box, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
+            click('next');
+            if (releaseDuringFade) {
+                await waitFor(() => transitionImage()?.dataset.lightboxFullSource === '0'
+                    && transitionImage().classList.contains('is-visible')
+                    && Number(getComputedStyle(outgoingStage()).opacity) < 1,
+                'the pending original first enters as a fading preview');
+                previewCover = transitionImage();
+                const fadingLayer = outgoingStage();
+                const fade = fadingLayer.getAnimations().find(animation => animation.transitionProperty === 'opacity');
+                check(Boolean(fade), 'the preview is part of an owned outgoing opacity transition');
+                decode.release();
+                await waitFor(() => transitionImage() === decode.node(), 'decoded original takes over the running fade');
+                check(shows(target, target.dataset.fullSrc) && !previewCover.isConnected
+                    && outgoingStage() === fadingLayer && fadingLayer.getAnimations().includes(fade),
+                'The same outgoing original and animation must survive the replacement of the preview cover');
+            }
+            await waitFor(() => liveImage() === decode.node() && shows(pending, pending.dataset.fullSrc),
+                'the just-decoded original wins the preview handoff');
+            check(previewCover && previewRevealed === releaseDuringFade
+                && (await mediaGate('hdr-count', pending.dataset.fullSrc)).count === 1,
+            'The provisional cover must yield at the observed fade phase and reuse the decoded original');
+        } finally {
+            observer.disconnect();
+            decode.release();
+        }
+        click('previous');
+        await waitFor(() => transitionImage()?.classList.contains('is-visible'), 'reverse original fade starts');
+        click('close');
+        check(box.hidden && !transitionImage() && !box.classList.contains('is-fullscreen-original-fade'),
+            'Closing must end the reverse fade and clear its paint state');
+        result.textContent = 'BROWSER PASS: manual fullscreen uses the slideshow original composition contract.';
+    }
+
     /** Observe the same origin-backed node through a held automatic or windowed handoff.
      * @param {HTMLAnchorElement} first Photo whose committed original must stay visible.
      * @param {HTMLAnchorElement} target Other gain-map JPEG used for the transition.
@@ -617,19 +823,27 @@ License: MIT License (see LICENSE file in repository)
         const outgoing = liveImage();
         const originalPath = new URL(target.dataset.fullSrc, location.href).pathname;
         try {
-            await waitFor(() => performance.now() - firstPresentationSettledAt > rapidNavigationWindowMs,
-                'isolated original handoff');
+            if (!automatic) {
+                const previewPath = new URL(target.dataset.previewSrc, location.href).pathname;
+                await waitFor(() => lifecycle().events.some(event =>
+                    event.type === 'image_load_complete' && event.source === previewPath),
+                'windowed target preview reaches the cache before manual navigation');
+            }
             click(automatic ? 'slideshow' : 'next');
             await waitFor(async () => (await mediaGate('hdr-pending', target.dataset.fullSrc)).pending === 1,
                 'shared original response is held');
             if (automatic) {
                 await waitFor(() => box.classList.contains('is-navigation-loading'),
                     'slideshow interval elapsed while the original is held');
+            } else {
+                await waitForPreviewWithHeldFull(target);
             }
             await mediaGate('release-hdr', target.dataset.fullSrc);
             await waitFor(gate.entered, 'the requested original reaches native decode');
-            check(liveImage() === outgoing && shows(first, first.dataset.fullSrc) && !transitionImage(),
-                'Pending original preparation must keep the previous original visible');
+            check(!transitionImage() && (automatic
+                ? liveImage() === outgoing && shows(first, first.dataset.fullSrc)
+                : shows(target, target.dataset.previewSrc)),
+            'An original awaiting decode keeps the current playback frame or manual target preview');
         } finally {
             gate.release();
         }
@@ -640,6 +854,10 @@ License: MIT License (see LICENSE file in repository)
         const entering = snapshot(transitionImage());
         check(entering.source === originalPath && entering.opacity === 1 && entering.blend === 'normal',
             'The incoming gain-map JPEG uses the opaque layer throughout the fade');
+        if (automatic) {
+            check(getComputedStyle(qualityProgress()).display === 'none',
+                'The slideshow original fade keeps transfer meters out of its outgoing stage');
+        }
         await waitFor(() => shows(target, target.dataset.fullSrc) && !transitionImage(), 'prepared original is installed');
         const installed = snapshot(liveImage());
         check(liveImage() === gate.node() && installed.rect.every(
@@ -724,7 +942,7 @@ License: MIT License (see LICENSE file in repository)
                 click('next');
                 const label = `${Math.floor(100 * chunk.offset / chunk.total)}%`;
                 await waitFor(() => originalReady(next) && !transitionImage() && percent() === label,
-                    'constrained foreground adopts the existing HTTP warm');
+                    'constrained foreground keeps its image when the target preview is unavailable');
                 const partial = await transfers(following);
                 check(partial.length === 1 && !partial[0].aborted && partial[0].bytes === chunk.offset,
                     'Adoption must preserve the open HTTP warm response and its sample');
@@ -793,7 +1011,7 @@ License: MIT License (see LICENSE file in repository)
                 'received byte sample on the speculative track');
             const shared = lifecycle().shared_pending_flights;
             click('next');
-            await waitFor(() => originalReady(next) && !transitionImage() && percent() === label,
+            await waitFor(() => shows(following, following.dataset.previewSrc) && !transitionImage() && percent() === label,
                 'adopted progress sample before any further bytes arrive');
             check(lifecycle().shared_pending_flights > shared, 'Foreground must join the existing flight');
             const partial = await transfers(following);
@@ -803,8 +1021,9 @@ License: MIT License (see LICENSE file in repository)
             try {
                 await release(following);
                 await waitFor(decode.entered, 'completed transfer held at native decode');
-                check(originalReady(next) && !transitionImage() && box.classList.contains('is-quality-loading'),
-                    'Complete bytes leave the outgoing original in place until the target is decoded');
+                check(shows(following, following.dataset.previewSrc)
+                    && !transitionImage() && box.classList.contains('is-quality-loading'),
+                    'Complete bytes leave the target preview in place until its original is decoded');
                 check((await transfers(distant)).length === 0,
                     'The rebased neighbor must wait while the adopted foreground original is decoding');
             } finally {
@@ -913,14 +1132,13 @@ License: MIT License (see LICENSE file in repository)
     async function verifyFullTransition(cards, ordinary, openingEventsBeforeNavigation,
         manualOptions, manualDurationIndex) {
         const nextCard = cards[startIndex === 0 ? 1 : 0];
-        if (mode === 'warm') {
+        const skipMotion = mode === 'zero' || reduceMotion;
+        if (mode === 'warm' || skipMotion) {
             const fullPath = new URL(nextCard.dataset.fullSrc, location.href).pathname;
             await waitFor(() => lifecycle().events.some(event =>
                 event.type === 'image_load_complete' && event.source === fullPath),
             'production adjacent original decode before navigation');
         }
-        await waitFor(() => performance.now() - firstPresentationSettledAt > rapidNavigationWindowMs,
-            'isolated fullscreen step outside the rapid-navigation window');
         const before = snapshot(liveImage());
         const startedAt = performance.now();
         box.querySelector('[data-lightbox-action="next"]').click();
@@ -1056,10 +1274,10 @@ License: MIT License (see LICENSE file in repository)
             && item.incoming.source !== `/__lightbox_hdr_media/${expectedFinalKind}.jpg`)) {
             throw new Error(`Transition must use the exact FULL source, never the SDR preview: ${JSON.stringify(data)}`);
         }
-        if (mode === 'zero' && observations.some(item => item.incoming)) {
-            throw new Error(`Zero-duration manual transition must not retain an animation cover: ${JSON.stringify(data)}`);
+        if (skipMotion && observations.some(item => item.incoming)) {
+            throw new Error(`Off and reduced motion must bypass the animation cover: ${JSON.stringify(data)}`);
         }
-        if (mode !== 'zero' && reportHighDynamicRange) {
+        if (!skipMotion && reportHighDynamicRange) {
             const animated = observations.filter(item => item.incoming && item.outgoing);
             if (!data.dynamicRangeQuery || animated.length < 2
                 || animated.some(item => item.incoming.opacity !== 1

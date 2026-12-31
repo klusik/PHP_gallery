@@ -67,7 +67,7 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
 </div>
 <script type="module">
     import {setupGalleryLightbox, teardownGalleryLightbox}
-        from '../../public/assets/gallery-modules/lightbox.js?v=20261229-lightbox-original-handoff';
+        from '../../public/assets/gallery-modules/lightbox.js?v=20261231-fullscreen-handoff';
 
     // Bound asynchronous fixture checkpoints, independently of slideshow speed.
     // Type: number. Units: milliseconds. Scope: one fixture checkpoint.
@@ -94,6 +94,7 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
     const pixels = new URL(location.href).searchParams.has('pixels');
     const nativeFullscreen = new URL(location.href).searchParams.has('native');
     const smart = new URL(location.href).searchParams.has('smart');
+    const touch = new URL(location.href).searchParams.has('touch');
     // Keep the production fade watchdog beyond two awaited screenshot captures.
     // Type: number. Units: milliseconds. Scope: the pixel-comparison fixture.
     // Consumers: the slideshow timing reader and paused CSS animation probes.
@@ -105,7 +106,7 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
         request: null,
     };
     window.lightboxFullscreenAttemptDiagnostics = fullscreenAttemptDiagnostics;
-    if (new URL(location.href).searchParams.has('touch')) {
+    if (touch) {
         Object.defineProperty(navigator, 'maxTouchPoints', {value: 2, configurable: true});
         Object.defineProperty(navigator, 'userAgent', {value: 'Fixture Mobile', configurable: true});
     }
@@ -648,6 +649,29 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
         }
     }
 
+    /**
+     * Exercise the real mobile swipe handlers after stopping slideshow playback.
+     * @param {HTMLAnchorElement[]} targets Consecutive photos in the fixture order.
+     * @returns {Promise<void>} Resolves after the accepted gesture presents its neighbor.
+     */
+    async function checkMobileSwipe(targets) {
+        await openCard(targets[0]);
+        const stage = viewer.querySelector('[data-lightbox-stage]');
+        const rect = stage.getBoundingClientRect();
+        const start = new Touch({identifier: 1, target: stage,
+            clientX: rect.x + rect.width * 0.75, clientY: rect.y + rect.height / 2});
+        const end = new Touch({identifier: 1, target: stage,
+            clientX: rect.x + rect.width * 0.25, clientY: start.clientY});
+        stage.dispatchEvent(new TouchEvent('touchstart', {touches: [start], bubbles: true, cancelable: true}));
+        stage.dispatchEvent(new TouchEvent('touchmove', {touches: [end], bubbles: true, cancelable: true}));
+        check(viewer.classList.contains('is-swipe-dragging'), 'the active gesture must still drag the photo');
+        stage.dispatchEvent(new TouchEvent('touchend', {changedTouches: [end], bubbles: true, cancelable: true}));
+        check(viewer.style.getPropertyValue('--lightbox-swipe-x') === '0px',
+            'release must clear drag feedback before the photo transition');
+        await waitFor(() => viewer.querySelector('[data-lightbox-img]')
+            ?.dataset.lightboxImageId === targets[1].dataset.imageId);
+    }
+
     const cards = [
         makeCard(1, {x: 256, y: 72, width: 768, height: 576}),
         makeCard(2, {x: 0, y: 90, width: 1280, height: 540}),
@@ -682,6 +706,7 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
         startShellObservation();
         if (pixels) {
             await checkSlideshowPixels(pixelTargets);
+            if (touch) await checkMobileSwipe(pixelTargets);
             check(errors.length === 0, `browser errors: ${errors.join('; ')}`);
             result.textContent = 'BROWSER PASS: cropped/original slideshow pixel checkpoints.';
         } else if (preview) {

@@ -916,6 +916,11 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 .lightbox.is-navigation-error:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress {
     display: grid;
 }
+/* A direct original fade uses the same photo-only stage as playback.
+   The accessible status and preload owners stay active. */
+.lightbox.is-fullscreen-original-fade .lightbox-stage-link.is-underlay-outgoing > .lightbox-quality-progress {
+    display: none;
+}
 .lightbox.is-navigation-error .lightbox-quality-progress-track {
     opacity: 0.42;
 }

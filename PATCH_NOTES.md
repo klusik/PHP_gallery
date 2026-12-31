@@ -1,5 +1,50 @@
 # Patch notes
 
+## Version 1.17.3
+
+This patch made manual Lightbox browsing more responsive in the windowed and
+fullscreen viewers while preserving smooth transitions to full-size photos.
+
+### Highlights
+
+#### Lightbox browsing
+
+- Switched directly to a decoded full-size photo when ready. When the original
+  is still decoding, the Lightbox shows the ready thumbnail and promotes the
+  current photo when its original becomes ready. Rapid steps between thumbnails
+  are immediate.
+  [Issue #740](https://github.com/klusik/PHP_gallery/issues/740)
+- Matched the photo stage used by manual fullscreen mode F to slideshow mode
+  S. A decoded original can take over the incoming preview during the same
+  fade, avoiding a second fade through the thumbnail in that case.
+  [Issue #740](https://github.com/klusik/PHP_gallery/issues/740)
+
+### Technical Details
+
+#### Frontend
+
+- Updated `public/assets/gallery-modules/lightbox.js` and
+  `public/assets/styles/lightbox.css` to select fades from the visible variant
+  and native decode readiness. New navigation cancels superseded transitions,
+  and the current photo continues to share bounded neighbor preloading.
+
+#### Tests
+
+- Extended `tests/lightbox_race_browser_test.mjs` and
+  `tests/fixtures/lightbox_hdr_transition.html` to exercise the transition
+  matrix, controlled decode timing, reverse navigation, fullscreen changes and
+  request reuse.
+- Updated `tests/winapp_overlay_browser_test.mjs` to confirm that the pinned
+  test page has opened before checking its widgets.
+
+### User Impact
+
+#### For visitors and administrators
+
+- Manual gallery browsing responds immediately between ready thumbnails and
+  retains the configured motion for full-size photo transitions. Reduced
+  motion continues to apply.
+
 ## Version 1.17.2
 
 This maintenance release improves the reliability of Chromium test runs and

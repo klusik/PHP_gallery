@@ -210,15 +210,15 @@ foreach ([
 lightbox_zoom_integration_assert(
     str_contains(
         $publicEntrypointSource,
-        'lightbox-deferred.js?v=20261229-lightbox-original-handoff',
+        'lightbox-deferred.js?v=20261231-fullscreen-handoff',
     )
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261229-lightbox-original-handoff',
+            'lightbox-deferred.js?v=20261231-fullscreen-handoff',
         )
         && str_contains(
             $mountedPanelSource,
-            'lightbox-deferred.js?v=20261229-lightbox-original-handoff',
+            'lightbox-deferred.js?v=20261231-fullscreen-handoff',
         ),
     'Public entrypoints and mounted panel refresh must share the same deferred lightbox module.',
 );
