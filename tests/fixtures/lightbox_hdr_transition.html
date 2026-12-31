@@ -751,7 +751,14 @@ License: MIT License (see LICENSE file in repository)
             check(before.live.id === after.live.id && before.incoming.id === after.incoming?.id
                 && Math.abs(before.live.opacity - after.live.opacity) <= interruptionTolerance,
             `Interrupt must retain the outgoing frame: ${before.live.opacity} -> ${after.live.opacity}`);
-            await frame();
+            // Capture and assert both post-interrupt samples implicated in the baseline.
+            const interruptedFrameCount = 2;
+            for (let sample = 0; sample < interruptedFrameCount; sample += 1) {
+                await frame();
+                check(liveImage()?.dataset.lightboxImageId !== String(before.live.id)
+                    || +getComputedStyle(box.querySelector('[data-lightbox-stage]')).opacity < 1,
+                'The superseded stage must not become fully opaque in an early frame');
+            }
             await shot('after');
             if (auditHeld === 3) {
                 await waitFor(() => shows(c, c.dataset.previewSrc), 'C preview committed');
@@ -836,7 +843,8 @@ License: MIT License (see LICENSE file in repository)
         if (auditVisual || auditNetwork) kinds.splice(0, kinds.length, ...Array(auditVisual ? 3 : 16).fill('hdr'));
         if (neighbors) kinds.push('sdr', 'hdr', 'sdr', 'hdr');
         document.querySelector('[data-lightbox-config]').dataset.lightboxTotal = String(kinds.length);
-        if (mode === 'progressive' || mode === 'slideshow') {
+        if (mode === 'progressive' || mode === 'slideshow'
+            || (mode === 'fullscreen-ready-hdr' && query.has('duringFade'))) {
             box.dataset.lightboxSlideshowEnabled = '1';
             box.querySelector('[data-lightbox-action="slideshow"]').hidden = false;
         }
@@ -1050,10 +1058,107 @@ License: MIT License (see LICENSE file in repository)
         }
         click('previous');
         await waitFor(() => transitionImage()?.classList.contains('is-visible'), 'reverse original fade starts');
+        if (releaseDuringFade) {
+            await verifyInterruptedFullscreenFades(first, target, pending);
+        }
         click('close');
         check(box.hidden && !transitionImage() && !box.classList.contains('is-fullscreen-original-fade'),
             'Closing must end the reverse fade and clear its paint state');
+        if (releaseDuringFade) {
+            first.click();
+            await waitFor(() => shows(first, first.dataset.fullSrc) && !transitionImage(), 'reopened original stage');
+            check(lifecycle().presentation_surfaces === 1, 'Reopen owns one fresh presentation stage');
+            click('close');
+            check(lifecycle().presentation_surfaces === 0, 'Close releases all presentation stages');
+        }
         result.textContent = 'BROWSER PASS: manual fullscreen uses the slideshow original composition contract.';
+    }
+
+    /**
+     * Retarget a manual blend to a third photo and back to the original live one.
+     * @param {HTMLAnchorElement} first Prepared third photo and later reversal target.
+     * @param {HTMLAnchorElement} target Prepared middle photo.
+     * @param {HTMLAnchorElement} third Prepared photo selected immediately before Play.
+     * @returns {Promise<void>} Checks the carried composition, fresh target and bounded reuse.
+     */
+    async function verifyInterruptedFullscreenFades(first, target, third) {
+        // Type: number. Units: opacity fraction. Scope: immediate style read in this fixture.
+        // Consumers: sampleInterruptedComposition(). Rationale: allow clock rounding while
+        // detecting restoration of the outgoing photo or loss of the backing node.
+        const tolerance = 0.02;
+        const midFade = () => {
+            const outgoing = outgoingStage();
+            const opacity = outgoing ? Number(getComputedStyle(outgoing).opacity) : 1;
+            return opacity > 0.20 && opacity < 0.65;
+        };
+        /** Verify that the input task and next sampled frame keep the outgoing composition.
+         * @param {string} direction Navigation button action.
+         * @returns {Promise<void>} Resolves after the first frame of the new navigation.
+         */
+        async function sampleInterruptedComposition(direction) {
+            const stage = outgoingStage();
+            const outgoing = liveImage();
+            const backing = transitionImage();
+            const before = Number(getComputedStyle(stage).opacity);
+            const intended = lifecycle().current_index + (direction === 'next' ? 1 : -1);
+            click(direction);
+            check(lifecycle().current_index === intended, 'Navigation must own the latest index in the input task');
+            const after = Number(getComputedStyle(stage).opacity);
+            check(liveImage() === outgoing && transitionImage() === backing
+                && Math.abs(before - after) <= tolerance,
+            `Interrupt must retain the outgoing frame: ${before} -> ${after}`);
+            // Check both frame positions where the baseline exposed the stale stage.
+            const staleFrameSamples = 2;
+            for (let sample = 0; sample < staleFrameSamples; sample += 1) {
+                await frame();
+                check(liveImage() !== outgoing || Number(getComputedStyle(stage).opacity) < 1,
+                    'The abandoned fade must not restore its outgoing photo for a frame');
+                check(lifecycle().presentation_surfaces <= 2, 'The retarget uses only two image surfaces');
+                check(box.dataset.currentImageId === liveImage().dataset.lightboxImageId,
+                    'The live stage and committed metadata retain the same owner');
+            }
+        }
+
+        await waitFor(midFade, 'third-source retarget at intermediate opacity');
+        await sampleInterruptedComposition('previous');
+        await waitFor(() => shows(first, first.dataset.fullSrc) && !transitionImage(), 'third original settles');
+        click('next');
+        await waitFor(midFade, 'reverse at intermediate opacity');
+        await sampleInterruptedComposition('previous');
+        await waitFor(() => shows(first, first.dataset.fullSrc) && !transitionImage(), 'reversal settles on first original');
+        click('next');
+        await waitFor(midFade, 'repeat retarget at intermediate opacity');
+        await sampleInterruptedComposition('previous');
+        click('next');
+        check(lifecycle().current_index === 1, 'A repeated input replaces the pending reversal');
+        await waitFor(() => shows(target, target.dataset.fullSrc) && !transitionImage(), 'latest repeated input settles');
+        click('previous');
+        await waitFor(midFade, 'partial fade before playback');
+        third.click();
+        click('slideshow');
+        await waitFor(() => shows(third, third.dataset.fullSrc) && !transitionImage()
+            && box.classList.contains('is-slideshow'), 'Play adopts the newest prepared target');
+        check(!box.classList.contains('is-navigation-error'), 'Playback cannot publish a retired navigation failure');
+        click('slideshow');
+        check(document.fullscreenElement === box && !box.classList.contains('is-slideshow'),
+            'Stopping playback leaves the native manual fullscreen viewer active');
+        click('previous');
+        await waitFor(midFade, 'partial fade before native exit race');
+        click('previous');
+        await waitFor(() => shows(first, first.dataset.fullSrc) && transitionImage(),
+            'new stage owns the prepared original while it fades in');
+        await document.exitFullscreen();
+        await waitFor(() => !box.classList.contains('is-fullscreen') && !transitionImage(),
+            'native exit settles the retargeted original and clears the backing');
+        check(shows(first, first.dataset.fullSrc) && lifecycle().presentation_surfaces === 1,
+            'Native exit retains the original and releases its backing layer');
+
+        box.requestFullscreen = () => Promise.reject(new Error('Use production CSS fullscreen fallback'));
+        click('fullscreen');
+        await waitFor(() => box.classList.contains('is-css-fullscreen') && shows(first, first.dataset.fullSrc),
+            'manual fullscreen can be entered again');
+        click('next');
+        await waitFor(midFade, 'partial fade before viewer close');
     }
 
     /** Observe the same origin-backed node through a held automatic or windowed handoff.

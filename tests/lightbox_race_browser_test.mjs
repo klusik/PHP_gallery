@@ -769,6 +769,7 @@ try {
         await mkdir(output, {recursive: true});
         const baseUrl = `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?benchmark_token=lightbox-hdr-fixture`;
         const cases = [
+            {case: 'permanent-regression', mode: 'fullscreen-ready-hdr', dynamicRange: 'high', duringFade: '1'},
             {case: 'ready-c', mode: 'audit-visual', steps: '2,3', readyC: '1'},
             {case: 'forward', mode: 'audit-visual', steps: '2,3'},
             {case: 'reverse', mode: 'audit-visual', steps: '2,1'},
@@ -830,8 +831,10 @@ try {
                                     }
                                     if (state.result.startsWith('BROWSER FAIL')) throw new Error(state.result);
                                     if (state.result.startsWith('BROWSER PASS')) {
-                                        await writeFile(path.join(output, `${scenario.case}.json`),
-                                            JSON.stringify(await evaluate('window.lightboxAuditEvidence')));
+                                        if (scenario.mode.startsWith('audit-')) {
+                                            await writeFile(path.join(output, `${scenario.case}.json`),
+                                                JSON.stringify(await evaluate('window.lightboxAuditEvidence')));
+                                        }
                                         console.log(scenario.case, state.result);
                                         passed = true;
                                         break;
