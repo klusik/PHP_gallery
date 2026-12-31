@@ -15,7 +15,11 @@ import path from 'node:path';
 import os from 'node:os';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
-const [directory, token, executable] = process.argv.slice(2);
+const [directory, token, executable, remainingMs] = process.argv.slice(2);
+const browserDeadline = performance.now() + Number(remainingMs);
+if (!Number.isSafeInteger(Number(remainingMs)) || Number(remainingMs) <= 0) {
+    throw new Error('Invalid Gallery browser lifecycle budget');
+}
 try {
     if (!/^[a-f0-9]{24}$/.test(token || '')) throw new Error('Invalid owned fixture identity');
     const actual = await realpath(directory);
@@ -32,11 +36,9 @@ try {
     // Consumers: runHeadlessBrowserFixture() result poller.
     // Rationale: Run 38110623103 reached the 260-second result deadline and used about 7 seconds for outer browser/test cleanup; a 280-second window adds time while retaining 20 seconds within the registered 300-second PHP child budget.
     const workflowBrowserTimeoutMs = 280000;
-    // Chromium launchers may exit before their actual browser process on Windows.
-    // The owned DevTools session closes the real browser and its cache-holding children.
     const {download: expectedDownload} = JSON.parse(await readFile(path.join(actual, 'browser-log-records.json'), 'utf8'));
     const {result: marker, timeoutDetail, download} = await runHeadlessBrowserFixture(executable, `${url}/__workflow_${token}`,
-        'workflow-browser-profile-', {timeoutMs: workflowBrowserTimeoutMs,
+        'workflow-browser-profile-', {timeoutMs: workflowBrowserTimeoutMs, deadline: browserDeadline,
             clipboardAccess: true,
             downloadName: 'php-gallery-logs-filtered.txt',
             timeoutExpression: 'JSON.stringify({stage:window.__galleryWorkflowStage||"missing",readyState:document.readyState})',

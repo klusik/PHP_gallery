@@ -79,8 +79,8 @@ interruption and durable continuation under the
 
 - Use `tests/support/headless_browser_fixture.mjs` for every owned headless
   Chromium journey, including audits and benchmarks. Never add a DevTools
-  launcher. Keep shared endpoint-file verification, loopback protocol,
-  monotonic phase deadlines, bounded close, exact process-tree cleanup and
+  launcher. Keep spawn-owned DevTools descriptors, loopback HTTP, monotonic
+  phase deadlines, bounded close, exact process-tree cleanup and
   disposable profiles. Preserve native input and caller assertions.
 - For external phases such as GeckoDriver session creation, emit
   `BROWSER PHASE <lowercase-stage>` before awaiting. Persist the last step in

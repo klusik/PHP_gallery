@@ -206,7 +206,7 @@ try {
                 Math.max(1000, availableBudgetMs - startupTimeoutMs - interactionTimeoutMs - WEBSITE_CLEANUP_RESERVE_MS));
             const result = await runHeadlessBrowserFixture(executable,url,'website-fixture-',{
                 identity: 'website-' + page.replace(/[^a-z0-9-]/gi, '-') + '-' + width,
-                startupTimeoutMs, interactionTimeoutMs,
+                startupTimeoutMs, interactionTimeoutMs, deadline: websiteDeadline,
                 timeoutMs: resultTimeoutMs,
                 diagnosticState: () => journeyState,
                 viewport:{width,height:900}, readResult:async () => marker,
@@ -332,5 +332,8 @@ try {
     ].sort(),'Every requested desktop/mobile screenshot must be retained.');
     console.log('PASS website-only artifact; release-bound README, patch notes and four PDFs; eight project routes with production canonical/alternate/Open Graph URLs; desktop/390px/320px layouts; native no-script tabs/language navigation; both palettes; original captures, modal arrows/Escape/focus and source links.');
 } finally {
-    await new Promise(done => server.close(done));
+    await new Promise(done => {
+        server.close(done);
+        server.closeAllConnections();
+    });
 }

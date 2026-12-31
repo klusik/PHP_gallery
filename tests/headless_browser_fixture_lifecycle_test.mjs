@@ -3,18 +3,19 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: tests/headless_browser_fixture_lifecycle_test.mjs
  * Module Type: Regression Test
- * Purpose: Fault-inject owned browser process-tree shutdown and graceful-close failure.
+ * Purpose: Fault-inject the owned Chromium pipe, fixture phases and process-tree cleanup.
  * Responsibilities:
- *   - Prove exact child/descendant escalation and preserve teardown classification.
+ *   - Exercise phase ownership, request framing, terminal outcomes and exact process settlement.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {spawn} from 'node:child_process';
-import {chmod, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
+import {chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {
     captureOwnedProcessTree, closeOwnedBrowser, terminateOwnedProcessTree,
     browserFailureCategory, runHeadlessBrowserFixture,
@@ -51,13 +52,28 @@ const PROCESS_POLL_MS = 25;
 const RENDERER_DRAIN_MS = 150;
 
 /**
- * Place the first CDP response beyond the original shared startup deadline.
- * Type: integers. Units: milliseconds. Scope: synthetic late endpoint fixture.
- * Consumers: delayed endpoint advertisement, startup bound and first response.
- * Rationale: exercise independent protocol readiness without spending a full browser startup budget.
+ * Bound slow fault injections and leave room for their actual process teardown.
+ * Type: integer. Units: milliseconds. Scope: one injected startup or result wait.
+ * Consumers: runHeadlessBrowserFixture() startup and terminal-marker deadlines.
+ * Rationale: exercise the legitimate minimum fixture budget without a long audit child.
  */
-const LATE_STARTUP = Object.freeze({endpoint: 800, deadline: 2000, response: 1450});
-
+const FAULT_DEADLINE_MS = 1000;
+/**
+ * Delay a successful target response past the original startup window.
+ * Type: integer. Units: milliseconds. Scope: one fake browser Target.getTargets reply.
+ * Consumers: the delayed readiness fault mode.
+ * Rationale: a responsive pipe must retain a separate bounded target readiness window.
+ */
+const LATE_TARGET_MS = 1100;
+/**
+ * Bound the complete slowest fault including verified process escalation.
+ * Type: integer. Units: milliseconds. Scope: each owned synthetic Chromium lifecycle.
+ * Consumers: runFault() time assertion.
+ * Rationale: allow the established cleanup reserve and startup observation, within the registered 30-second test.
+ */
+const MAXIMUM_FAULT_MS = 14000;
+const repositoryCache = fileURLToPath(new URL('../cache/', import.meta.url));
+await mkdir(repositoryCache, {recursive: true});
 const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'php-gallery-browser-owner-'));
 const childPidFile = path.join(temporaryRoot, 'child.pid');
 const childReadyFile = path.join(temporaryRoot, 'child.ready');
@@ -138,7 +154,7 @@ async function startDrainingProcessTree() {
     const parentSource = [
         "const {spawn} = require('node:child_process');",
         "const fs = require('node:fs');",
-        `const child = spawn(process.execPath, ['-e', ${JSON.stringify(childSource)}], {stdio: 'ignore'});`,
+        `const child = spawn(process.execPath, ['-e', ${JSON.stringify(childSource)}], {stdio: ['ignore', 'ignore', 2]});`,
         `const timer = setInterval(() => {`,
         `    if (!fs.existsSync(${JSON.stringify(childReadyFile)})) return;`,
         "    clearInterval(timer);",
@@ -149,7 +165,7 @@ async function startDrainingProcessTree() {
         "    process.exit(0);",
         "});",
     ].join('\n');
-    const parent = spawn(process.execPath, ['-e', parentSource], {stdio: ['pipe', 'ignore', 'ignore']});
+    const parent = spawn(process.execPath, ['-e', parentSource], {stdio: ['pipe', 'ignore', 'pipe']});
     const exit = once(parent, 'exit').then(([code]) => code);
     exit.catch(() => {});
     return {parent, exit, childPid: await waitForChildPid()};
@@ -164,90 +180,189 @@ try {
     await assert.rejects(runHeadlessBrowserFixture('/php-gallery-missing-chromium',
         'http://127.0.0.1:1/', 'fixture-fault-', {identity: 'spawn-failure', startupTimeoutMs: 1000}),
     error => browserFailureCategory(error, 'startup') === 'dependency');
-    await assert.rejects(runHeadlessBrowserFixture(process.execPath,
-        'http://127.0.0.1:1/', 'fixture-fault-', {identity: 'early-exit', startupTimeoutMs: 1000}),
-    /exited before debugging endpoint/);
+    await assert.rejects(runHeadlessBrowserFixture(process.execPath, 'http://127.0.0.1:1/', 'fixture-fault-',
+        {deadline: performance.now()}), /has no startup budget/,
+    'An exhausted absolute deadline cannot start a fresh phase or allocate a profile.');
     if (process.platform !== 'win32') {
         const fakeChromium = path.join(temporaryRoot, 'fake-chromium.mjs');
-        await writeFile(fakeChromium, [
-            '#!/usr/bin/env node',
-            "import {writeFileSync} from 'node:fs';",
-            "import path from 'node:path';",
-            "const profile=process.argv.find(value=>value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);",
-            "writeFileSync(path.join(profile,'DevToolsActivePort'),'malformed endpoint\\n');",
-            "process.on('SIGTERM',()=>{});setInterval(()=>{},1000);",
-        ].join('\n') + '\n', {mode: 0o700});
-        await chmod(fakeChromium, 0o700);
-        await assert.rejects(runHeadlessBrowserFixture(fakeChromium,
-            'http://127.0.0.1:1/', 'fixture-fault-', {identity: 'malformed-port-file', startupTimeoutMs: 1000}),
-        error => {
-            assert.equal(browserFailureCategory(error, 'startup'), 'startup');
-            assert.match(error.message, /endpoint_file=malformed/);
-            return true;
-        });
-
-        const stalledChromium = path.join(temporaryRoot, 'stalled-chromium.mjs');
         const profileLedger = path.join(temporaryRoot, 'profiles.jsonl');
-        // Real loopback HTTP and WebSocket handshake. Deliberately leave CDP requests unanswered.
-        await writeFile(stalledChromium, [
-            '#!/usr/bin/env node',
-            "import {appendFileSync, writeFileSync} from 'node:fs';",
-            "import {createServer} from 'node:http';",
-            "import {createHash} from 'node:crypto';",
-            "import path from 'node:path';",
-            "const profile=process.argv.find(value=>value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);",
-            "const endpoint='/devtools/browser/stalled';",
-            "const late=path.basename(profile).startsWith('fixture-late-');",
-            "const mismatch=path.basename(profile).startsWith('fixture-mismatch-');",
-            "const advertised=mismatch?'/devtools/browser/foreign':endpoint;",
-            "const server=createServer((_request,response)=>response.end(JSON.stringify({webSocketDebuggerUrl:'ws://127.0.0.1:'+server.address().port+advertised})));",
-            "server.on('upgrade',(request,socket)=>{",
-            "    const key=createHash('sha1').update(request.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');",
-            "    socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: '+key+'\\r\\n\\r\\n');",
-            "    if(late) socket.once('data',()=>{",
-            "        const payload=Buffer.from(JSON.stringify({id:1,error:{code:-32000,message:'Synthetic late CDP response'}}));",
-            `        setTimeout(()=>socket.write(Buffer.concat([Buffer.from([129,payload.length]),payload])),${LATE_STARTUP.response});`,
-            "    });",
-            "    socket.resume();",
-            "});",
-            "server.listen(0,'127.0.0.1',()=>{",
-            `    appendFileSync(${JSON.stringify(profileLedger)}, JSON.stringify({profile, config:process.env.XDG_CONFIG_HOME, cache:process.env.XDG_CACHE_HOME, port:server.address().port})+'\\n');`,
-            "    const announce=()=>writeFileSync(path.join(profile,'DevToolsActivePort'), server.address().port+'\\n'+endpoint);",
-            `    if(late) setTimeout(announce,${LATE_STARTUP.endpoint}); else announce();`,
-            "});",
-        ].join('\n') + '\n', {mode: 0o700});
-        const assertions = ['parallel-a', 'parallel-b'].map(identity => assert.rejects(
-            runHeadlessBrowserFixture(stalledChromium, 'http://127.0.0.1:1/', 'fixture-fault-', {identity}),
-            /\[protocol-timeout\].*Target.getTargets/,
-        ));
-        await Promise.all(assertions);
-        const instances = (await readFile(profileLedger, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-        assert.equal(new Set(instances.map(instance => instance.port)).size, assertions.length);
-        assert.equal(new Set(instances.map(instance => instance.profile)).size, assertions.length);
-        for (const instance of instances) {
+        const source = `#!/usr/bin/env node
+import {appendFileSync, chmodSync, closeSync, mkdirSync, writeSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+import {Socket} from 'node:net';
+import path from 'node:path';
+const profile = process.argv.find(value => value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+const mode = path.basename(profile).split('-')[1];
+appendFileSync(${JSON.stringify(profileLedger)}, JSON.stringify({mode, profile, pid: process.pid,
+    config: process.env.XDG_CONFIG_HOME, cache: process.env.XDG_CACHE_HOME}) + '\\n');
+if (!process.argv.includes('--remote-debugging-pipe') || process.argv.includes('--no-sandbox')) process.exit(2);
+if (mode === 'early') process.exit(1);
+if (mode === 'unavailable') {
+    closeSync(4);
+    setInterval(() => {}, ${FAULT_DEADLINE_MS});
+}
+if (mode === 'broken') {
+    closeSync(3);
+    setInterval(() => {}, ${FAULT_DEADLINE_MS});
+}
+if (mode === 'hung' || mode === 'assertioncleanup') process.on('SIGTERM', () => {});
+if (mode === 'profile') {
+    const locked = path.join(profile, 'locked');
+    mkdirSync(path.join(locked, 'nested'), {recursive: true});
+    chmodSync(locked, 0);
+}
+const input = !['unavailable', 'broken'].includes(mode) && new Socket({fd: 3, readable: true, writable: false}).setEncoding('utf8');
+let buffered = '';
+let origin = '';
+let targetReads = 0;
+const send = value => writeSync(4, JSON.stringify(value) + '\\0');
+input?.on?.('data', chunk => {
+    buffered += chunk;
+    let end;
+    while ((end = buffered.indexOf('\\0')) >= 0) {
+        const {id, method, params, sessionId} = JSON.parse(buffered.slice(0, end));
+        buffered = buffered.slice(end + 1);
+        const respond = result => send({id, sessionId, result});
+        switch (method) {
+            case 'Browser.getVersion':
+                if (mode === 'stall') break;
+                if (mode === 'eof') { closeSync(4); input.destroy(); break; }
+                if (mode === 'malformed') { writeSync(4, '{bad-json}\\0'); break; }
+                // Split one response and combine the suffix with an unrelated notification.
+                writeSync(4, '{"id":');
+                writeSync(4, id + ',"result":{"product":"Chrome/fixture"}}\\0{"method":"Target.targetCreated"}\\0');
+                break;
+            case 'Target.getTargets':
+                if (mode === 'targetlater' && targetReads++ === 0) {
+                    respond({targetInfos: []});
+                } else if (mode === 'late') {
+                    setTimeout(() => respond({targetInfos: [{type: 'page', url: 'about:blank', targetId: 'target'}]}), ${LATE_TARGET_MS});
+                } else respond({targetInfos: [{type: 'page', url: 'about:blank', targetId: 'target'}]});
+                break;
+            case 'Target.attachToTarget': respond({sessionId: 'session'}); break;
+            case 'Page.navigate':
+                origin = new URL(params.url).origin;
+                if (mode === 'navigation') send({method: 'Page.frameNavigated', sessionId,
+                    params: {frame: {url: 'https://outside.invalid/'}}});
+                respond({frameId: 'main'});
+                break;
+            case 'Runtime.evaluate':
+                if (params.expression.includes('readyState')) respond({result: {value: {origin, readyState: 'complete'}}});
+                else if (mode === 'lateinvalid') writeSync(4,
+                    JSON.stringify({id, sessionId, result: {result: {value: 'BROWSER PASS synthetic'}}}) + '\\0{broken}\\0');
+                else if (mode !== 'commandstall') respond({result: {value: 'BROWSER PASS synthetic'}});
+                break;
+            case 'Browser.close':
+                // Chromium can exit successfully without writing its close reply.
+                if (mode.endsWith('orphan')) {
+                    const orphan = spawn(process.execPath, ['-e',
+                        'process.on("SIGTERM",()=>{});process.send("ready");setInterval(()=>{},' + ${FAULT_DEADLINE_MS} + ');'],
+                    {stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: mode === 'detachedorphan'});
+                    orphan.once('message', () => {
+                        appendFileSync(${JSON.stringify(profileLedger)}, JSON.stringify({mode: mode + '-child', pid: orphan.pid}) + '\\n');
+                        process.exit(0);
+                    });
+                } else if (mode !== 'hung' && mode !== 'assertioncleanup') process.exit(0);
+                break;
+            default: respond({});
+        }
+    }
+});
+`;
+        await writeFile(fakeChromium, source, {mode: 0o700});
+
+        /**
+         * Run one real owned test child and assert its final evidence and resource settlement.
+         * @param {string} mode Behavior selected by the exact disposable profile prefix.
+         * @param {string|null} category Failure category, or null for a verified clean result.
+         * @param {{readResult?:function():Promise<string>,interact?:function():Promise<void>}} options Optional fault at the application boundary.
+         * @returns {Promise<void>} Resolves after assertions and disposal of deliberate fault state.
+         */
+        async function runFault(mode, category, options = {}) {
+            const start = performance.now();
+            const run = runHeadlessBrowserFixture(fakeChromium, 'http://127.0.0.1:1/', 'fixture-' + mode + '-',
+                {identity: 'fault-' + mode, startupTimeoutMs: FAULT_DEADLINE_MS, timeoutMs: FAULT_DEADLINE_MS, ...options});
+            let observedError;
+            if (category) {
+                await assert.rejects(run, error => {
+                    observedError = error;
+                    assert.equal(browserFailureCategory(error, 'result'), category, error.message);
+                    return true;
+                });
+            } else {
+                const result = await run;
+                assert.equal(result.exitCode, 0);
+                assert.match(result.result, /^BROWSER PASS\b/);
+            }
+            assert.ok(performance.now() - start < MAXIMUM_FAULT_MS, mode + ' exceeded its owned deadline');
+            const records = (await readFile(profileLedger, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+            const instance = records.find(record => record.mode === mode);
+            assert.ok(instance, mode + ' did not expose its owned identity');
+            await assertProcessSettled(instance.pid);
+            if (mode.endsWith('orphan')) {
+                const orphan = records.find(record => record.mode === mode + '-child');
+                assert.ok(orphan, 'An exact descendant escaped the root before graceful settlement.');
+                await assertProcessSettled(orphan.pid);
+            }
             if (process.platform === 'linux') {
                 assert.equal(instance.config, instance.profile);
                 assert.equal(instance.cache, instance.profile);
             }
-            await assert.rejects(stat(instance.profile), {code: 'ENOENT'});
+            const checkpoint = JSON.parse(await readFile(path.join(repositoryCache, 'test-audit',
+                'browser-fixture-' + path.basename(instance.profile) + '.json'), 'utf8'));
+            assert.equal(checkpoint.stage, 'terminated');
+            assert.equal(checkpoint.transport, 'pipe');
+            assert.equal(checkpoint.process_settled, true);
+            if (mode.endsWith('orphan')) assert.equal(checkpoint.process_exit, 0,
+                'The root exited cleanly before its previously unseen descendant was signaled.');
+            assert.equal(checkpoint.outcome, category ? 'failed' : 'terminal');
+            assert.ok(checkpoint.last_successful_stage);
+            if (mode === 'profile') {
+                assert.equal(checkpoint.profile_removed, false);
+                await chmod(path.join(instance.profile, 'locked'), 0o700);
+                await rm(instance.profile, {recursive: true});
+            } else {
+                assert.equal(checkpoint.profile_removed, true);
+                await assert.rejects(stat(instance.profile), {code: 'ENOENT'});
+            }
+            if (mode === 'assertioncleanup') assert.match(observedError.message, /application.*security assertion failed.*\n.*required escalation/s);
         }
-        await assert.rejects(runHeadlessBrowserFixture(stalledChromium,
-            'http://127.0.0.1:1/', 'fixture-late-', {identity: 'late-cdp', startupTimeoutMs: LATE_STARTUP.deadline}),
-        /Owned Chromium DevTools Target.getTargets failed: Synthetic late CDP response/);
-        await assert.rejects(runHeadlessBrowserFixture(stalledChromium,
-            'http://127.0.0.1:1/', 'fixture-mismatch-', {identity: 'mismatched-endpoint', startupTimeoutMs: LATE_STARTUP.deadline}),
-        /"endpoint_probe":"endpoint-mismatch"/);
+
+        await Promise.all([
+            runFault('early', 'startup'), runFault('unavailable', 'transport'),
+            runFault('broken', 'transport'), runFault('stall', 'protocol-timeout'),
+        ]);
+        await Promise.all([
+            runFault('late', null), runFault('malformed', 'protocol'),
+            runFault('eof', 'transport'), runFault('targetlater', null),
+        ]);
+        await Promise.all([
+            runFault('navigation', 'navigation'), runFault('missing', 'timeout', {readResult: async () => ''}),
+            runFault('commandstall', 'protocol-timeout'), runFault('lateinvalid', 'protocol'),
+        ]);
+        await Promise.all([
+            runFault('normal', null), runFault('hung', 'teardown'),
+            runFault('security', 'application', {interact: async () => assert.fail('security assertion failed')}),
+            runFault('assertioncleanup', 'application', {readResult: async () => 'BROWSER FAIL security assertion failed'}),
+            ...(process.getuid?.() === 0 ? [] : [runFault('profile', 'cleanup')]),
+            ...(process.platform === 'linux' ? [runFault('lateorphan', 'teardown'), runFault('detachedorphan', 'teardown')] : []),
+        ]);
     }
     if (process.platform === 'linux') {
         const draining = await startDrainingProcessTree();
         const drainingSnapshot = await captureOwnedProcessTree(draining.parent);
         assert.ok(drainingSnapshot.has(draining.childPid));
         try {
-            await closeOwnedBrowser(async method => {
+            let closeRequests = 0;
+            const close = () => closeOwnedBrowser(async method => {
+                closeRequests++;
                 assert.equal(method, 'Browser.close');
                 draining.parent.stdin.end('close');
-                return {};
-            }, draining.parent, draining.exit, drainingSnapshot, () => true);
+                throw new Error('Synthetic close response lost before exit event');
+            }, draining.parent, draining.exit, drainingSnapshot);
+            await Promise.all([close(), close()]);
+            await close();
+            assert.equal(closeRequests, 1, 'Overlapping and late shutdown calls share one close request.');
             assert.equal(draining.parent.exitCode, 0);
             await assertProcessSettled(draining.childPid);
         } finally {

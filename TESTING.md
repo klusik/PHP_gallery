@@ -342,13 +342,13 @@ for `latest.md`, `latest.json` and `browser-map.log` while the seven-day
 artifact is available. The runner path is local. Preserve failure evidence
 and repair the underlying cause before requalification.
 
-The owned Chromium probe verifies the private profile's endpoint using
-loopback HTTP and the WebSocket handshake. Renderer attachment and actual
-document readiness retain at least one bounded CDP command window after the
-handshake. Timeout
-evidence identifies the endpoint file, HTTP probe or protocol command that
-stopped advancing. The fixture still verifies the exact target and origin and
-requires a clean process exit and profile cleanup.
+The shared fixture owns Chromium's inherited DevTools pipe. A successful
+`Browser.getVersion` establishes protocol readiness before target attachment
+and loopback document readiness. Its absolute lifecycle deadline reserves
+process and profile cleanup. The PHP audit retains the last child stage on
+watchdog expiry. The registered `headless_browser_fixture_lifecycle_test.mjs`
+injects deterministic transport, result and shutdown faults through the
+same helper. Run it with `node --unhandled-rejections=strict tests/headless_browser_fixture_lifecycle_test.mjs`.
 
 ### Browser observation contract
 

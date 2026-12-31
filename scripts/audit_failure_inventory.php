@@ -162,16 +162,23 @@ function failure_inventory_rows(?array $report, string $path, ?string $root = nu
         $reason = $entry['reason'] ?? $entry['summary'] ?? null;
         $browser = $entry['browser'] ?? [];
         $cause = match (true) {
+            $status === 'TIMEOUT' && $phase !== null
+                && in_array($suite, ['browser-map', 'browser-linking', 'website'], true) => 'outer_watchdog_failure',
             $status === 'TIMEOUT' => 'timeout',
             $status === 'CANCELLED' => 'cancellation',
             in_array($status, ['MISSING', 'INCOMPLETE', 'NOT_RUN'], true) => 'incomplete_evidence',
             in_array($status, ['PASS', 'SKIP'], true) => null,
             ($browser['category'] ?? null) === 'protocol-timeout' => 'protocol_timeout',
             ($browser['category'] ?? null) === 'protocol' => 'protocol_failure',
+            ($browser['category'] ?? null) === 'spawn' => 'spawn_failure',
             ($browser['category'] ?? null) === 'startup' => 'startup_failure',
+            ($browser['category'] ?? null) === 'transport' => 'transport_failure',
+            ($browser['category'] ?? null) === 'navigation' => 'navigation_failure',
+            ($browser['category'] ?? null) === 'application' => 'application_assertion_failure',
+            ($browser['category'] ?? null) === 'cleanup' => 'cleanup_failure',
             ($browser['category'] ?? null) === 'teardown' => 'teardown_failure',
-            ($browser['category'] ?? null) === 'timeout' => 'timeout',
-            ($browser['category'] ?? null) === 'dependency' => 'infrastructure_failure',
+            ($browser['category'] ?? null) === 'timeout' => 'result_timeout',
+            ($browser['category'] ?? null) === 'dependency' => 'dependency_failure',
             in_array($exit, FAILURE_INVENTORY_NATIVE_CRASH_STATUSES, true) => 'native_crash',
             ($entry['permission_refused'] ?? false) === true => 'permission_refusal',
             ($entry['baseline_failure_confirmed'] ?? false) === true => 'baseline_defect',
@@ -382,7 +389,8 @@ function failure_inventory_browser(string $output): array
     }
     $record = json_decode(end($matches[1]), true);
     if (!is_array($record) || !in_array($record['category'] ?? null, [
-        'dependency', 'startup', 'protocol', 'protocol-timeout', 'application', 'timeout', 'teardown',
+        'dependency', 'spawn', 'startup', 'transport', 'protocol', 'protocol-timeout',
+        'navigation', 'application', 'timeout', 'teardown', 'cleanup',
     ], true)) {
         return [];
     }
@@ -391,6 +399,8 @@ function failure_inventory_browser(string $output): array
         'endpoint_state' => $record['endpoint_state'] ?? null,
         'cdp_method' => $record['cdp']['method'] ?? null, 'cdp_state' => $record['cdp']['state'] ?? null,
         'process_exit' => $record['process_exit'] ?? null, 'process_signal' => $record['process_signal'] ?? null,
+        'cleanup_category' => $record['cleanup_category'] ?? null, 'process_settled' => $record['process_settled'] ?? null,
+        'checkpoint' => $record['checkpoint'] ?? null,
     ];
     return array_filter($fields, static fn(mixed $value): bool => is_int($value)
         || is_string($value) && preg_match('/^[a-zA-Z0-9._-]+$/D', $value) === 1);
@@ -429,7 +439,8 @@ function failure_inventory_publish(array $report, string $path): void
                 default => null,
             },
         ];
-        foreach (['category', 'phase', 'endpoint_state', 'cdp_method', 'cdp_state', 'process_exit', 'process_signal'] as $name) {
+        foreach (['category', 'phase', 'endpoint_state', 'cdp_method', 'cdp_state', 'process_exit', 'process_signal',
+            'cleanup_category', 'process_settled', 'checkpoint'] as $name) {
             $fields['browser_' . $name] = $row['browser'][$name] ?? null;
         }
         foreach ($fields as $key => $value) {

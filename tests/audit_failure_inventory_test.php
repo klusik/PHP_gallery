@@ -51,7 +51,8 @@ try {
     $rows = failure_inventory_read($path);
     inventory_check(count($rows) === 5 && $rows[3]['dependency'] === 'Chromium'
         && $rows[3]['category'] === 'environment' && $rows[4]['status'] === 'TIMEOUT'
-        && $rows[4]['original_status'] === 'FAIL' && $rows[4]['phase'] === 'teardown',
+        && $rows[4]['original_status'] === 'FAIL' && $rows[4]['phase'] === 'teardown'
+        && $rows[4]['cause'] === 'outer_watchdog_failure',
         'Every child survives normalization with original state and explicit phase.');
     inventory_check($rows[1]['assertion_location'] === 'tests/shared_test.mjs:12'
         && $rows[1]['expected'] === 'visible' && $rows[1]['actual'] === 'hidden',
@@ -66,6 +67,15 @@ try {
         && $browser['endpoint_state'] === 'verified'
         && \PhpGallery\Audit\failure_inventory_browser('BROWSER FAILURE {"category":"invented"}') === [],
         'Keep typed browser evidence and refuse an unknown category.');
+    $pipeFailure = \PhpGallery\Audit\failure_inventory_browser(
+        'BROWSER FAILURE {"category":"transport","phase":"protocol","cdp":{"method":"Browser.getVersion","state":"eof"},'
+        . '"cleanup_category":"teardown","process_settled":1,"checkpoint":"browser-fixture-owner.json"}',
+    );
+    inventory_check($pipeFailure['category'] === 'transport'
+        && $pipeFailure['cdp_state'] === 'eof' && !isset($pipeFailure['endpoint_state'])
+        && $pipeFailure['cleanup_category'] === 'teardown' && $pipeFailure['process_settled'] === 1
+        && $pipeFailure['checkpoint'] === 'browser-fixture-owner.json',
+        'Retain pipe transport failure without requiring the historical endpoint fields.');
     $summaryPath = tempnam(sys_get_temp_dir(), 'gallery-actions-summary-');
     inventory_check(is_string($summaryPath), 'Create a private job summary file.');
     $oldSummary = getenv('GITHUB_STEP_SUMMARY');

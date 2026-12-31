@@ -51,6 +51,7 @@ function workflow_admin_log_export_expectation(PDO $pdo, string $eventKey): arra
     return ['records' => $records, 'digest' => hash_final($digest)];
 }
 
+$browserTestStartedNs = hrtime(true);
 $browser = (string) getenv('GALLERY_WORKFLOW_BROWSER');
 if (
     $browser === 'disabled'
@@ -190,6 +191,19 @@ try {
         }
         check(admin_log_export_job_storage_usage() === ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES,
             'Admin Logs must observe the full persistent export quota.');
+        $browserRegistry = (static fn(): array => require dirname(__DIR__) . '/scripts/audit_registry.php')();
+        $browserWatchdogSeconds = $browserRegistry['php_test_requirements'][basename(__FILE__)]['timeout'];
+        /**
+         * Reserve PHP fixture rollback after the owned browser finishes.
+         * Type: integer. Units: milliseconds. Scope: one complete live Gallery browser test.
+         * Consumers: PHP worker's propagation of the registry budget to Chromium.
+         * Rationale: PHP owns database, Apache and filesystem cleanup outside the Node fixture.
+         * @var int $browserParentCleanupMs
+         */
+        $browserParentCleanupMs = 5000;
+        $browserRemainingMs = (int) floor($browserWatchdogSeconds * 1000
+            - (hrtime(true) - $browserTestStartedNs) / 1000000 - $browserParentCleanupMs);
+        check($browserRemainingMs > 0, 'No remaining Chromium lifecycle budget within the audit watchdog.');
         $process = proc_open(
             [
                 (string) (getenv('GALLERY_WORKFLOW_NODE') ?: 'node'),
@@ -197,6 +211,7 @@ try {
                 $directory,
                 $token,
                 $browser,
+                (string) $browserRemainingMs,
             ],
             [
                 0 => ['pipe', 'r'],
