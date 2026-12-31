@@ -8055,18 +8055,26 @@ export function setupGalleryLightbox() {
             if (displayedLightboxPhoto) syncPictureStrip(displayedLightboxPhoto.index);
             // Apply the windowed policy to a pending fullscreen choice. An
             // already committed preview keeps its context when promotion stops.
-            if (lightboxNavigationRequiresFull && !lightboxNeedsFullSource()
+            const pending = lightboxNavigationRequiresFull
                 && isCurrentLightboxImageRequest(index, lightboxNavigation.generation)
-                && !['displayed', 'failed'].includes(lightboxNavigation.phase)) {
-                if (image.dataset.lightboxImageId !== lightboxNavigation.imageId) {
-                    reopenLightboxWithSourcePolicy(index);
-                } else if (image.dataset.lightboxFullSource !== '1') {
-                    restoreDisplayedLightboxNavigation();
-                } else if (lightboxTransitionRetargeted) {
+                && !['displayed', 'failed'].includes(lightboxNavigation.phase);
+            const installed = image.dataset.lightboxImageId === lightboxNavigation.imageId;
+            const full = image.dataset.lightboxFullSource === '1';
+            const needsFull = lightboxNeedsFullSource();
+            if (pending && (lightboxTransitionRetargeted || frozenLightboxStageOpacity !== null)) {
+                if (!installed || (needsFull && !full)) {
+                    reopenLightboxWithSourcePolicy(index, needsFull);
+                } else {
                     restoreDisplayedLightboxNavigation();
                     void waitForLightboxPresentation(lightboxNavigation.signal).then(painted => {
                         if (painted) reportDisplayedLightboxPhotoOpened();
                     });
+                }
+            } else if (pending && !needsFull) {
+                if (!installed) {
+                    reopenLightboxWithSourcePolicy(index);
+                } else if (!full) {
+                    restoreDisplayedLightboxNavigation();
                 }
             } else {
                 preloadAdjacentImages(index, false);

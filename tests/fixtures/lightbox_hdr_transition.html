@@ -1147,11 +1147,13 @@ License: MIT License (see LICENSE file in repository)
         click('previous');
         await waitFor(() => shows(first, first.dataset.fullSrc) && transitionImage(),
             'new stage owns the prepared original while it fades in');
+        const openedBeforeExit = photoOpenEvents.filter(event => String(event[0]) === first.dataset.imageId).length;
         await document.exitFullscreen();
-        await waitFor(() => !box.classList.contains('is-fullscreen') && !transitionImage(),
-            'native exit settles the retargeted original and clears the backing');
-        check(shows(first, first.dataset.fullSrc) && lifecycle().presentation_surfaces === 1,
-            'Native exit retains the original and releases its backing layer');
+        await waitFor(() => !box.classList.contains('is-fullscreen'), 'native fullscreen exit');
+        check(shows(first, first.dataset.fullSrc) && !transitionImage() && lifecycle().presentation_surfaces === 1,
+            'Native exit immediately retains the original and releases its backing layer');
+        await waitFor(() => photoOpenEvents.filter(event => String(event[0]) === first.dataset.imageId).length
+            === openedBeforeExit + 1, 'retained retarget reports the newly visible original once');
 
         box.requestFullscreen = () => Promise.reject(new Error('Use production CSS fullscreen fallback'));
         click('fullscreen');
