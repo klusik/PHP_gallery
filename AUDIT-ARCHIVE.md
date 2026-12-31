@@ -8,9 +8,8 @@ and their immutable GitHub SHA links are preserved.
 The GitHub ref `refs/archive/lightbox-743-745-evidence` anchors the evidence
 and the reachable diagnostic checkouts, including
 `6ff12b5e4c419ea649066c46c8ffe93a7ac21893`. Standard branch and tag fetches
-exclude this ref. The archive merge
-preserves the evidence directory tree, while its diagnostic parent preserves
-all runnable fixture revisions. Links using immutable SHAs continue to resolve
+exclude this ref. The archive merge preserves the evidence directory tree
+and its diagnostic parent keeps the runnable fixture revisions reachable. Links using immutable SHAs continue to resolve
 after removal of the temporary `diagnostics/lightbox-interrupt-audit` ref.
 
 Fetch the archive explicitly before checking out recorded diagnostic SHAs.
@@ -19,9 +18,10 @@ branch or tag.
 
 ```sh
 git fetch origin refs/archive/lightbox-743-745-evidence
-``` Use a
-short-lived ref at the exact diagnostic commit when a hosted diagnostic replay
-requires a GitHub workflow ref. Verify the application and fixture SHA and
+```
+
+Use a short-lived ref at the exact diagnostic commit when a hosted diagnostic
+replay requires a GitHub workflow ref. Verify the application and fixture SHA and
 browser version before comparing measurements.
 
 The archive also retains the old Lightbox progress source at
