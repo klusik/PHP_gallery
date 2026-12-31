@@ -697,12 +697,13 @@ License: MIT License (see LICENSE file in repository)
                 && Number(getComputedStyle(outgoingStage()).opacity) < 0.60
                 && Number(getComputedStyle(outgoingStage()).opacity) > 0.08, 'partially faded outgoing for ' + id);
         };
-        const navigate = id => {
+        const navigate = (id, direct = false) => {
             const previous = inputs.at(-1)?.id || 1;
             const direction = id > previous ? 'ArrowRight' : 'ArrowLeft';
             inputs.push({at: performance.now(), id, direction, src: full(cards[id - 1])});
             record('before-input');
-            document.dispatchEvent(new KeyboardEvent('keydown', {key: direction,
+            if (direct) cards[id - 1].click();
+            else document.dispatchEvent(new KeyboardEvent('keydown', {key: direction,
                 code: direction, repeat: query.get('cadence') === '50' && previous !== 1, bubbles: true, cancelable: true}));
             record('after-input');
         };
@@ -722,6 +723,8 @@ License: MIT License (see LICENSE file in repository)
         if (auditVisual) {
             const [a, b, c] = cards;
             if (auditHeld !== 2) await waitFor(() => edit.some(item => item.src === full(b) && item.status === 'complete'), 'B decoded');
+            if (query.has('readyC')) await waitFor(() => edit.some(item =>
+                item.src === full(c) && item.status === 'complete'), 'C decoded before first navigation');
             navigate(2);
             if (query.has('promotion')) {
                 await waitFor(() => shows(b, b.dataset.previewSrc), 'B preview committed');
@@ -749,11 +752,36 @@ License: MIT License (see LICENSE file in repository)
             await waitFull(auditSteps[1] === 1 ? a : c);
             await shot('settled');
         } else {
-            const cadence = Number(query.get('cadence'));
-            for (const [index, id] of auditSteps.entries()) {
-                const targetTime = started + index * cadence;
-                await waitFor(() => performance.now() >= targetTime, 'audit keyboard cadence');
-                navigate(id);
+            const control = query.get('controlled');
+            const b = cards[1];
+            const progress = async () => {
+                const state = await mediaGate('audit-progress', full(b));
+                return state;
+            };
+            // 6,543,171 byte fixture body. Gate at 10% or 90% to separate
+            // active competing work from loss of a nearly complete transfer.
+            const auditOriginalBytes = 6543171;
+            if (control === 'near-complete') {
+                navigate(2);
+                await waitFor(async () => (await progress()).bytes >= 0.9 * auditOriginalBytes,
+                    'B foreground reached 90 percent');
+                record('B-90-percent');
+                navigate(3);
+                await waitFor(async () => (await progress()).aborted, 'B original connection aborted');
+                await frame();
+                navigate(2);
+            } else if (control === 'overlap') {
+                await waitFor(async () => (await progress()).bytes >= 0.1 * auditOriginalBytes,
+                    'B speculative transfer reached 10 percent before direct A to C');
+                record('B-10-percent');
+                navigate(3, true);
+            } else {
+                const cadence = Number(query.get('cadence'));
+                for (const [index, id] of auditSteps.entries()) {
+                    const targetTime = started + index * cadence;
+                    await waitFor(() => performance.now() >= targetTime, 'audit keyboard cadence');
+                    navigate(id);
+                }
             }
             await waitFull(cards[auditSteps.at(-1) - 1]);
             await waitFor(() => lifecycle().active_preloads === 0 && lifecycle().preload_queue_length === 0
@@ -833,8 +861,8 @@ License: MIT License (see LICENSE file in repository)
                 title: `Synthetic ${kind.toUpperCase()} sample ${index + 1}`,
                 description: `Description ${index + 1}`,
                 lightboxQualitySources: JSON.stringify([
-                    {src: previewSrc, width: auditVisual ? 240 : sameSizePreview ? 480 : 120,
-                        height: auditVisual ? 160 : sameSizePreview ? 320 : 80, kind: 'preview'},
+                    {src: previewSrc, width: query.has('largePreview') ? 1008 : auditVisual ? 240 : sameSizePreview ? 480 : 120,
+                        height: query.has('largePreview') ? 756 : auditVisual ? 160 : sameSizePreview ? 320 : 80, kind: 'preview'},
                     {src: fullSrc, width: auditNetwork ? 4032 : fullWidth, height: auditNetwork ? 3024 : fullHeight, kind: 'full'},
                 ]),
             });
