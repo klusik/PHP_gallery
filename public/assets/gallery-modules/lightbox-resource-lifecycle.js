@@ -349,7 +349,7 @@ export function lightboxImageSource(image) {
  * @property {function(string,AbortSignal|null=):function():void} retainForPresentation Acquire an idempotent exact-source lease and return its release function.
  * @property {function(string,HTMLImageElement):boolean} forget Remove only if source maps to that exact image node.
  * @property {function(string):({loaded:number,total:number,complete:boolean,failed:boolean}|null)} transferStatus Inspect a shared tracked source.
- * @property {function(string, string[]=):(function():void)|null} prioritizeManualOriginal Reconcile tracked originals and borrow the matching active flight during the input task.
+ * @property {function(string,string[]=,string=):((function():void)|null)} prioritizeManualOriginal Reconcile tracked originals and borrow the matching active flight during the input task.
  * @property {function():boolean} hasFinishingOriginal Whether a retained competing tail still occupies the original slot.
  * @property {function(Array<string>):void} setPreloadWindow Set URL eviction order.
  * @property {function(HTMLImageElement|null):string|null} sourceFor Read the exact authorized identity of a live or prepared image.
@@ -512,7 +512,7 @@ export function createLightboxResourceLifecycle(options = {}) {
         const inWindow = new Set(preloadWindow);
         for (const [src, entry] of cache) {
             if (entry.kind !== 'full' || inWindow.has(src) || isPinned(src)
-                || (src === finishingOriginalSrc && !entry.settled)) continue;
+                || (entry.finishEncoded && src === finishingOriginalSrc && !entry.settled)) continue;
             if (entry.consumers.size || (!entry.settled && entry.speculativeConsumers.size)) continue;
             if (!entry.settled) entry.flightController?.abort();
             cache.delete(src);
@@ -1211,7 +1211,7 @@ export function createLightboxResourceLifecycle(options = {}) {
                 entry.transfer?.listeners.delete(onProgress);
                 evictOutOfWindowFull();
                 if (!entry.consumers.size && !entry.speculativeConsumers.size && !entry.settled
-                    && src !== finishingOriginalSrc) entry.flightController?.abort();
+                    && !entry.finishEncoded) entry.flightController?.abort();
                 fn(value);
             };
             const onAbort = () => finish(reject, abortError());
@@ -1478,12 +1478,12 @@ export function createLightboxResourceLifecycle(options = {}) {
     /**
      * Keep an adjacent short tail owned before navigation cancels the previous foreground.
      * @param {string} src Exact authorized selected original, or empty outside manual fullscreen.
-     * @param {string[]} [neighbors=[]] Authorized immediate originals in reuse preference order.
+     * @param {string[]} neighbors Authorized immediate originals in reuse preference order, empty by default.
+     * @param {string} previous Exact original of the retiring navigation, defaulting to the last manual selection.
      * @returns {(function():void)|null} Releases a temporary exact-source interest after foreground attaches, or null when no bridge is needed.
      */
-    function prioritizeManualOriginal(src, neighbors = []) {
+    function prioritizeManualOriginal(src, neighbors = [], previous = manualOriginalSrc) {
         if (src !== manualOriginalSrc) preemptedOriginals.clear();
-        const previous = manualOriginalSrc;
         manualOriginalSrc = src;
         const selected = src ? cache.get(src) : null;
         const bridge = selected?.flightController && !selected.settled
@@ -1493,7 +1493,7 @@ export function createLightboxResourceLifecycle(options = {}) {
         const foregroundNeedsBytes = Boolean(src && cacheStatus(src) !== 'cached'
             && !(selected?.warmBody && selected.cacheableUntil > now())
             && !(bridge && selected.transfer?.complete) && !presentationSurfaces.has(src));
-        const retained = src && finishingOriginalSrc === src ? src : neighbors.find(neighbor =>
+        const retained = neighbors.find(neighbor =>
             neighbor !== src && (foregroundNeedsBytes || neighbor === previous || neighbor === finishingOriginalSrc)
             && canFinishOriginal(neighbor)) || '';
         const released = finishingOriginalSrc && finishingOriginalSrc !== retained
@@ -1507,13 +1507,13 @@ export function createLightboxResourceLifecycle(options = {}) {
         finishingOriginalSrc = retained;
         const finisher = cache.get(retained);
         if (finisher && !finisher.settled) finisher.finishEncoded = true;
-        if (!foregroundNeedsBytes) return release;
 
         // A partly read foreground that just lost its consumer should not
         // immediately start a fresh speculative response from byte zero.
         const departed = previous !== src && previous !== retained && neighbors.includes(previous)
             ? transferStatus(previous) : null;
         if (departed && !departed.complete && departed.loaded > 0) preemptedOriginals.add(previous);
+        if (!foregroundNeedsBytes) return release;
 
         for (const [other, entry] of cache) {
             if (other === src || other === retained || entry.kind !== 'full' || entry.consumers.size
@@ -1533,7 +1533,7 @@ export function createLightboxResourceLifecycle(options = {}) {
      */
     function hasFinishingOriginal() {
         const entry = cache.get(finishingOriginalSrc);
-        return Boolean(entry && finishingOriginalSrc !== manualOriginalSrc
+        return Boolean(entry?.finishEncoded && finishingOriginalSrc !== manualOriginalSrc
             && !entry.settled && !entry.flightController.signal.aborted && !entry.transfer.complete);
     }
 

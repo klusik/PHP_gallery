@@ -7123,7 +7123,8 @@ export function setupGalleryLightbox() {
         const order = lightboxNavigation.index === behind ? [behind, ahead] : [ahead, behind];
         const neighbors = order.map(neighbor => cards[neighbor]?.dataset.fullSrc || '')
             .filter(neighbor => neighbor && neighbor !== src);
-        return lightboxResources.prioritizeManualOriginal(src, neighbors);
+        const previous = cards[lightboxNavigation.index]?.dataset.fullSrc || '';
+        return lightboxResources.prioritizeManualOriginal(src, neighbors, previous);
     }
 
     /**

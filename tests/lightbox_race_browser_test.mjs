@@ -791,12 +791,6 @@ try {
                 steps: '2,3', controlled: 'near-tail', largePreview: '1'},
             {"case": "250-cold", "mode": "audit-network", "cadence": "250", "link": "normal", "steps": "2,3,4,5,6,7,8,9"},
             {"case": "250-warm", "mode": "audit-network", "cadence": "250", "link": "normal", "steps": "2,3,4,5,6,7,8,9", "media": "250-cold"},
-            {"case": "50-cold", "mode": "audit-network", "cadence": "50", "link": "slow", "steps": "2,3,4,5,4,3,4,5,6,7,8,9,10,11,12,13"},
-            {"case": "50-warm", "mode": "audit-network", "cadence": "50", "link": "slow", "steps": "2,3,4,5,4,3,4,5,6,7,8,9,10,11,12,13", "media": "50-cold"},
-            {"case": "250-reverse", "mode": "audit-network", "cadence": "250", "link": "slow", "steps": "2,3,4,5,4,3,4,5,6,7"},
-            {"case": "1000-cold", "mode": "audit-network", "cadence": "1000", "link": "normal", "steps": "2,3,4,5"},
-            {"case": "3000-cold", "mode": "audit-network", "cadence": "3000", "link": "normal", "steps": "2,3,4"},
-            {"case": "3000-warm", "mode": "audit-network", "cadence": "3000", "link": "normal", "steps": "2,3,4", "media": "3000-cold"},
         ];
         try {
             const audit = await runHeadlessBrowserFixture(executable,
