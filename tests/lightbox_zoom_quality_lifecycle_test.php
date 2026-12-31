@@ -370,10 +370,10 @@ lightbox_zoom_quality_lifecycle_assert(
     'Teardown, navigation, and close must invalidate pending quality work.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261229-lightbox-original-handoff')
+    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261231-fullscreen-handoff')
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261229-lightbox-original-handoff',
+            'lightbox-deferred.js?v=20261231-fullscreen-handoff',
         )
         && str_contains(
             $lightboxSource,

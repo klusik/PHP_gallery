@@ -223,7 +223,7 @@ displayed index.
 | Stage | Contract |
 | --- | --- |
 | Begin and bind | `begin(index, imageId)` aborts the old signal and returns a frozen generation token before any sparse-card metadata fetch. `bindImageId(index, generation, imageId)` binds the returned ID without a new generation. `lightbox.js` reads owner accessors; callbacks keep `(index, generation)` and check `isCurrent()` for image/progress/transition. `setPhase()` records diagnostic phase and `settle()` records displayed/failed outcome. |
-| Decode and select | `prepareLightboxTarget()` and the exact-URL resource owner prepare the original for fullscreen, slideshow, and a windowed viewer reporting `dynamic-range: high`. Keep the prior photo and its identity until the prepared target enters the transition. Join pending work or reuse the decoded node immediately. A terminal original failure can commit an authorized preview for a manual step. Slideshow stops on a failed original. Use the only authorized source when just one exists. Ordinary SDR browsing keeps its viewport preview and explicit zoom path. |
+| Decode and select | Fullscreen and a windowed viewer reporting `dynamic-range: high` prefer the original. Manual navigation uses an already decoded original directly. If only the preview is ready, present it while the same generation prepares the original through the exact-URL resource owner. Promote the visible preview within that generation and preserve its photo context. If neither source is ready, keep the prior photo until the requested source or authorized fallback can be presented. A terminal original failure retains the target preview. Slideshow keeps its original-only preparation and stops on a failed original. Use the only authorized source when just one exists. Ordinary SDR browsing keeps its viewport preview and explicit zoom path. |
 | Geometry and commit | Preparation returns crop/stage metrics without publishing; temporary normal-stage measurement is restored in the same task. Incoming first paint uses target crop over unchanged outgoing geometry. An overlay cover avoids stage clipping and global image maxima. Fullscreen keeps incoming opaque; the outgoing stage/matte cover incoming-only areas before fading, including mixed crops. Windowed fitted stages use complementary opacity over the translucent overlay. Map remains separate. Move the same node into canonical zoom surface and commit source, cover cleanup, crop and opacity together. Refit covers on resize/fullscreen/map change. |
 | Same-photo promotion | Recheck authorized URL, displayed photo, source gallery, catalog and generation. Fullscreen may upgrade a retained Smart photo outside refreshed order. Keep zoom/pan/crop/URL/context and one open event/transition; failure retains preview. Catalog revision cancels pending work before reconciling authorized order. Captured zoom and other displayed-photo actions retain their own guard. |
 | Playback | Prepare next original while the current photo is stable; advance only after decode and the interval since original commit or first reveal. A delayed decode keeps prior photo and hides loading visuals while retaining diagnostic/accessible pending state. Movement/tap/keyboard reveal controls; idle hides HUD/cursor but keeps configured captions. A failed next source stops autoplay with recovery message and current photo retained. Next may bypass the target; restarting retries. Consent and soundtrack retain existing owners. |
@@ -231,10 +231,22 @@ displayed index.
 
 `lightbox-transition-policy.js` owns session-only manual fullscreen motion.
 The Medium default is 500 ms, with Off/80/1000/2000 ms available. Automatic playback keeps its independent interval and fade.
-Reduced motion, Off and rapid navigation use a direct swap. Fullscreen never
-animates incoming image opacity. The HDR-capable windowed viewer uses the
-same opaque incoming layer where the stage has ordinary figure geometry.
+Manual navigation between two previews uses a direct swap. A new selection
+retires the preceding fade and can swap directly to a ready preview when it
+interrupts a fade to a preview. Other variant pairs use the configured fade.
+Reduced motion and Off use a direct swap. An explicitly zoomed preview keeps
+its in-place quality handoff geometry. A committed swipe joins the same
+navigation policy on release. Fullscreen keeps the incoming layer opaque.
+The HDR-capable windowed viewer uses the same opaque incoming layer for
+transitions involving an original where the stage has ordinary figure geometry.
 The existing 3D carousel transition keeps its viewport-relative host.
+In manual fullscreen, an original ready before the first painted preview wins
+the existing presentation boundary. If the original decodes during the
+preview fade, it replaces the incoming cover within the same outgoing opacity
+animation. An installed preview still promotes with its own fade. Direct
+original fades leave the transfer meter out of the fading stage, matching
+slideshow. Neighbor preparation and its accessible status continue, and
+visible progress returns after the fade.
 First presentation reveals an
 opaque photo by fading the black cover away. Use the [HDR fixture and physical
 output protocol](../TESTING.md#web-lightbox-hdr-transition-qualification); HDR
@@ -441,13 +453,20 @@ Use hosted [Lightbox browser owner](../tests/lightbox_race_browser_test.mjs) at 
 
 - Exercise crop/aspect/manual and automatic handoff, mixed axes and captions, true native/CSS fullscreen and touch, Smart/physical metadata, 320/390 px and rotating mobile. The screenshot fixture pauses real decode acknowledgment, verifies actual outgoing/incoming geometry outside both photo boxes with equal raster scaling, compares flat 5×5 patches within one 8-bit channel value and keeps per-frame opacity/paint evidence plus failure PNG/geometry/RGB. Preserve same transparent isolated figure and `#050505` backing. Smart source link unchanged does not mutate DOM; update destination/name in place when changed. Isolated styles do not prove authenticated Theme/Safari/GPU/device behavior.
 - Review current Chromium/Edge, Firefox, Safari/WebKit where available and actual iPhone Safari/Chrome and Android Chrome. Exercise 100%/400% bounds, 125/200/400% hit targets, pointer alignment through repeated 120 ms zoom, drag/pinch, independent Command+wheel, Ctrl+physical pinch, Safari GestureEvents, outside-stage activity and cancelled/two-to-one finger handoff. Preserve one-finger swipe only at fitted mode and map/view focus returns. Use public/Admin, password/share and direct/paginated routes; narrow controls keep 44px and never cover keyboard/hit targets.
-- Compare deliberate zoom and manual fullscreen navigation with controlled streaming. For an identity-encoded response with a valid length, the stage indicator shows received bytes as a percentage. Encoded responses and missing lengths remain indeterminate until completion. Keep 100% visible through native decode and installation. An adjacent slot turns green only while its exact decoded original remains reusable. Check both tracks after navigation and eviction with the HUD hidden. Hold the outgoing photo, URL, caption and telemetry through the incoming transfer and decode. Measure server transfers and bytes, including cache-disabled or non-cacheable responses. Use `presentation=1&presentation_music=0` for image-only observation and separately exercise music-enabled navigation.
+- Compare deliberate zoom and manual fullscreen navigation with controlled streaming. For an identity-encoded response with a valid length, the stage indicator shows received bytes as a percentage. Encoded responses and missing lengths remain indeterminate until completion. Keep 100% visible through native decode and installation. An adjacent slot turns green only while its exact decoded original remains reusable. Check both tracks after navigation and eviction with the HUD hidden. A ready target preview publishes its own URL and caption while its original is held. The original preserves that context and photo-open event. Measure server transfers and bytes, including cache-disabled or non-cacheable responses. Use `presentation=1&presentation_music=0` for image-only observation and separately exercise music-enabled navigation.
 - A fullscreen split reserves a presentation generation before waiting for gallery data, Leaflet or layout. The map toggle also closes pending presentations. Photo commits supersede pending work unless popup navigation retains the split. Shared payload requests stay available to other consumers. Unavailable state and teardown invalidate stale callbacks, and map and observer disposal detach ownership before releasing resources.
 - Exercise current/off-page markers, fallback canonical photo-page URL with scripting off, repeated loaded marker without a new target request, held lookup and rapid switch/close. Split map remains mounted for fullscreen photo changes and hides on first exit to normal Lightbox; later Escape closes, restores opener and M remains scoped. Verify header/footer/Theme with real cascade and device/assistive gaps reported. On a parent gallery with no capable photos, two side-panel create/delete cycles must update in place without early-return hidden-cleanup errors. No fixture or CSS-only approval closes installed, Safari physical gestures or broader GPU evidence.
 
 ### Physical HDR evidence
 
 The [HDR corpus](../tests/fixtures/lightbox-hdr/) and registered Chromium browser owner qualify prepared/committed original identity, dimensions, opacity and blend/crop geometry. Verify cold, encoded-ready, decoded-ready and zero-speed manual transitions and the automatic stable hold. Hold responses and decode continuations while checking that the current caption and photograph stay together. The same opaque incoming node uses normal blend, then moves into the live stage after the outgoing layer fades. Headless results measure source, composition and SDR pixels. Physical HDR requires a display measurement.
+
+Compare manual native fullscreen and automatic playback with the same two
+gain-map originals. When both originals are ready, both modes use the same
+opaque incoming layer and outgoing-stage fade, with transfer meters excluded
+from the fading stage. In manual fullscreen, a cold target can still go
+through its authorized preview. Transfer completion alone does not establish
+decoded readiness.
 
 On a gain-map-capable display, use the same SDR control and exact full Ultra HDR JPEG in current production Safari/WebKit and Chromium: standalone, during manual fullscreen fade and committed, then automatic presentation. Compare atomic full-source against outgoing-stage fade, including effects of HUD/backdrop without altering incoming node/source, opacity or blend. Record OS, browser/version, display model, HDR/headroom, compositor mode, source/geometry/duration and highlight above SDR white. Keep opaque incoming image without `will-change`. Repeat on SDR. Record **BLOCKED** or **NOT RUN** with exact blocker if missing equipment.
 

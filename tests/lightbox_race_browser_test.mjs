@@ -287,7 +287,8 @@ const server = createServer(async (request, response) => {
         const version = url.searchParams.get('v');
         const neighbor = version?.startsWith('neighbor-') && url.searchParams.has('hold');
         const phoneKind = url.searchParams.get('phone');
-        const body = neighbor && phoneKind && kind !== 'preview'
+        const body = url.searchParams.has('invalid') ? Buffer.from('not a JPEG')
+            : neighbor && phoneKind && kind !== 'preview'
             ? (phoneKind === 'screenshot' ? screenshotMedia : phoneMedia[phoneKind])
             : neighbor && kind === 'sdr' ? neighborMedia : hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
         const source = url.pathname + url.search;
@@ -698,10 +699,12 @@ try {
     // The browser's SDR screenshot and dynamic-range query are diagnostics only;
     // neither is evidence of physical HDR output.
     const hdrScenarios = [
-        {mode: 'cold'}, {mode: 'warm'}, {mode: 'zero'},
+        {mode: 'cold'}, {mode: 'warm'}, {mode: 'zero'}, {mode: 'reduced-motion'},
         {mode: 'warm', dynamicRange: 'high', target: 'hdr'},
         {mode: 'warm', dynamicRange: 'high', target: 'sdr'},
         {mode: 'windowed-hdr', dynamicRange: 'high'}, {mode: 'slideshow'},
+        {mode: 'fullscreen-ready-hdr', dynamicRange: 'high'},
+        {mode: 'fullscreen-ready-hdr', dynamicRange: 'high', duringFade: '1'}, {mode: 'adaptive'},
         {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'}, {mode: 'native-progress'}, {mode: 'native-no-store', target: 'sdr'},
     ];
     const neighborScenarios = [

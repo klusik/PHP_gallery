@@ -172,8 +172,9 @@ telemetry_image_observability_contract_assert(
         )
         && php_source_contains(
             $showSource,
-            'index, token, options.card, src, decodedImage, performance.now() - displayStartedAt,',
-        ),
+            'index, token, options.card, adopted?.photo.src || src, adopted?.photo.image || decodedImage,',
+        )
+        && str_contains($showSource, 'performance.now() - (adopted?.startedAt ?? displayStartedAt),'),
     'Visible timing must start after decode and report the prepared photo only after its successful display.',
 );
 $openStart = strpos($lightboxSource, 'function openAt(index, options = {})');
@@ -186,7 +187,7 @@ $openSource = $openStart !== false && $openEnd !== false
     ? substr($lightboxSource, $openStart, $openEnd - $openStart) : '';
 telemetry_image_observability_contract_assert(
     $openSource !== ''
-        && str_contains($openSource, 'prepareLightboxTarget(card, preferFull, {')
+        && str_contains($openSource, 'prepareLightboxTarget(card, preferFull, preparation,')
         && str_contains($openSource, 'telemetryIndex: normalizedIndex')
         && str_contains($openSource, 'telemetryToken: imageToken')
         && !str_contains($openSource, 'telemetryPhotoOpened(')
