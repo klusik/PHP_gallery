@@ -89,7 +89,7 @@ foreach ([
     'clearLightboxNavigationFailure();',
     'clearPendingLightboxQualityUpgrade();',
     'activeLightboxTransitionToken += 1;',
-    'removeTransitionImage();',
+    'if (!retargetFade || !freezeLightboxUnderlay()) removeTransitionImage();',
     'cancelLightboxModePreparation();',
 ] as $required) {
     lightbox_navigation_transaction_assert(
@@ -133,7 +133,7 @@ lightbox_navigation_transaction_assert(
 );
 $beginPosition = strpos(
     $openSource,
-    'beginLightboxNavigationTransaction(normalizedIndex)',
+    'beginLightboxNavigationTransaction(normalizedIndex, String(cards[normalizedIndex]?.dataset.imageId',
 );
 $missingCardPosition = strpos($openSource, 'if (!card) {');
 lightbox_navigation_transaction_assert(

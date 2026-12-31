@@ -375,7 +375,7 @@ originals and two active surfaces use about 338 MiB. Unknown preview
 dimensions reserve 24 MiB. The queue defers unknown original sizes until
 foreground demand or reliable dimensions. These estimates model budget pressure.
 Foreground can exceed the budget while speculation yields. The queue keeps
-relevant neighbors and releases unpinned originals outside its current window.
+relevant neighbors and releases unpinned originals outside its current window. In manual fullscreen, a new intent borrows a matching pending resource through the owner handoff. A different original that still needs network capacity preempts competing speculative Fetch work. One fresh adjacent response can finish encoded when its remaining bytes are small and within the existing encoded budget. The queue suppresses a preempted speculative restart and avoids starting over on a recently relinquished partial response for that selection. Fetch priority hints apply at request start and native-image promotion remains separate.
 Close, context replacement and teardown revoke cache ownership. Hidden and idle
 expiry release unpinned settled entries through the resource owner.
 
@@ -459,7 +459,7 @@ Use hosted [Lightbox browser owner](../tests/lightbox_race_browser_test.mjs) at 
 
 ### Physical HDR evidence
 
-The [HDR corpus](../tests/fixtures/lightbox-hdr/) and registered Chromium browser owner qualify prepared/committed original identity, dimensions, opacity and blend/crop geometry. Verify cold, encoded-ready, decoded-ready and zero-speed manual transitions and the automatic stable hold. Hold responses and decode continuations while checking that the current caption and photograph stay together. The same opaque incoming node uses normal blend, then moves into the live stage after the outgoing layer fades. Headless results measure source, composition and SDR pixels. Physical HDR requires a display measurement.
+The [HDR corpus](../tests/fixtures/lightbox-hdr/) and registered Chromium browser owner qualify prepared/committed original identity, dimensions, opacity and blend/crop geometry. Verify cold, encoded-ready, decoded-ready and zero-speed manual transitions and the automatic stable hold. Hold responses and decode continuations while checking that the current caption and photograph stay together. The same opaque incoming node uses normal blend, then moves into the live stage after the outgoing layer fades. On manual interruption the new intent carries both native layers at their sampled opacity. Reversal animates from that opacity. When a third source is ready, a short proportional fade lowers the upper layer before the ready node replaces it and fades in over the retained backing. Both legs belong to the latest intent. The viewer keeps two presentation surfaces and publishes the new photo metadata when its node enters the stage. Headless results measure source, composition and SDR pixels. Physical HDR requires a display measurement.
 
 Compare manual native fullscreen and automatic playback with the same two
 gain-map originals. When both originals are ready, both modes use the same

@@ -138,7 +138,7 @@ lightbox_navigation_loading_assert(
 
 $transactionStart = strpos(
     $lightboxSource,
-    "function beginLightboxNavigationTransaction(index, imageId = String(cards[index]?.dataset.imageId || ''))",
+    "function beginLightboxNavigationTransaction(index, imageId = String(cards[index]?.dataset.imageId || ''), retargetFade = false)",
 );
 $transactionEnd = strpos(
     $lightboxSource,

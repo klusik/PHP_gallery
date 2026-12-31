@@ -1,5 +1,51 @@
 # Patch notes
 
+## Version 1.17.4
+
+This patch made rapid Lightbox navigation in manual fullscreen mode F smoother
+and reduced avoidable transfers of full-resolution and HDR photos.
+
+### Highlights
+
+#### Manual fullscreen browsing
+
+- Fixed the flash of the outgoing photo when a new selection interrupts a
+  fullscreen fade. The next transition continues from the visible blend,
+  including when browsing direction reverses.
+  [Issue #743](https://github.com/klusik/PHP_gallery/issues/743)
+  [PR #744](https://github.com/klusik/PHP_gallery/pull/744)
+- Prioritized the selected photo over costly speculative requests. Returning to
+  a photo can reuse its active request or a freshly completed original from an
+  adjacent transfer.
+  [Issue #745](https://github.com/klusik/PHP_gallery/issues/745)
+  [PR #746](https://github.com/klusik/PHP_gallery/pull/746)
+
+### Technical Details
+
+#### Frontend
+
+- Updated `public/assets/gallery-modules/lightbox.js` to carry the current
+  opacity into the next fade using the existing two native image layers.
+- Updated `public/assets/gallery-modules/lightbox-resource-lifecycle.js` to
+  share the selected URL across navigation changes, stop costly competing
+  preloads and retain a short, fresh neighboring transfer as encoded data
+  within the existing cache budget.
+
+#### Tests
+
+- Extended `tests/fixtures/lightbox_hdr_transition.html` to verify fade
+  interruption, fullscreen exit and reuse of a non-cacheable response during
+  native decode. Extended `tests/lightbox_resource_lifecycle_test.mjs` to cover
+  retention, cancellation, expiry and transfer ownership.
+
+### User Impact
+
+#### For visitors and administrators
+
+- Rapid browsing and direction changes retain an immediate preview and a
+  smooth transition. The selected original receives more bandwidth when an
+  unrelated preload is competing for the connection.
+
 ## Version 1.17.3
 
 This patch made manual Lightbox browsing more responsive in the windowed and
