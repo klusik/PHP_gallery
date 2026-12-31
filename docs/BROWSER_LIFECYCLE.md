@@ -375,7 +375,7 @@ originals and two active surfaces use about 338 MiB. Unknown preview
 dimensions reserve 24 MiB. The queue defers unknown original sizes until
 foreground demand or reliable dimensions. These estimates model budget pressure.
 Foreground can exceed the budget while speculation yields. The queue keeps
-relevant neighbors and releases unpinned originals outside its current window.
+relevant neighbors and releases unpinned originals outside its current window. In manual fullscreen, a new intent borrows a matching pending resource through the owner handoff. A different original that still needs network capacity preempts competing speculative Fetch work. One fresh adjacent response can finish encoded when its remaining bytes are small and within the existing encoded budget. The queue suppresses a preempted speculative restart and avoids starting over on a recently relinquished partial response for that selection. Fetch priority hints apply at request start and native-image promotion remains separate.
 Close, context replacement and teardown revoke cache ownership. Hidden and idle
 expiry release unpinned settled entries through the resource owner.
 

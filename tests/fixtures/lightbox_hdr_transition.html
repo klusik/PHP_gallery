@@ -67,7 +67,7 @@ License: MIT License (see LICENSE file in repository)
 </div>
 <script type="module">
     import {setupGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js';
-    import {lightboxImageSource} from '/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261229-lightbox-original-handoff';
+    import {lightboxImageSource} from '/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261231-fullscreen-transfer-priority';
 
     const result = document.querySelector('#results');
     const box = document.querySelector('[data-lightbox]');
@@ -1126,6 +1126,14 @@ License: MIT License (see LICENSE file in repository)
                     'Complete bytes leave the target preview in place until its original is decoded');
                 check((await transfers(distant)).length === 0,
                     'The rebased neighbor must wait while the adopted foreground original is decoding');
+                if (mode === 'neighbor-no-store') {
+                    const beforeReselect = lifecycle().shared_pending_flights;
+                    following.click();
+                    await waitFor(() => lifecycle().shared_pending_flights > beforeReselect,
+                        'reselection adopts the native decode of the exact pending no-store source');
+                    check((await transfers(following)).length === 1 && shows(following, following.dataset.previewSrc),
+                        'Reselecting during native decode keeps one non-cacheable response and the target preview');
+                }
             } finally {
                 decode.release();
             }

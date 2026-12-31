@@ -1463,3 +1463,229 @@ test('snapshot is copied and frozen, while clear remains distinct from terminal 
     assert.equal(f.owner.snapshot().disposed, true);
     assert.equal(f.owner.snapshot().activeOperations, 0);
 });
+
+/**
+ * Start a controllable manifest-sized Fetch response with a short pending tail.
+ * @param {Record<string,string>} headers Response policy and optional Content-Length.
+ * @returns {{fixture:ResourceFixture, requests:Array<{src:string,signal:AbortSignal}>, body:ReadableStreamDefaultController<Uint8Array>[]}} Stream controls and observed request ownership.
+ */
+function manualOriginalFixture(headers) {
+    const requests = [];
+    const body = [];
+    const fixture = createFixture({fetchImpl: async (src, options) => {
+        requests.push({src, signal: options.signal});
+        return new Response(new ReadableStream({
+            start: stream => {
+                body.push(stream);
+                options.signal.addEventListener('abort', () => {
+                    try {
+                        stream.error(new DOMException('Canceled test transfer', 'AbortError'));
+                    } catch {
+                        // A response may already be closed when its last consumer leaves.
+                    }
+                }, {once: true});
+            },
+        }), {headers});
+    }});
+    return {fixture, requests, body};
+}
+
+for (const outcome of ['installed', 'canceled']) {
+    test(`manual reversal keeps an encoded tail until the newest decode is ${outcome}`, async () => {
+        const {fixture: f, requests, body} = manualOriginalFixture({
+            'Content-Length': '8', 'Cache-Control': 'private, max-age=60',
+        });
+        const first = '/authorized/reversal-original.jpg';
+        const next = '/authorized/current-original.jpg';
+        const previous = new AbortController();
+        const options = {kind: 'full', ...boundedPreviewDimensions, onProgress: () => {}};
+        try {
+            f.owner.setPreloadWindow([next]);
+            const original = f.owner.loadDecoded(first, {...options, signal: previous.signal});
+            const canceled = assert.rejects(original, {name: 'AbortError'});
+            await settlePromises();
+            body[0].enqueue(new Uint8Array(7));
+            await settlePromises();
+            assert.equal(f.owner.transferStatus(first).loaded, 7);
+
+            f.owner.prioritizeManualOriginal(next, [first]);
+            previous.abort();
+            await canceled;
+            f.owner.setPreloadWindow([first]);
+            assert.equal(requests[0].signal.aborted, false, 'The same adjacent response survives navigation.');
+            assert.equal(f.owner.hasFinishingOriginal(), true);
+            body[0].enqueue(new Uint8Array(1));
+            body[0].close();
+            await settlePromises();
+            assert.equal(f.owner.snapshot().preloadedEncodedBytes, 8);
+            assert.equal(f.owner.hasFinishingOriginal(), false);
+            assert.equal(f.images.images.length, 0, 'Unselected encoded work does not start native decode.');
+
+            f.owner.prioritizeManualOriginal(first, [next]);
+            const comeback = new AbortController();
+            const returning = f.owner.loadDecoded(first, {...options, signal: comeback.signal});
+            await settlePromises();
+            assert.equal(f.owner.snapshot().activeDetachedImageLoads, 1);
+            if (outcome === 'canceled') {
+                const canceledDecode = assert.rejects(returning, {name: 'AbortError'});
+                comeback.abort();
+                await canceledDecode;
+                await settlePromises();
+                assert.equal(f.owner.snapshot().activeDetachedImageLoads, 0,
+                    'A replacement decode cannot inherit the last transfer’s ownership.');
+            } else {
+                f.images.images[0].getAttribute = () => f.images.images[0].src;
+                f.images.images[0].finish();
+                assert.equal(f.owner.sourceFor(await returning), first);
+            }
+            assert.deepEqual(requests.map(request => request.src), [first]);
+            assert.equal(f.owner.snapshot().preloadedEncodedBytes, 0);
+        } finally {
+            f.owner.dispose();
+        }
+    });
+}
+
+test('manual selection preempts a long competitor and adopts the exact active URL on reversal', async () => {
+    const {fixture: f, requests, body} = manualOriginalFixture({
+        'Content-Length': '8', 'Cache-Control': 'private, max-age=60',
+    });
+    const background = '/authorized/long-speculation.jpg';
+    const current = '/authorized/foreground.jpg';
+    const queue = new AbortController();
+    const options = {kind: 'full', ...boundedPreviewDimensions, onProgress: () => {}};
+    try {
+        f.owner.setPreloadWindow([background, current]);
+        const competing = f.owner.preload(background, {...options, signal: queue.signal, priority: 'low'});
+        await settlePromises();
+        body[0].enqueue(new Uint8Array(1));
+        await settlePromises();
+        f.owner.prioritizeManualOriginal(current, [background]);
+        assert.equal(requests[0].signal.aborted, true);
+        assert.equal(await competing, null);
+        assert.equal(await f.owner.preload(background, options), null, 'The same selection cannot restart its preempted preload.');
+        const replacement = f.owner.preload(current, {...options, signal: queue.signal, priority: 'low'});
+        const release = f.owner.prioritizeManualOriginal(current, [background]);
+        const selected = f.owner.loadDecoded(current, options);
+        release();
+        queue.abort();
+        assert.equal(await replacement, null);
+        assert.deepEqual(requests.map(request => request.src), [background, current]);
+        body[1].enqueue(new Uint8Array(8));
+        body[1].close();
+        await settlePromises();
+        f.images.images[0].getAttribute = () => f.images.images[0].src;
+        f.images.images[0].finish();
+        assert.equal(f.owner.sourceFor(await selected), current);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+for (const [label, headers, relevant] of [
+    ['unknown length', {'Cache-Control': 'private, max-age=60'}, true],
+    ['no-store', {'Content-Length': '8', 'Cache-Control': 'private, no-store, max-age=60'}, true],
+    ['vary star', {'Content-Length': '8', 'Cache-Control': 'private, max-age=60', Vary: '*'}, true],
+    ['expired', {'Content-Length': '8', 'Cache-Control': 'private, max-age=60', Age: '60'}, true],
+    ['stale response date', {'Content-Length': '8', 'Cache-Control': 'private, max-age=60',
+        Date: 'Thu, 01 Jan 1970 00:00:00 GMT'}, true],
+    ['outside the next window', {'Content-Length': '8', 'Cache-Control': 'private, max-age=60'}, false],
+]) {
+    test(`manual handoff releases ${label} rather than retaining it`, async () => {
+        const {fixture: f, requests, body} = manualOriginalFixture(headers);
+        const first = '/authorized/retired-original.jpg';
+        const next = '/authorized/new-original.jpg';
+        const previous = new AbortController();
+        const options = {kind: 'full', ...boundedPreviewDimensions, onProgress: () => {}};
+        try {
+            const original = f.owner.loadDecoded(first, {...options, signal: previous.signal});
+            const canceled = assert.rejects(original, {name: 'AbortError'});
+            await settlePromises();
+            body[0].enqueue(new Uint8Array(7));
+            await settlePromises();
+            f.owner.prioritizeManualOriginal(next, relevant ? [first] : []);
+            previous.abort();
+            await canceled;
+            await settlePromises();
+            assert.equal(requests[0].signal.aborted, true);
+            assert.equal(f.owner.hasFinishingOriginal(), false);
+            assert.equal(f.owner.snapshot().preloadedEncodedBytes, 0);
+            assert.equal(f.owner.snapshot().activeFetchTransfers, 0);
+        } finally {
+            f.owner.dispose();
+        }
+    });
+}
+
+for (const state of ['streaming', 'decoding']) {
+    test(`reselecting a non-cacheable original during ${state} preserves its existing request`, async () => {
+        const {fixture: f, requests, body} = manualOriginalFixture({'Cache-Control': 'private, no-store'});
+        const source = '/authorized/same-target-original.jpg';
+        const old = new AbortController();
+        const next = new AbortController();
+        const options = {kind: 'full', ...boundedPreviewDimensions, onProgress: () => {}};
+        try {
+            f.owner.prioritizeManualOriginal(source);
+            const first = f.owner.loadDecoded(source, {...options, signal: old.signal});
+            const canceled = assert.rejects(first, {name: 'AbortError'});
+            await settlePromises();
+            body[0].enqueue(new Uint8Array(2));
+            if (state === 'decoding') body[0].close();
+            await settlePromises();
+            assert.equal(f.owner.transferStatus(source).complete, state === 'decoding');
+            const release = f.owner.prioritizeManualOriginal(source);
+            old.abort();
+            const newest = f.owner.loadDecoded(source, {...options, signal: next.signal});
+            release();
+            await canceled;
+            assert.equal(requests.length, 1);
+            assert.equal(requests[0].signal.aborted, false);
+            if (state === 'streaming') {
+                body[0].enqueue(new Uint8Array(1));
+                body[0].close();
+            }
+            await settlePromises();
+            f.images.images[0].getAttribute = () => f.images.images[0].src;
+            f.images.images[0].finish();
+            assert.equal(f.owner.sourceFor(await newest), source);
+            assert.equal(f.owner.snapshot().preloadedEncodedBytes, 0);
+        } finally {
+            f.owner.dispose();
+        }
+    });
+}
+
+test('an expensive abandoned foreground does not restart speculatively on the next selection', async () => {
+    const {fixture: f, requests, body} = manualOriginalFixture({
+        'Content-Length': '8', 'Cache-Control': 'private, max-age=60',
+    });
+    const first = '/authorized/abandoned-partial.jpg';
+    const next = '/authorized/new-manual-original.jpg';
+    const previous = new AbortController();
+    const options = {kind: 'full', ...boundedPreviewDimensions, onProgress: () => {}};
+    try {
+        const load = f.owner.loadDecoded(first, {...options, signal: previous.signal});
+        const canceled = assert.rejects(load, {name: 'AbortError'});
+        await settlePromises();
+        body[0].enqueue(new Uint8Array(2));
+        await settlePromises();
+        f.owner.prioritizeManualOriginal(next, [first], first);
+        previous.abort();
+        await canceled;
+        assert.equal(await f.owner.preload(first, options), null);
+        assert.equal(requests.length, 1, 'Speculation does not immediately reopen the retired partial body.');
+
+        f.owner.prioritizeManualOriginal(first, [next]);
+        const resumed = f.owner.loadDecoded(first, options);
+        assert.equal(requests.length, 2, 'A real return can immediately fetch the selected original.');
+        await settlePromises();
+        body[1].enqueue(new Uint8Array(8));
+        body[1].close();
+        await settlePromises();
+        f.images.images[0].getAttribute = () => f.images.images[0].src;
+        f.images.images[0].finish();
+        assert.equal(f.owner.sourceFor(await resumed), first);
+    } finally {
+        f.owner.dispose();
+    }
+});
