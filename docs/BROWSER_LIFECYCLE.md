@@ -1,5 +1,144 @@
 # Browser lifecycle ownership
 
+## Owned Chromium test fixtures
+
+`tests/support/headless_browser_fixture.mjs` owns the spawned Chromium process,
+its DevTools descriptors, the attached target, phase deadlines and finalization.
+Website, linking, Gallery, Admin, Theme, Lightbox and MariaDB application
+journeys supply their existing loopback fixtures, interaction and assertions.
+They own their HTTP servers. Linking owns GeckoDriver separately and uses the
+shared exact-process escalation helper. The audit registry owns workload
+admission and the PHP orchestrator owns the outer watchdog.
+
+Chromium's `--remote-debugging-pipe` takes inherited descriptors 3 (commands)
+and 4 (responses). Node maps the private streams into the child at spawn,
+including CRT descriptors on Windows. The required hosted Chromium owners
+run on Linux. Use a direct Chromium-family executable or an exec-based
+launcher that preserves these descriptors. The ASCIIZ decoder handles split
+and coalesced frames, separates events from request responses, and terminates
+pending commands on EOF, malformed data or a write failure. A complete valid
+response is admissible strictly before the monotonic command deadline. At the
+deadline instant the command expires in either callback order, including for
+a CDP error response. Stderr is separate.
+The fixture retains its Chromium sandbox, disposable profile, restricted
+resolver and loopback HTTP origin. It needs no listening DevTools port.
+
+A bounded `Browser.getVersion` response proves protocol readiness. A separate
+readiness window keeps target attachment and document observation viable after
+late startup. The main-frame origin and interactive state guard entry to the
+journey. The state machine records the fixture result before entering one
+shared shutdown. Absolute monotonic deadlines cap phases and preserve time
+for process and profile cleanup. A timed-out or malformed transport can't
+supply new commands to a closed fixture.
+
+Graceful shutdown verifies direct exit and live process identities independently
+of the `Browser.close` reply, EOF and child stdio closure. Chromium stays in
+the audit worker's process group. The fixture tracks process identities by
+PID and creation time, including captured descendants after direct exit.
+Linux recovers reparented descendants through the exact inherited fixture
+marker or disposable profile arguments. Escalation signals only verified identities.
+The helper releases local streams and removes the profile once process
+settlement is verified. It records a retained profile on unresolved cleanup. A genuine
+assertion failure remains primary if cleanup also fails. Graceful success
+requires a clean browser exit and process settlement even when a late or lost
+protocol reply races exit. A required signal or incomplete cleanup fails.
+
+On Linux the fixture arms a dedicated cleanup observer over private Node IPC
+before Chromium starts. The observer sits outside the audit child's process
+group and never launches a browser. Normal finalization releases the IPC lease.
+If the owner disappears, the observer finds same-UID Linux processes carrying the
+fixture's exact random inherited marker, verifies PID and creation identity
+before signaling, and checks settlement. It removes only the original profile
+directory identity. Recovery has its own hard stop and writes a separate
+`browser-fixture-*-watchdog.json` checkpoint. The outer audit still reports the
+fixture timeout. A matching profile argument alone does not grant the observer
+permission to signal a process.
+
+The fixture writes atomic, bounded progress to the existing
+`cache/test-audit/browser-fixture-*.json` evidence. The checkpoint includes the
+latest phase, UTC correlation time, monotonic budget, browser and Node versions,
+process state, result and cleanup. The central inventory retains typed child
+failures and the outer watchdog's last observed phase. The registered Node
+lifecycle regression uses disposable processes and the real harness pipe.
+The website's independent preview and publication gate retains its real browser
+assertions and screenshot evidence.
+
+### Chromium performance evidence
+
+The existing checkpoint includes a versioned `performance` object on
+successful and failed fixtures. The collector uses the same owned page
+session and its existing deadlines. Setup and the first sample are queued
+without delaying navigation or assertions. Final metadata collection can
+spend up to 100 ms of unused active time after the terminal outcome. Mode
+selection does not affect the ordinary fixture outcome. Transport failures still belong to the lifecycle.
+
+The JSON retains the exact checkout SHA when verified, fixture and optional
+named scenario, platform, architecture, hosted run ID, runtime and browser
+versions, requested and observed viewport, UTC checkpoint timestamp and
+monotonic elapsed times. Phase samples cover spawn, CDP and target readiness,
+navigation, interaction, result, teardown and profile cleanup. The scenario
+registry marks the existing Gallery visit, Admin panel and Lightbox map
+journeys from navigation to the observed result. A `null` sample or phase
+means unavailable or incomplete. The adjacent `browser-fixture-*.md` is a
+compact terminal summary.
+
+`Performance.getMetrics` retains first and final values for script and task
+duration, layout and style recalculation times and counts. CDP duration units
+are seconds. The collector records the Chromium clock domain and prefers
+renderer thread ticks for CPU duration. The first sample follows interactive
+document readiness. A difference is emitted only when both readings exist
+in the same committed document generation and the second is at least the
+first. Navigation during or between the asynchronous samples leaves differences unavailable. DOM counters
+and JavaScript used and allocated heap bytes are instantaneous gauges.
+Available Navigation Timing, first paint, first contentful paint and resource
+entry count are read as fixed numeric fields. Navigation and paint offsets
+are milliseconds relative to the document time origin.
+
+Network aggregation counts request hops, redirects, failures, open requests,
+encoded bytes, observed cache and disk cache hits, and service worker
+responses. Counts describe the observed owned page session. Excess in-flight
+identities increment `untracked`; encoded bytes describe observed completions
+and redirects. No network request identifiers, original URLs, headers, bodies
+or cookies appear in performance evidence. `foreground_sampling_ms` measures the final awaited metadata window.
+`background_sampling_ms` sums the independent setup and baseline windows.
+These observations do not measure Chromium execution costs, optional
+profiling, notification processing or artifact upload.
+Compare natural runs under #476 at matched environment, fixture and viewport.
+
+Explicit on-demand selection on Linux uses a single canonical browser-map
+case, one mode and a private, single-use lease. Admission validates the
+live audit parent, the explicit diagnostic inventory and the actual checkout. Ordinary BASIC, FULL, integration and release
+qualification never grant a profiling lease. A fixture with several Chromium
+sessions profiles its first matching session. The independent capture modes
+retain only sanitized evidence:
+
+| Mode | Output beside the fixture checkpoint | Recorded evidence |
+| --- | --- | --- |
+| `trace` | `.trace.json` | Perfetto-compatible Chrome trace with allowlisted timeline event names and numeric microsecond timestamps and process identities |
+| `render` | `.render.trace.json` | Selected rendering, layout, paint and V8 garbage collection timeline events |
+| `cpu` | `.cpuprofile` | CDP CPU stack topology, script IDs, numeric source positions and microsecond sample time deltas |
+| `network` | `.waterfall.json` | Bounded request-hop timing, status, resource kind, fixture locality, cache and byte counts |
+| `heap` | `.heapprofile.json` | Sampled allocation sizes and stack positions with numeric parent identities |
+
+The recorder requests stop after five seconds or at fixture completion. Stop
+and output are bounded by the active lifecycle budget. It permits up to
+2 MiB per artifact. Trace bodies and arguments, arbitrary script and function
+names, URL paths and raw heap strings are excluded. The summary records
+availability, truncation, duration, artifact filename and byte count. A
+failed or truncated diagnostic does not change the fixture assertions or
+the teardown reserve.
+
+CPU profiles retain their original microsecond start and end times. Every
+retained stack sample keeps its original timestamp. When a node or sample
+limit removes attribution, the timeline uses an `(unattributed samples)`
+root child for the missing spans, including a bounded suffix through the
+original end of the capture. The `phpGalleryCoverage` field identifies
+partial profiles and reports retained samples, omitted samples and omitted
+nodes. Frame totals describe the captured stacks only. Viewers may include
+the unattributed time in overall totals and may extrapolate the last sample.
+
+No TeX manual impact. This changes test infrastructure and maintainer evidence.
+
 ## Photo description overlay lifecycle
 
 The shared lightbox renders the existing photo description as a transparent,

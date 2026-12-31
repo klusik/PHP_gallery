@@ -76,6 +76,11 @@ FULL, preserve the prepared tree, and retain the final one-commit source.
   coverage. Keep original artifact bytes/provider identities. Never fabricate
   bypass-policy inventory. Missing history/base is BLOCKED.
 
+- Admit detailed Chromium profiles only through the owner-dispatched
+  `browser-performance` diagnostics entry point. Keep runtime mode selection
+  separate from ordinary qualification and retain sanitized artifacts.
+  [Invocation](../TESTING.md#chromium-performance-profiles).
+
 ## Authority changes and release controls
 
 - Dispatch the selected feature workflow/test revision through the authorized

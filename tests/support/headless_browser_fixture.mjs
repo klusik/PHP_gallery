@@ -13,10 +13,12 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
-import {spawn} from 'node:child_process';
+import {mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
+import {execFile, spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createChromiumPerformance} from './chromium_performance.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const startupTimeoutMs = 15000;
@@ -44,24 +46,17 @@ const protocolFailureContextLength = 120;
 // Purpose: Retain the existing independent deadline for one DevTools command.
 // Type: integer.
 // Units: milliseconds.
-// Scope: one owned browser protocol request and the minimum verified-socket readiness window.
+// Scope: one owned browser protocol request and its startup readiness window.
 // Consumers: command() and the renderer attachment/document readiness phase.
 // Rationale: distinguish transport stalls from the longer fixture state deadline.
 const protocolRequestTimeoutMs = 5000;
-// Purpose: Bound the WebSocket handshake to the private Chromium endpoint.
-// Type: integer.
-// Units: milliseconds.
-// Scope: one owned DevTools connection attempt.
-// Consumers: connectOwnedSocket() startup deadline.
-// Rationale: distinguish a listening-but-unusable endpoint from missing endpoint discovery.
-const debuggingConnectTimeoutMs = 5000;
-// Purpose: Bound one verification request to the profile-reported DevTools port.
-// Type: integer.
-// Units: milliseconds.
-// Scope: one `/json/version` ownership check.
-// Consumers: verifyOwnedEndpoint().
-// Rationale: reject stale or unrelated local listeners promptly while the overall startup deadline controls retries.
-const debuggingEndpointVerificationTimeoutMs = 1000;
+// Type: integer. Units: bytes. Scope: one null-terminated CDP message.
+// Consumers: the private pipe reader and its write queue.
+// Rationale: fit full-document PNG evidence and bound incomplete or unreadable messages.
+const protocolFrameLimitBytes = 64 * 1024 * 1024;
+// Type: integer. Units: milliseconds. Scope: an atomic evidence write.
+// Consumers: lifecycle checkpoint writer. Rationale: evidence must never hold up cleanup.
+const checkpointTimeoutMs = 1000;
 // Purpose: Reserve bounded time for owned Chromium shutdown and profile retirement.
 // Type: integer.
 // Units: milliseconds.
@@ -111,17 +106,20 @@ const ownedProcessPollMs = 25;
 // Consumers: result marker read loop.
 // Rationale: preserve the established 100ms cadence while making its owner explicit.
 const fixtureResultPollMs = 100;
+const browserShutdowns = new WeakMap();
+const processOwnership = new WeakMap();
+const chromiumOwnerVariable = 'PHP_GALLERY_CHROMIUM_FIXTURE_OWNER';
+const watchdogModule = fileURLToPath(new URL('./chromium_watchdog_cleanup.mjs', import.meta.url));
 
 /**
  * Classify a concrete browser failure while retaining its original error and stack.
  * @param {unknown} error Original failure object from the dependency, browser or fixture.
- * @param {'startup'|'protocol'|'application'|'interaction'|'result'|'teardown'} phase Active owning phase when the error escaped.
- * @returns {'dependency'|'startup'|'protocol'|'protocol-timeout'|'application'|'timeout'|'teardown'} Stable diagnostic category, never a success/skip conversion.
+ * @param {'startup'|'protocol'|'navigation'|'application'|'interaction'|'result'|'teardown'} phase Active owning phase when the error escaped.
+ * @returns {'dependency'|'spawn'|'startup'|'transport'|'protocol'|'protocol-timeout'|'navigation'|'application'|'timeout'|'teardown'|'cleanup'} Stable diagnostic category, never a success/skip conversion.
  */
 export function browserFailureCategory(error, phase) {
-    if (error?.code === 'ENOENT' || /Native WebSocket support/.test(String(error?.message))) return 'dependency';
-    if (error?.browserFailureCategory === 'application') return 'application';
-    if (error?.browserFailureCategory === 'teardown') return 'teardown';
+    if (error?.browserFailureCategory) return error.browserFailureCategory;
+    if (error?.code === 'ENOENT') return 'dependency';
     if (/protocol timeout/.test(String(error?.message))) return 'protocol-timeout';
     if (error?.protocolCode !== undefined || /DevTools|debugging socket|protocol/.test(String(error?.message))) return 'protocol';
     if (error?.browserDeadlineExpired === true || error?.name === 'TimeoutError' || error?.name === 'AbortError'
@@ -132,6 +130,7 @@ export function browserFailureCategory(error, phase) {
         return 'timeout';
     }
     if (phase === 'startup') return 'startup';
+    if (phase === 'navigation') return 'navigation';
     if (phase === 'protocol') return 'protocol';
     return 'application';
 }
@@ -233,14 +232,14 @@ export async function readOwnedBrowserValue(send, expression, targetId, origin) 
  * @param {string} executable Installed Chromium or Edge executable path.
  * @param {string} url Loopback URL served by the calling fixture.
  * @param {string} profilePrefix Unique disposable profile prefix under cache.
- * @param {{readResult?:function():Promise<string>,diagnosticState?:function():Record<string,unknown>,onRuntimeException?:function(string):void,identity?:string,startupTimeoutMs?:number,interactionTimeoutMs?:number,timeoutExpression?:string,timeoutMs?:number,viewport?:{width:number,height:number},safeAreaInsets?:{top:number,right:number,bottom:number,left:number},touchEmulation?:boolean,interact?:function({evaluate:function(string):Promise<BrowserJsonValue|undefined>,readPage:function(string):Promise<BrowserJsonValue|undefined>,captureScreenshot:function({fullPage?:boolean}=):Promise<string>,mouse:function('mouseMoved'|'mousePressed'|'mouseReleased',number,number,number,number=,BrowserMouseInputOptions=):Promise<void>,wheel:function(number,number,number,number):Promise<void>,key:function('keyDown'|'keyUp',string,number=):Promise<void>,touch?:function('touchStart'|'touchMove'|'touchEnd'|'touchCancel',number,number,number,number=):Promise<void>,setViewport:function(BrowserViewport):Promise<void>,setMediaFeatures:function(Array<{name:string,value:string}>):Promise<void>,setVisualViewportScale:function(number):Promise<void>}):Promise<void>}} options Optional owned result reader, sanitized owner identity and phase state, runtime-exception observer, endpoint/handshake, interaction and result deadlines, bounded timeout-diagnostic expression, explicit CSS-pixel viewport, CSS safe-area override, optional touch emulation, and native input interaction. When supplied, safeAreaInsets must give integer CSS-pixel values from 0 through 3840 for every side; the experimental override is applied before navigation and unsupported Chromium builds fail clearly. touchEmulation enables one emulated contact before navigation. Interaction callbacks start after the owned loopback document reaches its interactive state. The evaluator returns a JSON-compatible protocol value or undefined when DevTools omits one. readPage performs a passive read that tolerates only the existing exact owned-navigation transient. captureScreenshot returns base64 PNG bytes for the current full document by default; passing fullPage:false captures only the visible viewport, without navigating or starting another browser. Mouse, wheel and touch helpers dispatch native DevTools input using viewport CSS pixels. The mouse helper accepts optional inputOptions: button defaults to left for press/release and is ignored for movement; modifiers are an optional non-negative DevTools keyboard-modifier bit mask. setViewport updates the emulated CSS viewport and optional screen orientation without claiming a physical device; setMediaFeatures emulates explicit CSS media features for accessibility assertions. setVisualViewportScale emulates page scale for the visual viewport, not browser UI zoom.
+ * @param {{readResult?:function(AbortSignal):Promise<string>,diagnosticState?:function():Record<string,unknown>,onRuntimeException?:function(string):void,identity?:string,startupTimeoutMs?:number,interactionTimeoutMs?:number,timeoutExpression?:string,timeoutMs?:number,viewport?:{width:number,height:number},safeAreaInsets?:{top:number,right:number,bottom:number,left:number},touchEmulation?:boolean,interact?:function({evaluate:function(string):Promise<BrowserJsonValue|undefined>,readPage:function(string):Promise<BrowserJsonValue|undefined>,captureScreenshot:function({fullPage?:boolean}=):Promise<string>,mouse:function('mouseMoved'|'mousePressed'|'mouseReleased',number,number,number,number=,BrowserMouseInputOptions=):Promise<void>,wheel:function(number,number,number,number):Promise<void>,key:function('keyDown'|'keyUp',string,number=):Promise<void>,touch?:function('touchStart'|'touchMove'|'touchEnd'|'touchCancel',number,number,number,number=):Promise<void>,setViewport:function(BrowserViewport):Promise<void>,setMediaFeatures:function(Array<{name:string,value:string}>):Promise<void>,setVisualViewportScale:function(number):Promise<void>,signal:AbortSignal}):Promise<void>}} options Optional owned result reader, sanitized owner identity and phase state, runtime-exception observer, startup, interaction and result deadlines, bounded timeout-diagnostic expression, explicit CSS-pixel viewport, CSS safe-area override, optional touch emulation, and native input interaction. When supplied, safeAreaInsets must give integer CSS-pixel values from 0 through 3840 for every side; the experimental override is applied before navigation and unsupported Chromium builds fail clearly. touchEmulation enables one emulated contact before navigation. Interaction callbacks start after the owned loopback document reaches its interactive state. The evaluator returns a JSON-compatible protocol value or undefined when DevTools omits one. readPage performs a passive read that tolerates only the existing exact owned-navigation transient. captureScreenshot returns base64 PNG bytes for the current full document by default; passing fullPage:false captures only the visible viewport, without navigating or starting another browser. Mouse, wheel and touch helpers dispatch native DevTools input using viewport CSS pixels. The mouse helper accepts optional inputOptions: button defaults to left for press/release and is ignored for movement; modifiers are an optional non-negative DevTools keyboard-modifier bit mask. setViewport updates the emulated CSS viewport and optional screen orientation without claiming a physical device; setMediaFeatures emulates explicit CSS media features for accessibility assertions. setVisualViewportScale emulates page scale for the visual viewport, not browser UI zoom.
+ * @param {number} [options.deadline] Optional caller-owned absolute monotonic deadline including cleanup.
  * @param {string} [options.timeoutExpression] Bounded page expression evaluated once after the result deadline to return optional diagnostics capped at 500 characters.
  * @param {boolean} [options.clipboardAccess] Grant native clipboard access to this fixture origin in the disposable browser.
  * @param {string} [options.downloadName] Expected safe basename of one native download confined to the disposable browser profile.
  * @return {Promise<{result:string, exitCode:number|null, timeoutDetail:string, download?:string}>} Fixture marker, owned process exit code, optional bounded timeout diagnostic and requested downloaded UTF-8 bytes.
  */
 export async function runHeadlessBrowserFixture(executable, url, profilePrefix, options = {}) {
-    if (typeof WebSocket !== 'function') throw new Error('[dependency] Native WebSocket support (Node 22+) is required for browser fixtures');
     if (!/^[-a-z0-9]+-$/.test(profilePrefix)) throw new Error('Browser fixture profile prefix must be a simple local name');
     const fixtureUrl = new URL(url);
     if (fixtureUrl.protocol !== 'http:' || fixtureUrl.hostname !== '127.0.0.1') {
@@ -263,182 +262,357 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
     if (options.downloadName !== undefined && !/^[a-z0-9][a-z0-9.-]*\.txt$/.test(options.downloadName)) {
         throw new Error('Owned Chromium downloadName must be a simple TXT basename');
     }
+    const phaseStartedAt = performance.now();
+    const startupBudget = Math.max(1000, Math.min(120000, options.startupTimeoutMs ?? startupTimeoutMs));
+    const interactionBudget = options.interact
+        ? Math.max(1000, Math.min(browserInteractionTimeoutMs, options.interactionTimeoutMs ?? browserInteractionTimeoutMs))
+        : 0;
+    const resultBudget = Math.max(1000, Math.min(maximumFixtureTimeoutMs, options.timeoutMs ?? fixtureTimeoutMs));
+    const overallDeadline = Math.min(options.deadline ?? Infinity, phaseStartedAt + startupBudget
+        + protocolRequestTimeoutMs + interactionBudget + resultBudget + browserCleanupTimeoutMs);
+    const workDeadline = overallDeadline - browserCleanupTimeoutMs;
+    const startupDeadline = Math.min(workDeadline, phaseStartedAt + startupBudget);
+    let activeDeadline = startupDeadline;
     const cacheRoot = path.join(root, 'cache');
-    const profile = await mkdtemp(path.join(cacheRoot, profilePrefix));
+    if (!remaining(startupDeadline)) throw browserError('startup', 'Owned Chromium lifecycle has no startup budget');
+    let allocationExpired = false;
+    const allocation = mkdtemp(path.join(cacheRoot, profilePrefix)).then(async directory => {
+        if (allocationExpired) await rm(directory, {recursive: true, force: true});
+        return directory;
+    });
+    let profile;
+    try {
+        profile = await withTimeout(allocation, remaining(startupDeadline), 'Owned Chromium profile allocation deadline');
+    } catch (error) {
+        allocationExpired = true;
+        throw browserError('startup', 'Owned Chromium profile allocation failed: ' + (error.code ?? 'deadline'));
+    }
     const resolvedProfile = path.resolve(profile);
     const downloadsDirectory = path.join(resolvedProfile, 'downloads');
+    const checkpointPath = path.join(cacheRoot, 'test-audit', 'browser-fixture-' + path.basename(profile) + '.json');
+    const performancePrefix = checkpointPath.slice(0, -'.json'.length);
+    const telemetry = createChromiumPerformance(profilePrefix, fixtureUrl.origin, performancePrefix);
+    const elapsed = () => performance.now() - phaseStartedAt;
+    const lifecycle = {
+        created: ['spawning'],
+        spawning: ['transport-connecting'],
+        'transport-connecting': ['protocol-ready'],
+        'protocol-ready': ['target-attached'],
+        'target-attached': ['navigation-ready'],
+        'navigation-ready': ['running'],
+        running: ['fixture-result'],
+        'fixture-result': ['closing'],
+        failed: ['closing'],
+        closing: ['terminating', 'cleaning'],
+        terminating: ['cleaning'],
+        cleaning: ['terminated'],
+        terminated: [],
+    };
+    let stage = 'created';
+    let lastSuccessfulStage = stage;
+    let phase = 'startup';
     let browser;
-    let debuggingSocket;
     let browserExit;
-    let pendingRequests = new Map();
-    let protocolMessageHandler;
-    let protocolClosedHandler;
+    let watchdog;
+    let ownedSnapshot = new Map();
+    let transport;
+    let attachedSession;
+    let documentGeneration = 0;
+    const advisoryCommand = (method, params, deadline, browserLevel = false) => transport?.usable()
+        ? transport.send(method, params, browserLevel ? undefined : attachedSession, deadline, true)
+        : Promise.reject(browserError('transport', 'Owned Chromium transport unavailable to advisory collection'));
+    let cleanupPromise;
     let output = '';
     let errors = '';
-    let phase = 'startup';
-    let startupFailure = null;
-    let endpointState = 'not-checked';
-    let endpointProbe = null;
+    let browserVersion = null;
     let protocolFailure = null;
     let failureEvidence = null;
     let fixtureResult = '';
+    let assertionOutcome = null;
     let timeoutDetail = '';
     let cleanupFailure = null;
     let primaryFailure = null;
-    let checkpointPath = '';
-    let ownedProcessSnapshot = new Map();
-    let checkpointTimer;
-    let checkpointChain = Promise.resolve();
-    let activeDeadline = performance.now() + Math.max(1000, Math.min(120000, options.startupTimeoutMs ?? startupTimeoutMs));
-    const phaseStartedAt = performance.now();
+    const workAbort = new AbortController();
+    let processSettled = false;
+    let stdioClosed = false;
+    let cleanupStage = null;
+    let profileRemoved = false;
+    let checkpointWrite;
+    let download;
     const stageEvidence = [];
     const identity = (typeof options.identity === 'string' ? options.identity : profilePrefix)
         .replace(/[^a-zA-Z0-9_.:-]/g, '-').slice(0, 100);
-    const writeCheckpoint = (stage, outcome = 'in_progress') => {
-        if (!checkpointPath) return Promise.resolve();
-        const record = JSON.stringify({schema_version: 1, identity, stage, outcome,
-            elapsed_ms: Math.round(performance.now() - phaseStartedAt), result: String(fixtureResult).slice(0, 500),
-            cleanup: cleanupFailure ? sanitizeBrowserEvidence(cleanupFailure.message || String(cleanupFailure), resolvedProfile) : null,
-            failure: failureEvidence, state: readDiagnosticState(options.diagnosticState),
-            stderr_tail: sanitizeBrowserEvidence(errors, resolvedProfile).slice(-1200), stages: stageEvidence}) + '\n';
-        checkpointChain = checkpointChain.catch(() => {}).then(async () => {
-            const temporaryCheckpoint = checkpointPath + '.tmp';
-            await writeFile(temporaryCheckpoint, record);
-            await rename(temporaryCheckpoint, checkpointPath);
-        });
-        return checkpointChain;
+    const evidence = () => ({
+        schema_version: 1, identity, stage, phase, last_successful_stage: lastSuccessfulStage,
+        timestamp_utc: new Date().toISOString(), elapsed_ms: Math.round(performance.now() - phaseStartedAt),
+        phase_deadline_ms: Math.round(activeDeadline - phaseStartedAt), remaining_ms: Math.round(remaining(activeDeadline)),
+        viewport: options.viewport ? {width: options.viewport.width, height: options.viewport.height} : null,
+        browser: browserVersion, node: process.version, transport: 'pipe', protocol: protocolFailure,
+        assertion_outcome: assertionOutcome, performance: telemetry.snapshot(elapsed()),
+        result: sanitizeBrowserEvidence(fixtureResult.slice(0, 500), resolvedProfile),
+        timeout_detail: sanitizeBrowserEvidence(timeoutDetail, resolvedProfile),
+        cleanup: cleanupFailure ? sanitizeBrowserEvidence(cleanupFailure.message, resolvedProfile) : null,
+        cleanup_stage: cleanupStage,
+        process_exit: browser?.exitCode ?? null, process_signal: browser?.signalCode ?? null,
+        process_settled: processSettled, stdio_closed: stdioClosed, profile_removed: profileRemoved,
+        failure: failureEvidence, state: readDiagnosticState(options.diagnosticState),
+        stderr_tail: sanitizeBrowserEvidence(errors || output, resolvedProfile).slice(-1200), stages: stageEvidence,
+    });
+    const checkpoint = async outcome => {
+        if (checkpointWrite) return;
+        const record = {...evidence(), outcome};
+        const temporaryCheckpoint = checkpointPath + '.tmp';
+        checkpointWrite = writeFile(temporaryCheckpoint, JSON.stringify(record) + '\n').then(() => rename(temporaryCheckpoint, checkpointPath))
+            .then(async () => {
+                if (record.stage !== 'terminated') return;
+                const observation = record.performance;
+                const present = value => value === null || value === undefined ? 'unavailable'
+                    : typeof value === 'number' ? value.toFixed(2) : String(value);
+                const lines = [
+                    '# Chromium fixture performance',
+                    '',
+                    identity + ' · ' + record.outcome + ' · ' + record.timestamp_utc,
+                    '',
+                    '- Candidate ' + present(observation.candidate_sha),
+                    '- Browser and runtime ' + present(browserVersion) + ' · ' + process.version + ' · '
+                        + observation.os + '/' + observation.architecture,
+                    '- Scenario ' + present(observation.scenario),
+                    '- Fixture ' + present(observation.elapsed_ms) + ' ms · Sampling '
+                        + present(observation.foreground_sampling_ms) + ' ms foreground / '
+                        + present(observation.background_sampling_ms) + ' ms background',
+                    '- ' + Object.entries(observation.phases).map(([name, value]) => name + ' ' + present(value)).join(' · ') + ' (ms)',
+                    '- Script and task duration deltas ' + present(observation.metrics.cumulative.ScriptDuration.delta) + ' / '
+                        + present(observation.metrics.cumulative.TaskDuration.delta) + ' s',
+                    '- Network requests and encoded bytes ' + present(observation.network?.requests) + ' / '
+                        + present(observation.network?.encoded_bytes),
+                    '- Selected profile ' + present(observation.profile?.status),
+                    '',
+                ];
+                await writeFile(performancePrefix + '.md', lines.join('\n'));
+            }).finally(() => { checkpointWrite = null; });
+        await withTimeout(checkpointWrite, Math.min(checkpointTimeoutMs, remaining(activeDeadline)),
+            'Owned Chromium evidence checkpoint').catch(() => {});
     };
-    const recordStage = async (stage, outcome = 'observed') => {
-        const evidence = {stage, outcome, elapsed_ms: Math.round(performance.now() - phaseStartedAt)};
-        // Keep the latest heartbeat without evicting startup evidence during long journeys.
-        if (stage === 'result-waiting' && stageEvidence.at(-1)?.stage === stage) {
-            stageEvidence[stageEvidence.length - 1] = evidence;
-        } else {
-            stageEvidence.push(evidence);
+    const transition = async next => {
+        const mayFail = !['failed', 'closing', 'terminating', 'cleaning', 'terminated'].includes(stage);
+        if (!lifecycle[stage].includes(next) && !(next === 'failed' && mayFail)) {
+            throw new Error('Invalid owned Chromium transition: ' + stage + ' -> ' + next);
         }
-        if (stageEvidence.length > 32) stageEvidence.shift();
+        stage = next;
+        if (mayFail && next !== 'failed' && next !== 'closing') lastSuccessfulStage = stage;
+        telemetry.mark(stage, elapsed());
+        stageEvidence.push({stage, elapsed_ms: Math.round(elapsed())});
         console.log('BROWSER PHASE ' + stage);
-        await writeCheckpoint(stage, outcome).catch(() => {});
+        await checkpoint(next === 'terminated' ? (primaryFailure || cleanupFailure || assertionOutcome === 'fail' ? 'failed' : 'terminal') : 'in_progress');
     };
+
+    /**
+     * Send a command only in the phase that owns this transport.
+     * @param {string} method DevTools command name.
+     * @param {Record<string,unknown>} params Command arguments.
+     * @param {string|undefined} sessionId Optional owned page session.
+     * @returns {Promise<Record<string,unknown>>} Bounded DevTools response.
+     */
+    function command(method, params = {}, sessionId = undefined) {
+        const closingCommand = method === 'Browser.close' && stage === 'closing';
+        if (!closingCommand && ['fixture-result', 'failed', 'closing', 'terminating', 'cleaning', 'terminated'].includes(stage)) {
+            return Promise.reject(browserError('transport', 'Owned Chromium fixture has stopped accepting commands'));
+        }
+        return transport.send(method, params, sessionId, activeDeadline);
+    }
+
+    /**
+     * Finalize the one owned lifecycle and release all local resources.
+     * @returns {Promise<void>} The shared cleanup result for this fixture.
+     */
+    function cleanup() {
+        cleanupPromise ??= (async () => {
+            activeDeadline = Math.min(overallDeadline, performance.now() + browserCleanupTimeoutMs);
+            const cleanupDeadline = activeDeadline;
+            workAbort.abort();
+            transport?.cancelPending(browserError('transport', 'Owned Chromium fixture entered shutdown'));
+            await transition('closing');
+            try {
+                await closeOwnedBrowser(
+                    transport?.usable() ? command : undefined, browser, browserExit,
+                    ownedSnapshot, cleanupDeadline - profileCleanupTimeoutMs, async deadline => {
+                        activeDeadline = deadline;
+                        await transition('terminating');
+                    }, deadline => { activeDeadline = deadline; }, true,
+                );
+                processSettled = true;
+            } catch (error) {
+                processSettled = error.ownedProcessSettled === true;
+                cleanupStage = 'process';
+                cleanupFailure = error.browserFailureCategory ? error : browserError('cleanup', error.message);
+                browser?.unref();
+            } finally {
+                transport?.dispose();
+                browser?.stdout?.destroy();
+                browser?.stderr?.destroy();
+            }
+            activeDeadline = cleanupDeadline;
+            await transition('cleaning');
+            if (processSettled && path.dirname(resolvedProfile) === cacheRoot && path.basename(resolvedProfile).startsWith(profilePrefix)) {
+                try {
+                    await withTimeout(rm(resolvedProfile, {recursive: true, force: true, maxRetries: 3}),
+                        Math.min(profileCleanupTimeoutMs, remaining(cleanupDeadline)), 'Owned Chromium profile cleanup timeout');
+                    profileRemoved = true;
+                } catch (error) {
+                    cleanupStage = 'profile';
+                    const failure = browserError('cleanup', 'Owned Chromium profile cleanup failed: '
+                        + sanitizeBrowserEvidence(error.message, resolvedProfile));
+                    cleanupFailure = cleanupFailure
+                        ? browserError(cleanupFailure.browserFailureCategory, cleanupFailure.message + '\n' + failure.message)
+                        : failure;
+                }
+            }
+            if (!processSettled && cleanupFailure) {
+                cleanupFailure.message += ' (disposable profile retained because process settlement is unverified)';
+            }
+            if (cleanupFailure && !primaryFailure && assertionOutcome === 'fail') {
+                primaryFailure = browserError('application', 'Owned fixture application assertion failed: ' + fixtureResult.slice(0, 500));
+            }
+            if (cleanupFailure && !failureEvidence) {
+                failureEvidence = {
+                    category: browserFailureCategory(primaryFailure ?? cleanupFailure, 'teardown'),
+                    phase: 'teardown', cdp: protocolFailure, process_exit: browser?.exitCode ?? null,
+                    process_signal: browser?.signalCode ?? null,
+                };
+            }
+            if (failureEvidence?.category === 'transport' && !browserVersion
+                && browser?.exitCode !== null && browser?.exitCode !== 0 && !browser?.signalCode) {
+                failureEvidence.category = 'startup';
+            }
+            // An unverified process tree remains eligible for independent recovery.
+            if (watchdog?.connected) {
+                if (processSettled) {
+                    watchdog.send('release', error => { if (error && watchdog.connected) watchdog.disconnect(); });
+                } else {
+                    watchdog.disconnect();
+                }
+            }
+            await transition('terminated');
+        })();
+        return cleanupPromise;
+    }
 
     try {
-        // Record actual creation before Chromium writes mutable profile contents.
-        await writeFile(path.join(profile, 'cache-owner.json'), JSON.stringify({schema_version: 1,
-            producer: 'php_gallery_browser_fixture', directory: path.basename(profile), created_at: Math.floor(Date.now() / 1000)}));
-        const diagnosticsRoot = path.join(root, 'cache', 'test-audit');
-        await mkdir(diagnosticsRoot, {recursive: true});
-        checkpointPath = path.join(diagnosticsRoot, 'browser-fixture-' + path.basename(profile) + '.json');
-        await recordStage('profile-created');
-        checkpointTimer = setInterval(() => writeCheckpoint(phase).catch(() => {}), fixtureResultPollMs * 10);
+        await withTimeout(writeFile(path.join(profile, 'cache-owner.json'), JSON.stringify({schema_version: 1,
+            producer: 'php_gallery_browser_fixture', directory: path.basename(profile), created_at: Math.floor(Date.now() / 1000)})),
+        remaining(activeDeadline), 'Owned Chromium profile metadata deadline');
+        await withTimeout(mkdir(path.dirname(checkpointPath), {recursive: true}), remaining(activeDeadline),
+            'Owned Chromium evidence directory deadline');
+        await transition('spawning');
+        const marker = process.platform === 'linux' ? randomUUID() : null;
+        if (marker) {
+            // Arm the independent observer before transferring ownership to Chromium.
+            watchdog = spawn(process.execPath, [watchdogModule, resolvedProfile], {
+                detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+                env: {...process.env, [chromiumOwnerVariable]: ''},
+            });
+            const armed = new Promise((resolve, reject) => {
+                watchdog.on('error', reject);
+                watchdog.once('message', message => message === 'armed' ? resolve()
+                    : reject(browserError('startup', 'Chromium watchdog refused the disposable profile')));
+                watchdog.once('exit', () => reject(browserError('startup', 'Chromium watchdog exited before arming')));
+                watchdog.send(marker, error => { if (error) reject(error); });
+            });
+            watchdog.unref();
+            watchdog.channel?.unref();
+            try {
+                await withTimeout(armed, remaining(activeDeadline), 'Owned Chromium watchdog startup deadline');
+                if (!watchdog.connected) throw browserError('startup', 'Chromium watchdog lost its IPC lease');
+            } catch (error) {
+                if (watchdog.connected) watchdog.disconnect();
+                if (watchdog.exitCode === null && watchdog.signalCode === null) watchdog.kill('SIGKILL');
+                throw error;
+            }
+        }
+        if (!remaining(activeDeadline)) throw browserError('startup', 'Owned Chromium startup deadline expired before spawn');
         browser = spawn(executable, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
             '--disable-background-networking', '--disable-extensions', '--disable-component-update',
-            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0',
-            '--user-data-dir=' + profile, 'about:blank'], {windowsHide: true,
-            env: {...process.env, ...(process.platform === 'linux' ? {XDG_CACHE_HOME: profile, XDG_CONFIG_HOME: profile} : {})}});
-        // Preserve only bounded diagnostic tails; fixture results come from the owned DevTools page.
+            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-pipe',
+            '--user-data-dir=' + profile, 'about:blank'], {windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'],
+            env: {...process.env, ...(process.platform === 'linux' ? {
+                XDG_CACHE_HOME: profile, XDG_CONFIG_HOME: profile, [chromiumOwnerVariable]: marker,
+            } : {})}});
+        // Stay in the PHP audit child's process group so its watchdog owns the fallback.
+        processOwnership.set(browser, {identity: null, profile: resolvedProfile, marker});
         browser.stdout.on('data', data => { output = (output + data).slice(-2000); });
         browser.stderr.on('data', data => { errors = (errors + data).slice(-2000); });
-        browserExit = new Promise(
-            /** Observe startup failure or the final exit of this disposable process. @param {(code:number|null)=>void} resolve Browser exit receiver. @param {(error:Error)=>void} reject Spawn failure receiver. @return {void} Registers process-local completion listeners. */
-            (resolve, reject) => {
-                browser.on('error', reject);
-                browser.on('exit', resolve);
-            });
-        // Observe spawn rejection immediately even while endpoint discovery waits;
-        // otherwise a missing executable can produce an unhandled promise failure.
-        browserExit.catch(error => { startupFailure = error; });
+        // The direct process's exit is independent of every stdio stream's close.
+        browserExit = new Promise((resolve, reject) => {
+            browser.once('exit', resolve);
+            browser.on('error', reject);
+        });
+        browserExit.catch(() => {});
+        const stopIfActive = error => {
+            if (['spawning', 'transport-connecting', 'protocol-ready', 'target-attached', 'navigation-ready', 'running'].includes(stage)) {
+                transport?.abort(error, 'process-exit');
+            }
+        };
+        browser.once('exit', (code, signal) =>
+            stopIfActive(browserError(browserVersion ? 'transport' : 'startup',
+                'Owned Chromium process exited during ' + stage + ' (' + (signal ?? code) + ')')));
+        browser.on('error', () => stopIfActive(browserError('spawn', 'Owned Chromium process emitted an error')));
+        watchdog?.once('exit', () => stopIfActive(browserError('cleanup', 'Owned Chromium watchdog exited before finalization')));
 
-        const startupBudget = Math.max(1000, Math.min(120000, options.startupTimeoutMs ?? startupTimeoutMs));
-        activeDeadline = performance.now() + startupBudget;
-        const endpoint = await waitForOwnedEndpoint(profile, () => startupFailure, browser, activeDeadline,
-            (state, probe) => { endpointState = state; endpointProbe = probe ?? null; });
-        await recordStage('endpoint-discovered');
-        debuggingSocket = new WebSocket(endpoint);
-        await waitForSocketOpen(debuggingSocket, Math.min(debuggingConnectTimeoutMs, remaining(activeDeadline)));
-        await recordStage('websocket-open');
-        // A late but verified socket must still have a bounded window to
-        // attach its renderer and observe the actual interactive document.
-        phase = 'protocol';
-        activeDeadline = Math.max(activeDeadline, performance.now() + protocolRequestTimeoutMs);
-        let sequence = 0;
-        debuggingSocket.addEventListener('message', protocolMessageHandler = event => {
-            let message;
-            try { message = JSON.parse(event.data); }
-            catch {
-                for (const pending of pendingRequests.values()) {
-                    clearTimeout(pending.timer);
-                    pending.reject(new Error('Owned Chromium returned malformed DevTools protocol data'));
+        browser.once('close', () => { stdioClosed = true; });
+        const spawned = new Promise((resolve, reject) => {
+            browser.once('spawn', resolve);
+            browser.once('error', reject);
+        });
+        spawned.catch(() => {});
+        let requireFixtureOrigin = false;
+        transport = openDevToolsPipe(browser.stdio[3], browser.stdio[4], message => {
+            try { telemetry.observe(message, Boolean(attachedSession && message.sessionId === attachedSession)); }
+            catch { /* Optional observations cannot replace a fixture assertion. */ }
+            // Observe committed main-frame navigation even with an out-of-band result reader.
+            if (message.sessionId === attachedSession && message.method === 'Page.frameNavigated') {
+                const frame = message.params?.frame;
+                if (frame && !frame.parentId) {
+                    documentGeneration++;
+                    if (requireFixtureOrigin && (!URL.canParse(frame.url)
+                        || new URL(frame.url).origin !== fixtureUrl.origin || frame.unreachableUrl)) {
+                        throw browserError('navigation', 'Owned Chromium main frame navigated outside the fixture origin');
+                    }
                 }
-                pendingRequests.clear();
-                return;
             }
             if (message.method === 'Runtime.exceptionThrown' && typeof options.onRuntimeException === 'function') {
                 const detail = message.params?.exceptionDetails;
                 const reason = String(detail?.exception?.description || detail?.text || 'Unhandled fixture exception').split('\n')[0].slice(0, 1200);
                 try { options.onRuntimeException(reason); } catch { /* Diagnostics cannot replace the fixture outcome. */ }
             }
-            const pending = pendingRequests.get(message.id);
-            if (!pending) return;
-            pendingRequests.delete(message.id);
-            clearTimeout(pending.timer);
-            if (message.error) {
-                const detail = typeof message.error.message === 'string' ? message.error.message : 'unknown protocol error';
-                const failure = new Error('Owned Chromium DevTools ' + pending.method + ' failed: ' + detail);
-                failure.protocolCode = message.error.code;
-                pending.reject(failure);
-            }
-            else pending.resolve(message.result);
-        });
-        debuggingSocket.addEventListener('close', protocolClosedHandler = () => {
-            for (const pending of pendingRequests.values()) {
-                clearTimeout(pending.timer);
-                pending.reject(new Error('Owned Chromium debugging socket closed with commands pending'));
-            }
-            pendingRequests.clear();
-        });
-
-        /**
-         * Send a bounded request to the private browser session.
-         * @param {string} method DevTools command name.
-         * @param {Record<string, unknown>} params Command-specific values.
-         * @param {string|undefined} sessionId Optional fixture page session.
-         * @return {Promise<Record<string, unknown>>} DevTools response payload.
-         */
-        function command(method, params = {}, sessionId = undefined) {
-            if (debuggingSocket.readyState !== WebSocket.OPEN) {
-                protocolFailure = {method, state: 'socket-not-open'};
-                return Promise.reject(new Error('Owned Chromium debugging socket is not open for ' + method));
-            }
-            const id = ++sequence;
-            return new Promise((resolve, reject) => {
-                const timer = setTimeout(() => {
-                    pendingRequests.delete(id);
-                    protocolFailure = {method, state: 'deadline'};
-                    const expression = typeof params.expression === 'string'
-                        ? params.expression.replace(/\s+/g, ' ').slice(0, protocolFailureContextLength)
-                        : '';
-                    const context = method === 'Runtime.evaluate'
-                        ? 'page evaluation ' + (expression ? '`' + expression + '`' : '')
-                        : method === 'Input.dispatchMouseEvent' || method === 'Input.dispatchKeyEvent'
-                            ? 'native ' + String(params.type || 'input') + ' input'
-                            : 'browser command';
-                    reject(new Error('Owned Chromium protocol timeout during ' + context + ' (' + method + ')'));
-                }, Math.max(1, Math.min(protocolRequestTimeoutMs, remaining(activeDeadline))));
-                pendingRequests.set(id, {resolve, reject, timer, method});
-                try { debuggingSocket.send(JSON.stringify({id, method, params, sessionId})); }
-                catch (error) {
-                    clearTimeout(timer);
-                    pendingRequests.delete(id);
-                    reject(new Error('Owned Chromium DevTools send failed for ' + method + ': ' + String(error?.message || error).slice(0, 200)));
-                }
-            });
+        }, (method, state) => { protocolFailure = {method, state}; });
+        try {
+            await withTimeout(spawned, remaining(startupDeadline), 'Owned Chromium spawn deadline');
+        } catch (error) {
+            error.browserFailureCategory = error.code === 'ENOENT' ? 'dependency' : 'spawn';
+            throw error;
         }
-
-        const {targetInfos} = await command('Target.getTargets');
-        const target = targetInfos.find(info => info.type === 'page' && info.url === 'about:blank');
-        if (!target) throw new Error('Owned loopback fixture page not found');
+        ownedSnapshot = await captureOwnedProcessTree(browser, true, startupDeadline);
+        await transition('transport-connecting');
+        phase = 'protocol';
+        const version = await command('Browser.getVersion');
+        if (typeof version.product !== 'string' || !version.product) {
+            throw browserError('protocol', 'Owned Chromium did not report its browser version');
+        }
+        browserVersion = sanitizeBrowserEvidence(String(version.product ?? '').slice(0, 120), resolvedProfile);
+        // Keep a full bounded readiness window after a late real CDP response (#637).
+        activeDeadline = Math.min(workDeadline, Math.max(startupDeadline, performance.now() + protocolRequestTimeoutMs));
+        await transition('protocol-ready');
+        let target;
+        while (remaining(activeDeadline)) {
+            const {targetInfos} = await command('Target.getTargets');
+            target = targetInfos.find(info => info.type === 'page' && info.url === 'about:blank');
+            if (target) break;
+            await new Promise(resolve => setTimeout(resolve, Math.min(navigationPollIntervalMs, remaining(activeDeadline))));
+        }
+        if (!target) throw browserError('protocol-timeout', 'Owned Chromium target did not appear before its readiness deadline');
         const {sessionId} = await command('Target.attachToTarget', {targetId: target.targetId, flatten: true});
-        await recordStage('target-attached');
+        attachedSession = sessionId;
+        await transition('target-attached');
         const readPageValue = expression => readOwnedBrowserValue(
             (method, params) => command(method, params, sessionId),
             expression, target.targetId, fixtureUrl.origin,
@@ -479,11 +653,16 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             });
         }
         if (options.downloadName !== undefined) {
-            await mkdir(downloadsDirectory);
+            await withTimeout(mkdir(downloadsDirectory), remaining(activeDeadline), 'Owned Chromium download directory deadline');
             await command('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: downloadsDirectory});
         }
         // One explicit navigation avoids command-line startup stalls and never
         // reloads an already-running authenticated workflow.
+        try { telemetry.sendStart(advisoryCommand, activeDeadline, workDeadline); }
+        catch { /* Optional setup cannot delay navigation. */ }
+        phase = 'navigation';
+        telemetry.mark('navigate', elapsed());
+        requireFixtureOrigin = true;
         const navigation = await command('Page.navigate', {url}, sessionId);
         if (navigation.errorText) throw new Error('Owned fixture navigation failed');
         // Page.navigate returns before the loopback document replaces about:blank in this target.
@@ -497,11 +676,19 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
                 fixtureDocumentReady = true;
                 break;
             }
-            await new Promise(resolve => setTimeout(resolve, navigationPollIntervalMs));
+            await new Promise(resolve => setTimeout(resolve, Math.min(navigationPollIntervalMs, remaining(navigationDeadline))));
         }
         if (!fixtureDocumentReady) throw new Error('Owned loopback fixture document did not become interactive before the protocol readiness deadline');
-        await recordStage('navigation-ready');
+        for (const [pid, started] of await captureOwnedProcessTree(browser, true, activeDeadline)) {
+            ownedSnapshot.set(pid, started);
+        }
+        telemetry.baseline(advisoryCommand, activeDeadline, () => documentGeneration);
+        await transition('navigation-ready');
+        await transition('running');
         if (options.interact) {
+            phase = 'interaction';
+            telemetry.mark('interaction-start', elapsed());
+            activeDeadline = Math.min(workDeadline, performance.now() + interactionBudget);
             // Document focus emulation does not itself activate the browser tab;
             // native fullscreen is granted only to the active WebContents.
             await command('Page.bringToFront', {}, sessionId);
@@ -677,8 +864,6 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
                 return command('Emulation.setPageScaleFactor', {pageScaleFactor: scale}, sessionId).then(() => {});
             }
 
-            phase = 'interaction';
-            activeDeadline = performance.now() + Math.max(1000, Math.min(browserInteractionTimeoutMs, options.interactionTimeoutMs ?? browserInteractionTimeoutMs));
             /**
              * Apply Chromium media feature overrides to the owned target.
              * @param {Array<{name:string,value:string}>} features CSS media feature names and values.
@@ -687,224 +872,280 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             function setMediaFeatures(features) {
                 return command('Emulation.setEmulatedMedia', {features}, sessionId).then(() => {});
             }
-            await withTimeout(options.interact({evaluate, readPage: readPageValue, captureScreenshot, mouse, wheel, key, setViewport, setMediaFeatures, setVisualViewportScale,
-                ...(options.touchEmulation ? {touch} : {})}), remaining(activeDeadline), 'Owned browser interaction deadline');
+            await withTimeout(transport.watch(options.interact({evaluate, readPage: readPageValue, captureScreenshot, mouse, wheel, key, setViewport, setMediaFeatures, setVisualViewportScale, signal: workAbort.signal,
+                ...(options.touchEmulation ? {touch} : {})})), remaining(activeDeadline), 'Owned browser interaction deadline');
         }
-        // Bound fixture completion independently from browser startup and protocol request deadlines.
-        await recordStage('result-wait-started');
-        activeDeadline = performance.now() + Math.max(1000, Math.min(maximumFixtureTimeoutMs, options.timeoutMs ?? fixtureTimeoutMs));
-        const deadline = activeDeadline;
+        if (options.interact) telemetry.mark('interaction-end', elapsed());
         phase = 'result';
+        telemetry.mark('result-start', elapsed());
+        activeDeadline = Math.min(workDeadline, performance.now() + resultBudget);
+        const deadline = activeDeadline;
         let lastCheckpoint = performance.now();
-        while (performance.now() < deadline) {
-            if (options.readResult) {
-                fixtureResult = await withTimeout(options.readResult(), remaining(deadline), 'Fixture result read deadline');
-            } else {
-                fixtureResult = String(await readPageValue(
-                    'document.getElementById("results")?.textContent || ""',
-                ) || '');
+        while (remaining(deadline)) {
+            transport.assertUsable();
+            const observed = options.readResult
+                ? await withTimeout(transport.watch(options.readResult(workAbort.signal)), remaining(deadline), 'Fixture result read deadline')
+                : String(await readPageValue('document.getElementById("results")?.textContent || ""') || '');
+            if (remaining(deadline) && /^BROWSER FAIL\b/.test(observed)) {
+                fixtureResult = observed;
+                assertionOutcome = 'fail';
+                break;
             }
-            if (/^BROWSER (PASS|FAIL)/.test(fixtureResult)) break;
-            if (performance.now() - lastCheckpoint >= 1000) {
-                await recordStage('result-waiting');
+            transport.assertUsable();
+            fixtureResult = observed;
+            if (!remaining(deadline)) {
+                fixtureResult = '';
+                break;
+            }
+            if (/^BROWSER (PASS|FAIL)\b/.test(fixtureResult)) break;
+            if (performance.now() - lastCheckpoint >= checkpointTimeoutMs) {
+                await checkpoint('in_progress');
                 lastCheckpoint = performance.now();
             }
-            await new Promise(resolve => setTimeout(resolve, fixtureResultPollMs));
+            await new Promise(resolve => setTimeout(resolve, Math.min(fixtureResultPollMs, remaining(deadline))));
         }
-        if (!/^BROWSER (PASS|FAIL)/.test(fixtureResult)) {
-            activeDeadline = performance.now() + protocolRequestTimeoutMs;
-            if (options.readResult) fixtureResult = await withTimeout(options.readResult(), protocolRequestTimeoutMs, 'Fixture result final read timeout');
-            else fixtureResult = String(await readPageValue('document.getElementById("results")?.textContent || ""') || '');
+        if (!/^BROWSER (PASS|FAIL)\b/.test(fixtureResult)) {
+            // Optional diagnostics use only unspent active budget and cannot replace the timeout.
+            activeDeadline = Math.min(workDeadline, performance.now() + protocolRequestTimeoutMs);
+            if (remaining(activeDeadline) && typeof options.timeoutExpression === 'string') {
+                try {
+                    const response = await command('Runtime.evaluate', {
+                        expression: options.timeoutExpression, returnByValue: true,
+                    }, sessionId);
+                    const value = browserEvaluationResult(response);
+                    timeoutDetail = typeof value === 'string' ? value.slice(0, 500) : '';
+                } catch { /* Keep the established result deadline as the primary outcome. */ }
+            }
+            throw browserError('timeout', 'Fixture deadline expired without a terminal result');
         }
-        await recordStage('fixture-result', /^BROWSER (PASS|FAIL)/.test(fixtureResult) ? 'terminal' : 'deadline');
-        activeDeadline = performance.now() + protocolRequestTimeoutMs;
-        if (!/^BROWSER (PASS|FAIL)/.test(fixtureResult) && typeof options.timeoutExpression === 'string') {
-            const response = await command('Runtime.evaluate', {
-                expression: options.timeoutExpression,
-                returnByValue: true,
-            }, sessionId);
-            const value = browserEvaluationResult(response);
-            timeoutDetail = typeof value === 'string' ? value.slice(0, 500) : '';
+        if (assertionOutcome !== 'fail') transport.assertUsable();
+        assertionOutcome = /^BROWSER PASS\b/.test(fixtureResult) ? 'pass' : 'fail';
+        telemetry.mark('result-observed', elapsed());
+        if (options.downloadName !== undefined && assertionOutcome === 'pass') {
+            activeDeadline = Math.min(workDeadline, performance.now() + protocolRequestTimeoutMs);
+            download = await withTimeout(readFile(path.join(downloadsDirectory, options.downloadName), 'utf8'),
+                remaining(activeDeadline), 'Owned Chromium download read deadline');
         }
-        // Close over the private socket, but never let protocol or process teardown exceed its reserve.
-        activeDeadline = performance.now() + browserCleanupTimeoutMs;
-        ownedProcessSnapshot = await captureOwnedProcessTree(browser);
-        await closeOwnedBrowser(command, browser, browserExit, ownedProcessSnapshot,
-            () => debuggingSocket?.readyState === WebSocket.CLOSED);
-        const exitCode = browser.exitCode;
-        await recordStage('browser-exited');
-        if (cleanupFailure) throw cleanupFailure;
-        const download = options.downloadName !== undefined && /^BROWSER PASS\b/.test(fixtureResult)
-            ? await readFile(path.join(downloadsDirectory, options.downloadName), 'utf8')
-            : undefined;
-        return {result: fixtureResult, exitCode, timeoutDetail, download};
-    } catch (caughtError) {
-        let error = caughtError;
-        if (error?.browserFailureCategory === 'teardown' && /^BROWSER FAIL\b/.test(fixtureResult)) {
-            cleanupFailure = error;
-            error = new Error('Owned fixture application assertion failed: ' + fixtureResult.slice(0, 500));
-            error.browserFailureCategory = 'application';
-        }
-        const category = browserFailureCategory(error, phase);
+        if (assertionOutcome === 'fail') {
+            failureEvidence = {
+                category: 'application', phase: 'result', cdp: protocolFailure,
+                process_exit: browser.exitCode, process_signal: browser.signalCode,
+            };
+        } else transport.assertUsable();
+        await transition('fixture-result');
+    } catch (error) {
+        primaryFailure = error instanceof Error ? error : new Error(String(error));
         failureEvidence = {
-            category, phase, endpoint_state: endpointState, endpoint_probe: endpointProbe, cdp: protocolFailure,
+            category: browserFailureCategory(primaryFailure, phase), phase, cdp: protocolFailure,
             process_exit: browser?.exitCode ?? null, process_signal: browser?.signalCode ?? null,
         };
-        console.log('BROWSER FAILURE ' + JSON.stringify(failureEvidence));
-        if (error instanceof Error) error.message = '[' + category + '] ' + error.message;
-        const primaryError = error;
-        primaryFailure = primaryError;
-        try {
-            if (!ownedProcessSnapshot.size) ownedProcessSnapshot = await captureOwnedProcessTree(browser);
-            const forced = await terminateOwnedProcessTree(browser, browserExit, 'Chromium', ownedProcessSnapshot);
-            if (forced) cleanupFailure ??= new Error('Owned Chromium required forced process-tree termination after the primary failure.');
-        } catch (failure) {
-            cleanupFailure = failure;
-        }
-        const diagnostic = sanitizeBrowserEvidence(errors.slice(-1500) || output.slice(-1500), resolvedProfile);
-        if (primaryError instanceof Error) primaryError.message += '\nBrowser fixture evidence: ' + JSON.stringify({identity, phase, elapsed_ms: Math.round(performance.now() - phaseStartedAt), failure: failureEvidence, result: String(fixtureResult).slice(0, 500), timeout_detail: String(timeoutDetail).slice(0, 500), state: readDiagnosticState(options.diagnosticState), stages: stageEvidence, cleanup: cleanupFailure?.message || 'settled', stderr: diagnostic, checkpoint: checkpointPath});
-        throw error;
+        await transition('failed');
     } finally {
-        clearInterval(checkpointTimer);
-        for (const pending of pendingRequests.values()) {
-            clearTimeout(pending.timer);
-            pending.reject(new Error('Owned Chromium fixture ended with a pending protocol request'));
-        }
-        pendingRequests.clear();
-        if (debuggingSocket && protocolMessageHandler) debuggingSocket.removeEventListener('message', protocolMessageHandler);
-        if (debuggingSocket && protocolClosedHandler) debuggingSocket.removeEventListener('close', protocolClosedHandler);
-        debuggingSocket?.close();
-        if (browser && browser.exitCode === null) {
-            try { await terminateOwnedProcessTree(browser, browserExit, 'Chromium', ownedProcessSnapshot); }
-            catch (error) { cleanupFailure ??= error; }
-        }
-        browser?.stdout?.destroy();
-        browser?.stderr?.destroy();
-        // Remove only the unique profile created under this repository's cache directory.
-        if (path.dirname(resolvedProfile) === cacheRoot && path.basename(resolvedProfile).startsWith(profilePrefix)) {
-            try {
-                await withTimeout(rm(resolvedProfile, {recursive: true, force: true, maxRetries: 3}), profileCleanupTimeoutMs, 'Owned Chromium profile cleanup timeout');
-            } catch (error) {
-                cleanupFailure ??= error;
-            }
-        }
-        if (cleanupFailure && primaryFailure instanceof Error && !primaryFailure.message.includes('Cleanup failure:')) {
-            primaryFailure.message += '\nCleanup failure: ' + cleanupFailure.message;
-        }
-        if (cleanupFailure || primaryFailure) {
-            await writeCheckpoint(cleanupFailure ? 'cleanup-failed' : phase, 'failed').catch(() => {});
-        }
-        if (cleanupFailure && !primaryFailure) {
-            const error = cleanupFailure instanceof Error ? cleanupFailure : new Error(String(cleanupFailure));
-            error.message = '[teardown] ' + error.message + '\nBrowser fixture evidence: ' + JSON.stringify({identity, phase, elapsed_ms: Math.round(performance.now() - phaseStartedAt), stages: stageEvidence, cleanup: cleanupFailure.message || String(cleanupFailure), checkpoint: checkpointPath});
-            throw error;
-        }
-    }
-}
-
-/**
- * Wait for DevToolsActivePort inside the exact newly-created profile.
- * @param {string} profile Exact disposable profile path.
- * @param {function():Error|null} startupError Original spawn failure, if one occurred while endpoint discovery was pending.
- * @param {import('node:child_process').ChildProcess} browser Exact owned Chromium process.
- * @param {number} deadline Monotonic performance.now() deadline for owned endpoint discovery.
- * @param {function(string,string=):void} observeState Receiver for the current endpoint file and HTTP probe outcomes.
- * @return {Promise<string>} WebSocket endpoint for its owned browser process.
- */
-async function waitForOwnedEndpoint(profile, startupError, browser, deadline, observeState) {
-    let lastFileState = 'missing';
-    observeState(lastFileState);
-    while (performance.now() < deadline) {
-        const failure = startupError();
-        if (failure) throw failure;
-        if (browser.exitCode !== null || browser.signalCode !== null) {
-            throw new Error('Owned Chromium exited before debugging endpoint became usable (exit=' + browser.exitCode + ', signal=' + browser.signalCode + ', endpoint_file=' + lastFileState + ')');
-        }
-        let contents;
         try {
-            contents = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8');
-        } catch (error) {
-            lastFileState = error?.code === 'ENOENT' ? 'missing' : 'unreadable';
-        }
-        let probe;
-        if (contents !== undefined) {
-            const [port, socketPath] = contents.trim().split(/\r?\n/);
-            if (/^[1-9][0-9]{0,4}$/.test(port) && Number(port) <= 65535 && /^\/devtools\/browser\/[A-Za-z0-9_-]+$/.test(socketPath || '')) {
-                const endpoint = `ws://127.0.0.1:${port}${socketPath}`;
-                probe = await verifyOwnedEndpoint(Number(port), endpoint, Math.min(debuggingEndpointVerificationTimeoutMs, remaining(deadline)));
-                if (probe === 'verified' && remaining(deadline) > 0) {
-                    observeState('verified', probe);
-                    return endpoint;
-                }
-                lastFileState = 'valid-but-unreachable';
-                if (probe === 'endpoint-mismatch') {
-                    observeState(lastFileState, probe);
-                    throw new Error('Owned Chromium endpoint metadata differs from the disposable profile.');
-                }
-            } else lastFileState = 'malformed';
-        }
-        observeState(lastFileState, probe);
-        if (remaining(deadline) > 0) {
-            await new Promise(resolve => setTimeout(resolve, Math.min(navigationPollIntervalMs, remaining(deadline))));
-        }
+            const samplingDeadline = attachedSession ? Math.min(activeDeadline, workDeadline) : performance.now();
+            await telemetry.finish(advisoryCommand, samplingDeadline, () => documentGeneration);
+        } catch { /* Telemetry is advisory even when the CDP session is already unavailable. */ }
+        await cleanup();
     }
-    throw new Error('Owned Chromium debugging endpoint unavailable after its startup deadline (endpoint_file=' + lastFileState + ')');
+    const error = primaryFailure ?? cleanupFailure;
+    if (failureEvidence) {
+        console.log('BROWSER FAILURE ' + JSON.stringify({
+            ...failureEvidence, process_exit: browser?.exitCode ?? null, process_signal: browser?.signalCode ?? null,
+            cleanup_category: cleanupFailure?.browserFailureCategory ?? null, process_settled: Number(processSettled),
+            checkpoint: path.basename(checkpointPath),
+        }));
+    }
+    if (error) {
+        error.browserFailureCategory = failureEvidence.category;
+        error.message = '[' + failureEvidence.category + '] ' + error.message
+            + '\nBrowser fixture evidence: ' + JSON.stringify({...evidence(), checkpoint: checkpointPath});
+        throw error;
+    }
+    return {result: fixtureResult, exitCode: browser.exitCode, timeoutDetail, download};
 }
 
 /**
- * Verify that the exact endpoint written inside the owned profile answers a DevTools version request.
- * @param {number} port Port read from the exact profile's DevToolsActivePort file.
- * @param {string} endpoint WebSocket URL derived from that profile's owned port and browser path.
- * @param {number} timeoutMs Maximum time in milliseconds to verify the loopback endpoint response.
- * @returns {Promise<string>} Verified endpoint or a bounded diagnostic for rejected, unavailable or mismatched HTTP evidence.
+ * Tag a fixture error with its owning cause before later events can obscure it.
+ * @param {string} category Stable browser failure category.
+ * @param {string} message Bounded description of the failed operation.
+ * @returns {Error} Categorized browser failure.
  */
-async function verifyOwnedEndpoint(port, endpoint, timeoutMs) {
-    let response;
-    try {
-        response = await fetch('http://127.0.0.1:' + port + '/json/version', {
-            signal: AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))),
-            redirect: 'manual',
-        });
-    } catch (error) {
-        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return 'response-deadline';
-        return error?.cause?.code === 'ECONNREFUSED' ? 'connection-refused' : 'transport-error';
-    }
-    if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
-        return 'http-' + response.status;
-    }
-    try {
-        const version = await response.json();
-        return version?.webSocketDebuggerUrl === endpoint ? 'verified' : 'endpoint-mismatch';
-    } catch (error) {
-        return error?.name === 'TimeoutError' || error?.name === 'AbortError'
-            ? 'response-deadline' : 'invalid-response';
-    }
+function browserError(category, message) {
+    return Object.assign(new Error(message), {browserFailureCategory: category});
 }
 
 /**
- * Await an owned WebSocket open/error event within an explicit handshake deadline.
- * @param {WebSocket} socket The WebSocket created for the owned profile endpoint.
- * @param {number} timeoutMs Maximum connection-handshake duration in milliseconds.
- * @returns {Promise<void>} Resolves when open; rejects on error, premature close or deadline expiry.
+ * Own Chromium's ASCIIZ protocol on the child-only read/write descriptors.
+ * @param {import('node:stream').Duplex|null} writer Parent end of the browser's fd 3.
+ * @param {import('node:stream').Duplex|null} reader Parent end of the browser's fd 4.
+ * @param {function({method:string,params?:Record<string,unknown>,sessionId?:string}):void} notify Owned session event receiver.
+ * @param {function(string|null,string):void} observe Sanitized method and failure checkpoint receiver.
+ * @param {{now:function():number,schedule:function(function():void,number):ReturnType<typeof setTimeout>,clear:function(ReturnType<typeof setTimeout>):void}} [clock] Monotonic time and timer operations, injectable for deterministic ordering tests.
+ * @returns {{send:function(string,Record<string,unknown>,string|undefined,number,boolean=):Promise<Record<string,unknown>>,usable:function():boolean,assertUsable:function():void,watch:function(Promise<unknown>):Promise<unknown>,abort:function(Error,string):void,cancelPending:function(Error):void,dispose:function():void}} Bounded command and cancellation owner.
  */
-function waitForSocketOpen(socket, timeoutMs) {
-    return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => finish(new Error('Owned Chromium debugging socket handshake timeout after ' + timeoutMs + 'ms')), timeoutMs);
-        const cleanup = () => {
-            clearTimeout(timer);
-            socket.removeEventListener('open', onOpen);
-            socket.removeEventListener('error', onError);
-            socket.removeEventListener('close', onClose);
-        };
-        const finish = error => { cleanup(); error ? reject(error) : resolve(); };
-        const onOpen = () => finish();
-        const onError = () => finish(new Error('Owned Chromium debugging socket connection failed'));
-        const onClose = () => finish(new Error('Owned Chromium debugging socket closed during handshake'));
-        socket.addEventListener('open', onOpen, {once: true});
-        socket.addEventListener('error', onError, {once: true});
-        socket.addEventListener('close', onClose, {once: true});
-    });
+export function openDevToolsPipe(writer, reader, notify, observe,
+    clock = {now: () => performance.now(), schedule: setTimeout, clear: clearTimeout}) {
+    const pending = new Map();
+    const watchers = new Set();
+    const utf8 = new TextDecoder('utf-8', {fatal: true});
+    let sequence = 0;
+    let chunks = [];
+    let frameSize = 0;
+    let failure = null;
+    const cancelPending = (error, arbitrateDeadline = false) => {
+        for (const request of pending.values()) {
+            clock.clear(request.timer);
+            if (arbitrateDeadline && clock.now() >= request.deadline) request.expire();
+            else request.reject(error);
+        }
+        pending.clear();
+    };
+    const fail = (error, state) => {
+        if (failure) return;
+        failure = error;
+        observe(pending.values().next().value?.method ?? null, state);
+        cancelPending(error, true);
+        for (const reject of watchers) reject(error);
+        watchers.clear();
+    };
+    const onEof = () => fail(browserError(frameSize ? 'protocol' : 'transport',
+        frameSize ? 'Owned Chromium returned a truncated DevTools frame' : 'Owned Chromium DevTools pipe closed'), 'eof');
+    const onError = error => fail(browserError('transport',
+        'Owned Chromium DevTools pipe failed (' + (error?.code ?? 'stream error') + ')'), 'stream-error');
+    const onData = chunk => {
+        for (let offset = 0; offset < chunk.length && !failure;) {
+            const delimiter = chunk.indexOf(0, offset);
+            const end = delimiter < 0 ? chunk.length : delimiter;
+            frameSize += end - offset;
+            if (frameSize > protocolFrameLimitBytes) {
+                fail(browserError('protocol', 'Owned Chromium DevTools frame exceeded its size bound'), 'frame-limit');
+                return;
+            }
+            chunks.push(chunk.subarray(offset, end));
+            if (delimiter < 0) return;
+            try {
+                const message = JSON.parse(utf8.decode(Buffer.concat(chunks, frameSize)));
+                if (!message || typeof message !== 'object' || Array.isArray(message)) throw new Error('Invalid CDP object');
+                if (!Object.hasOwn(message, 'id')) {
+                    if (typeof message.method !== 'string') throw new Error('Missing CDP event method');
+                    notify(message);
+                } else {
+                    const response = message.error ?? message.result;
+                    if (!Number.isSafeInteger(message.id) || message.id <= 0
+                        || Object.hasOwn(message, 'error') === Object.hasOwn(message, 'result')
+                        || !response || typeof response !== 'object' || Array.isArray(response)) {
+                        throw new Error('Invalid CDP response');
+                    }
+                    const request = pending.get(message.id);
+                    if (request) {
+                        pending.delete(message.id);
+                        clock.clear(request.timer);
+                        // The deadline instant belongs to expiration even if the response
+                        // callback runs before the timer callback in the same turn.
+                        if (clock.now() >= request.deadline) {
+                            request.expire();
+                        } else if (message.sessionId !== request.sessionId) {
+                            const error = browserError('protocol', 'Unexpected CDP response session');
+                            request.reject(error);
+                            throw error;
+                        } else if (message.error) {
+                            const detail = typeof message.error.message === 'string' ? message.error.message : 'unknown protocol error';
+                            if (!request.advisory) observe(request.method, 'command-error');
+                            const error = new Error('Owned Chromium DevTools ' + request.method + ' failed: ' + detail);
+                            error.protocolCode = message.error.code;
+                            request.reject(error);
+                        } else request.resolve(message.result);
+                    }
+                }
+            } catch (error) {
+                fail(error.browserFailureCategory ? error
+                    : browserError('protocol', 'Owned Chromium returned malformed DevTools protocol data'),
+                error.browserFailureCategory === 'navigation' ? 'unexpected-navigation' : 'invalid-frame');
+            } finally {
+                chunks = [];
+                frameSize = 0;
+            }
+            offset = delimiter + 1;
+        }
+    };
+    writer?.on('error', onError);
+    writer?.once('close', onEof);
+    reader?.on('error', onError);
+    reader?.on('data', onData);
+    reader?.once('end', onEof);
+    reader?.once('close', onEof);
+    if (!writer?.writable || !reader?.readable) {
+        fail(browserError('transport', 'Owned Chromium DevTools descriptors are unavailable'), 'unavailable');
+    }
+    return {
+        usable: () => !failure && writer.writable && reader.readable,
+        assertUsable: () => { if (failure) throw failure; },
+        watch: async operation => {
+            let rejectWatch;
+            try {
+                return await Promise.race([operation, new Promise((resolve, reject) => {
+                    rejectWatch = reject;
+                    if (failure) reject(failure);
+                    else watchers.add(reject);
+                })]);
+            } finally {
+                watchers.delete(rejectWatch);
+            }
+        },
+        send: (method, params, sessionId, deadline, advisory = false) => {
+            if (failure) return Promise.reject(failure);
+            const id = ++sequence;
+            // The single bootstrap request includes browser startup. Later
+            // protocol commands use the independent per-command bound.
+            const started = clock.now();
+            const commandDeadline = method === 'Browser.getVersion' ? deadline
+                : Math.min(deadline, started + protocolRequestTimeoutMs);
+            const deadlineError = () => {
+                if (!advisory) observe(method, 'deadline');
+                const expression = typeof params.expression === 'string'
+                    ? params.expression.replace(/\s+/g, ' ').slice(0, protocolFailureContextLength)
+                    : '';
+                return browserError('protocol-timeout', 'Owned Chromium protocol timeout during ' + method
+                    + (expression ? ' (page evaluation `' + expression + '`)' : ''));
+            };
+            if (started >= commandDeadline) return Promise.reject(deadlineError());
+            return new Promise((resolve, reject) => {
+                const frame = JSON.stringify({id, method, params, sessionId}) + '\0';
+                if (writer.writableLength + Buffer.byteLength(frame) > protocolFrameLimitBytes) {
+                    reject(browserError('transport', 'Owned Chromium DevTools write queue exceeded its size bound'));
+                    return;
+                }
+                const expire = () => reject(deadlineError());
+                const request = {resolve, reject, timer: null, method, sessionId, deadline: commandDeadline, expire, advisory};
+                const onDeadline = () => {
+                    if (!pending.has(id)) return;
+                    const left = commandDeadline - clock.now();
+                    if (left > 0) request.timer = clock.schedule(onDeadline, Math.ceil(left));
+                    else if (pending.delete(id)) expire();
+                };
+                pending.set(id, request);
+                request.timer = clock.schedule(onDeadline, Math.max(0, Math.ceil(commandDeadline - clock.now())));
+                try { writer.write(frame, error => { if (error) onError(error); }); }
+                catch (error) { onError(error); }
+            });
+        },
+        abort: fail,
+        cancelPending,
+        dispose: () => {
+            fail(browserError('transport', 'Owned Chromium fixture ended'), 'disposed');
+            // Keep the error observer through stream destruction, including delayed write failures.
+            for (const stream of [writer, reader]) {
+                stream?.removeListener('close', onEof);
+                if (stream?.closed) stream.removeListener('error', onError);
+                else stream?.once('close', () => stream.removeListener('error', onError));
+                stream?.destroy();
+            }
+            reader?.removeListener('data', onData);
+            reader?.removeListener('end', onEof);
+            chunks = [];
+            frameSize = 0;
+        },
+    };
 }
 
 /**
@@ -921,217 +1162,343 @@ function withTimeout(operation, timeoutMs, label) {
             const error = new Error(label + ' after ' + timeoutMs + 'ms');
             error.browserDeadlineExpired = true;
             reject(error);
-        }, timeoutMs);
+        }, Math.ceil(timeoutMs));
     })]).finally(() => clearTimeout(timer));
 }
 
 /**
- * Capture exact process identities that Chromium could reparent during graceful shutdown.
+ * Capture exact child and descendant identities without leaving the audit process group.
  * @param {import('node:child_process').ChildProcess|undefined} browser Exact child returned by spawn.
- * @returns {Promise<Map<number,string|null>>} Linux child and descendant PIDs with start ticks; empty on other platforms.
+ * @param {boolean} [ownedChromium=false] Whether the shared fixture owns this browser and its profile.
+ * @param {number} [deadline] Absolute monotonic bound for process discovery.
+ * @returns {Promise<Map<number,string>>} Live owned processes paired with their OS creation identities.
  */
-export async function captureOwnedProcessTree(browser) {
+export async function captureOwnedProcessTree(browser, ownedChromium = false,
+    deadline = performance.now() + browserForcedCloseTimeoutMs) {
     const owned = new Map();
     if (!browser || browser.pid === undefined) return owned;
-    if (process.platform === 'linux') {
-        const startTime = await processStartTime(browser.pid);
-        if (startTime !== null) owned.set(browser.pid, startTime);
-        for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+    const table = await readProcessTable(deadline);
+    const rootProcess = table.get(browser.pid);
+    const rootRunning = browser.exitCode === null && browser.signalCode === null;
+    const ownership = processOwnership.get(browser) ?? {identity: null, profile: null, marker: null};
+    if (!ownership.identity && rootProcess && rootRunning) {
+        ownership.identity = rootProcess.startTime;
+        processOwnership.set(browser, ownership);
     }
+    const identity = ownership.identity;
+    const originalRoot = identity && (!rootProcess || rootProcess.startTime === identity);
+    if (originalRoot && rootProcess?.live) owned.set(browser.pid, identity);
+    // Windows preserves ParentProcessId after exit. Reject reused parent PIDs and
+    // older processes whose numeric parent PID was occupied by a different owner.
+    const windows = process.platform === 'win32';
+    const parents = new Map(originalRoot && (rootProcess || (windows && ownedChromium)) ? [[browser.pid, identity]] : []);
+    // A renderer or crash handler may be reparented before the exit event.
+    // The unique inherited marker and original start ticks identify late Linux
+    // children even when their command line has no browser profile argument.
+    if (ownedChromium && ownership.profile && !rootRunning && process.platform === 'linux') {
+        for (const [pid, started] of await linuxChromiumProcesses(table, ownership.profile, ownership.marker, deadline, identity, true)) {
+            parents.set(pid, started);
+        }
+    }
+    for (const [parentPid, started] of parents) {
+        for (const [pid, entry] of table) {
+            if (entry.parentPid === parentPid && !parents.has(pid) && (!windows || entry.startTime >= started)) {
+                parents.set(pid, entry.startTime);
+            }
+        }
+    }
+    for (const [pid, started] of parents) if (table.get(pid)?.live) owned.set(pid, started);
     return owned;
 }
 
 /**
- * Escalate shutdown against one captured child identity and its verified descendants.
- * @param {import('node:child_process').ChildProcess|undefined} browser Exact child returned by spawn.
- * @param {Promise<number|null>|undefined} browserExit Exit observation for that exact child.
- * @param {string} [processLabel='owned browser'] Sanitized process label used in cleanup diagnostics.
- * @param {Map<number,string|null>} [snapshot] Pre-shutdown process identities captured before a graceful-close request.
- * @returns {Promise<boolean>} True when a forced termination signal was needed; false after graceful exit.
+ * Find live Linux processes with the fixture's private inherited identity.
+ * @param {Map<number,{parentPid:number,startTime:string,live:boolean}>} table Captured Linux process table.
+ * @param {string} profile Exact disposable profile path.
+ * @param {string|null} marker Child-only environment lease.
+ * @param {number} deadline Monotonic deadline for the process inspection.
+ * @param {string|null} [minimumStart=null] Browser root creation counter when known.
+ * @param {boolean} [allowProfileArgs=false] Allow the live owner's profile-argument witnesses.
+ * @returns {Promise<Map<number,string>>} Exact PID and start ticks for each identified process.
  */
-export async function terminateOwnedProcessTree(browser, browserExit, processLabel = 'owned browser', snapshot = new Map()) {
+async function linuxChromiumProcesses(table, profile, marker, deadline, minimumStart = null, allowProfileArgs = false) {
+    const owned = new Map();
+    const lease = chromiumOwnerVariable + '=' + marker;
+    const profileArgument = '--user-data-dir=' + profile;
+    const crashDatabase = '--database=' + path.join(profile, 'chromium', 'Crash Reports');
+    const ownerUid = process.getuid();
+    const matching = Promise.all([...table].filter(([, entry]) => entry.live
+        && (!minimumStart || BigInt(entry.startTime) >= BigInt(minimumStart))).map(async ([pid, entry]) => {
+        try {
+            const proc = '/proc/' + pid;
+            if ((await stat(proc)).uid !== ownerUid) return;
+            if (allowProfileArgs) {
+                const args = (await readFile(proc + '/cmdline', 'utf8')).split('\0');
+                if (args.includes(profileArgument) || args.includes(crashDatabase)) {
+                    owned.set(pid, entry.startTime);
+                    return;
+                }
+            }
+            if (!marker) return;
+            const environment = await readFile(proc + '/environ', 'utf8');
+            if (environment.split('\0').includes(lease)) owned.set(pid, entry.startTime);
+        } catch (error) {
+            if (!['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+        }
+    }));
+    await withTimeout(matching, remaining(deadline), 'Owned Chromium profile provenance deadline');
+    return owned;
+}
+
+/**
+ * Signal only still-live captured process identities after one fresh verification.
+ * @param {Map<number,string>} owned Captured process IDs and start identities.
+ * @param {'SIGTERM'|'SIGKILL'} name Signal to deliver to the verified process identities.
+ * @param {number} deadline Monotonic deadline for verification.
+ * @returns {Promise<boolean>} Whether any owned process received the signal.
+ */
+async function signalChromiumProcesses(owned, name, deadline) {
+    let signaled = false;
+    for (const pid of [...(await aliveOwnedProcesses(owned, deadline)).keys()].reverse()) {
+        try { signaled = process.kill(pid, name) || signaled; }
+        catch (error) { if (error?.code !== 'ESRCH') throw error; }
+    }
+    return signaled;
+}
+
+/**
+ * Record the live membership of the fixture owner's original Linux process group before browser spawn.
+ * @param {number} ownerPid Node fixture owner authenticated by the private IPC channel.
+ * @param {number} deadline Monotonic bound for the pre-launch observation.
+ * @returns {Promise<{groupId:number,known:Map<number,string>}>} Original process group and pre-launch identities.
+ */
+export async function observeChromiumLaunchGroup(ownerPid, deadline) {
+    const table = await readProcessTable(deadline);
+    const groupId = table.get(ownerPid)?.groupId;
+    if (!groupId || !table.get(ownerPid)?.live) throw browserError('startup', 'Chromium watchdog lost the launch owner');
+    const known = new Map([...table].filter(([, entry]) => entry.live && entry.groupId === groupId)
+        .map(([pid, entry]) => [pid, entry.startTime]));
+    return {groupId, known};
+}
+
+/**
+ * Reap Chromium children after the Linux fixture owner disappears.
+ * @param {string} profile Exact disposable profile path.
+ * @param {string} marker The private inherited environment lease.
+ * @param {{groupId:number,known:Map<number,string>}} launchGroup Pre-launch group identities used only to detect unsettled launch.
+ * @param {number} deadline Absolute monotonic bound for recovery.
+ * @returns {Promise<number>} Number of verified process identities observed during recovery.
+ */
+export async function recoverAbandonedChromium(profile, marker, launchGroup, deadline) {
+    const seen = new Set();
+    while (remaining(deadline)) {
+        const table = await readProcessTable(deadline);
+        const owned = await linuxChromiumProcesses(table, profile, marker, deadline);
+        // A fork in the original group can still hold its pre-exec environment.
+        // Wait for that identity to resolve, without treating group membership as signal authority.
+        const launchInFlight = [...table].some(([pid, entry]) => entry.live && entry.groupId === launchGroup.groupId
+            && launchGroup.known.get(pid) !== entry.startTime);
+        if (!owned.size && !launchInFlight) return seen.size;
+        for (const [pid, started] of owned) seen.add(pid + ':' + started);
+        await signalChromiumProcesses(owned, 'SIGKILL', deadline);
+        await new Promise(resolve => setTimeout(resolve, Math.min(ownedProcessPollMs, remaining(deadline))));
+    }
+    throw browserError('cleanup', 'Abandoned Chromium process settlement deadline expired');
+}
+
+/**
+ * Escalate shutdown against captured process identities and verify their settlement.
+ * @param {import('node:child_process').ChildProcess|undefined} browser Exact child returned by spawn.
+ * @param {Promise<number|null>|undefined} browserExit Exit observation for Windows escalation.
+ * @param {string} [processLabel='owned browser'] Process label used in cleanup diagnostics.
+ * @param {Map<number,string>} [snapshot] Pre-shutdown process identities captured before graceful close.
+ * @param {number} [deadline] Absolute monotonic bound for escalation and verification.
+ * @param {boolean} [ownedChromium=false] Whether the shared fixture owns this browser and its profile.
+ * @returns {Promise<boolean>} True when a signal was delivered; false after graceful exit.
+ */
+export async function terminateOwnedProcessTree(browser, browserExit, processLabel = 'owned browser', snapshot = new Map(),
+    deadline = performance.now() + browserGracefulCloseTimeoutMs + browserForcedCloseTimeoutMs, ownedChromium = false) {
     if (!browser || browser.pid === undefined) return false;
     const owned = new Map(snapshot);
-    if (process.platform === 'win32') {
-        if (browser.exitCode === null && browser.signalCode === null) {
-            await terminateWindowsProcessTree(browser.pid, processLabel);
-            await withTimeout(browserExit.catch(() => {}), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' exit timeout');
-            return true;
+    const refresh = async limit => {
+        for (const [pid, startTime] of await captureOwnedProcessTree(browser, ownedChromium, limit)) {
+            if (!owned.has(pid)) owned.set(pid, startTime);
         }
-        return false;
+        return await aliveOwnedProcesses(owned, limit);
+    };
+    const initial = await refresh(deadline);
+    if (!initial.size && browserStopped(browser)) return false;
+    let signaled = false;
+    if (process.platform !== 'win32') {
+        signaled = await signalChromiumProcesses(initial, 'SIGTERM', deadline);
+        const termDeadline = Math.min(deadline, performance.now() + browserGracefulCloseTimeoutMs);
+        if (await waitForOwnedProcesses(owned, browser, termDeadline) && !(await refresh(deadline)).size) return signaled;
     }
-    if (process.platform === 'linux' && browser.exitCode === null && browser.signalCode === null) {
-        for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+    signaled = await signalChromiumProcesses(await refresh(deadline), 'SIGKILL', deadline) || signaled;
+    if (process.platform === 'win32' && browserExit) {
+        await withTimeout(browserExit, remaining(deadline), 'Owned ' + processLabel + ' exit timeout');
     }
-    if (browser.exitCode === null && browser.signalCode === null) {
-        if (process.platform === 'linux') {
-            for (const pid of [...(await aliveOwnedProcesses(owned)).keys()].reverse()) signalOwnedPid(pid, 'SIGTERM');
-        }
-        signalOwnedPid(browser.pid, 'SIGTERM');
-        await withTimeout(browserExit.catch(() => {}), browserGracefulCloseTimeoutMs, 'Owned ' + processLabel + ' graceful termination timeout').catch(() => {});
+    if (!await waitForOwnedProcesses(owned, browser, deadline) || (await refresh(deadline)).size) {
+        throw browserError('cleanup', 'Owned ' + processLabel + ' processes remained after forced termination');
     }
+    return signaled;
+}
+
+/**
+ * Read the authoritative process table without treating an observation error as settlement.
+ * @param {number} deadline Absolute monotonic deadline for the OS process query.
+ * @returns {Promise<Map<number,{parentPid:number,groupId?:number,startTime:string,live:boolean}>>} OS process records keyed by PID.
+ */
+async function readProcessTable(deadline) {
+    const duration = Math.ceil(remaining(deadline));
+    if (!duration) {
+        const failure = browserError('cleanup', 'Owned Chromium process verification deadline expired');
+        failure.browserDeadlineExpired = true;
+        throw failure;
+    }
+    const processes = new Map();
     if (process.platform === 'linux') {
-        if (browser.exitCode === null && browser.signalCode === null) {
-            for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+        const scan = readdir('/proc').then(names => Promise.all(names.filter(name => /^\d+$/.test(name)).map(async name => {
+            try {
+                const stat = await readFile('/proc/' + name + '/stat', 'utf8');
+                const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
+                if (fields[19]) processes.set(Number(name), {
+                    parentPid: Number(fields[1]), groupId: Number(fields[2]), startTime: fields[19], live: fields[0] !== 'Z',
+                });
+            } catch (error) {
+                if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error;
+            }
+        })));
+        await withTimeout(scan, duration, 'Owned Chromium Linux process verification deadline');
+        return processes;
+    }
+    const windows = process.platform === 'win32';
+    const command = windows ? 'powershell.exe' : 'ps';
+    const args = windows
+        ? ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToUniversalTime().Ticks)" } }']
+        : ['-ax', '-o', 'pid=,ppid=,pgid=,lstart=,stat='];
+    const output = await new Promise((resolve, reject) => {
+        execFile(command, args, {windowsHide: true, timeout: duration, killSignal: 'SIGKILL',
+            maxBuffer: protocolFrameLimitBytes, env: {...process.env, LC_ALL: 'C', TZ: 'UTC'}},
+        (error, stdout) => {
+            if (!error) { resolve(stdout); return; }
+            const failure = browserError('cleanup', 'Owned Chromium process query failed: ' + (error.code ?? error.signal ?? 'unknown'));
+            if (error.killed) failure.browserDeadlineExpired = true;
+            reject(failure);
+        });
+    });
+    for (const line of output.trim().split(/\r?\n/)) {
+        const fields = line.trim().split(/\s+/);
+        if (windows && fields.length === 3 && fields.every(field => /^\d+$/.test(field))) {
+            processes.set(Number(fields[0]), {parentPid: Number(fields[1]), startTime: fields[2], live: true});
+        } else if (!windows && fields.length === 9 && fields.slice(0, 3).every(field => /^\d+$/.test(field))) {
+            processes.set(Number(fields[0]), {parentPid: Number(fields[1]),
+                startTime: fields.slice(3, 8).join(' '), live: !fields[8].startsWith('Z')});
+        } else {
+            throw browserError('cleanup', 'Owned Chromium process query returned an invalid row');
         }
-        const remainingOwned = await aliveOwnedProcesses(owned);
-        if (browser.exitCode === null && browser.signalCode === null) remainingOwned.set(browser.pid, await processStartTime(browser.pid));
-        const forced = remainingOwned.size > 0;
-        for (const pid of [...remainingOwned.keys()].reverse()) signalOwnedPid(pid, 'SIGKILL');
-        await withTimeout(waitForOwnedProcesses(remainingOwned, browserExit, performance.now() + browserForcedCloseTimeoutMs),
-            browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' descendants remained after forced termination');
-        return forced;
-    } else if (browser.exitCode === null && browser.signalCode === null) {
-        signalOwnedPid(browser.pid, 'SIGKILL');
-        await withTimeout(browserExit.catch(() => {}), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' forced termination timeout');
-        return true;
+    }
+    if (!processes.size) throw browserError('cleanup', 'Owned Chromium process query returned no process identities');
+    return processes;
+}
+
+/**
+ * Retain only tracked PIDs whose live creation identities match the original snapshot.
+ * @param {Map<number,string>} owned Captured process IDs and original creation identities.
+ * @param {number} deadline Absolute monotonic bound for the observation.
+ * @returns {Promise<Map<number,string>>} Verified still-live owned processes.
+ */
+async function aliveOwnedProcesses(owned, deadline) {
+    if (!owned.size) return new Map();
+    const processes = await readProcessTable(deadline);
+    return new Map([...owned].filter(([pid, startTime]) => {
+        const current = processes.get(pid);
+        return current?.live && current.startTime === startTime;
+    }));
+}
+
+/**
+ * Observe the exact child's direct exit independently of descriptor closure.
+ * @param {import('node:child_process').ChildProcess} browser Spawn-owned process handle.
+ * @returns {boolean} Whether the direct child has exited normally or by signal.
+ */
+function browserStopped(browser) {
+    return browser.exitCode !== null || browser.signalCode !== null;
+}
+
+/**
+ * Check direct exit and verified descendant settlement independently of stream closure.
+ * @param {Map<number,string>} owned Process identities captured before termination.
+ * @param {import('node:child_process').ChildProcess} browser Exact owned child.
+ * @param {number} deadline Monotonic deadline shared with this shutdown phase.
+ * @returns {Promise<boolean>} Whether the direct child and captured descendants exited.
+ */
+async function waitForOwnedProcesses(owned, browser, deadline) {
+    while (remaining(deadline)) {
+        if (browserStopped(browser)) {
+            try {
+                if (!(await aliveOwnedProcesses(owned, deadline)).size) return true;
+            } catch (error) {
+                if (error.browserDeadlineExpired) return false;
+                throw error;
+            }
+        }
+        await new Promise(resolve => setTimeout(resolve, Math.min(ownedProcessPollMs, remaining(deadline))));
     }
     return false;
 }
 
 /**
- * Signal one exact process ID, ignoring only an already-exited process.
- * @param {number} pid Process ID verified as the child or its descendant.
- * @param {'SIGTERM'|'SIGKILL'} signal Termination phase.
- * @returns {void} Signals only the supplied owned PID.
+ * Attempt graceful shutdown and verify direct and descendant exit independent of the CDP reply.
+ * @param {function(string):Promise<Record<string,unknown>>|undefined} command Private DevTools request sender when usable.
+ * @param {import('node:child_process').ChildProcess|undefined} browser Exact owned child returned by spawn.
+ * @param {Promise<number|null>|undefined} browserExit Exit observation for Windows escalation.
+ * @param {Map<number,string>|undefined} snapshot Optional process identities already recorded before shutdown.
+ * @param {number} [deadline] Absolute monotonic deadline for process cleanup.
+ * @param {function(number):Promise<void>} [onEscalate] Change to the terminating lifecycle phase.
+ * @param {function(number):void} [onGraceful] Set the Browser.close command deadline.
+ * @param {boolean} [ownedChromium=false] Whether the shared fixture owns this browser and its profile.
+ * @returns {Promise<void>} Resolves after graceful settlement; rejects on an abnormal exit or required escalation.
  */
-function signalOwnedPid(pid, signal) {
-    try { process.kill(pid, signal); }
-    catch (error) { if (error?.code !== 'ESRCH') throw error; }
-}
-
-/**
- * Return the descendants of the exact Chromium child by walking live Linux parent identities.
- * @param {number} rootPid Exact PID returned by spawn.
- * @returns {Promise<Array<{pid:number,startTime:string}>>} Descendants with process start ticks for PID reuse checks.
- */
-async function listOwnedDescendants(rootPid) {
-    let names;
-    try { names = await readdir('/proc'); }
-    catch { return []; }
-    const processes = new Map();
-    await Promise.all(names.filter(name => /^\d+$/.test(name)).map(async name => {
-        const pid = Number(name);
-        try {
-            const stat = await readFile('/proc/' + name + '/stat', 'utf8');
-            const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
-            if (fields[0] !== 'Z') processes.set(pid, {pid, parentPid: Number(fields[1]), startTime: fields[19]});
-        } catch { /* The process exited while the owned tree snapshot was read. */ }
-    }));
-    const descendants = [];
-    const visited = new Set([rootPid]);
-    let parents = [rootPid];
-    while (parents.length) {
-        const next = [];
-        for (const process of processes.values()) {
-            if (parents.includes(process.parentPid) && !visited.has(process.pid)) {
-                visited.add(process.pid);
-                descendants.push({pid: process.pid, startTime: process.startTime});
-                next.push(process.pid);
+export async function closeOwnedBrowser(command, browser, browserExit, snapshot,
+    deadline = performance.now() + browserCleanupTimeoutMs - profileCleanupTimeoutMs,
+    onEscalate = async () => {}, onGraceful = () => {}, ownedChromium = false) {
+    if (!browser || browser.pid === undefined) return;
+    if (!browserShutdowns.has(browser)) {
+        browserShutdowns.set(browser, (async () => {
+            const gracefulDeadline = Math.min(deadline, performance.now() + browserGracefulCloseTimeoutMs);
+            const owned = new Map(snapshot);
+            const refresh = async limit => {
+                const observed = await captureOwnedProcessTree(browser, ownedChromium, limit);
+                for (const [pid, startTime] of observed) if (!owned.has(pid)) owned.set(pid, startTime);
+            };
+            let gracefulError;
+            try {
+                await refresh(gracefulDeadline);
+                onGraceful(gracefulDeadline);
+                // Browser.close may produce an ACK, EOF or neither. Process settlement is the gate.
+                if (command && browser.exitCode === null && browser.signalCode === null) {
+                    Promise.resolve(command('Browser.close')).catch(error => { gracefulError ??= error; });
+                }
+                if (await waitForOwnedProcesses(owned, browser, gracefulDeadline)) {
+                    await refresh(gracefulDeadline);
+                    if (await waitForOwnedProcesses(owned, browser, gracefulDeadline) && browser.exitCode === 0) return;
+                }
+            } catch (error) {
+                gracefulError ??= error;
             }
-        }
-        parents = next;
+            await onEscalate(deadline);
+            const escalated = await terminateOwnedProcessTree(browser, browserExit, 'Chromium', owned, deadline, ownedChromium);
+            // A real exit can win at the boundary, even after the graceful waiter timed out.
+            if (!escalated && browser.exitCode === 0) return;
+            const detail = escalated ? 'owned processes required escalation' : 'browser exit was ' + (browser.signalCode ?? browser.exitCode);
+            const failure = browserError('teardown', 'Owned Chromium graceful shutdown failed: ' + detail
+                + (gracefulError ? ' (' + gracefulError.message + ')' : ''));
+            failure.ownedProcessSettled = true;
+            throw failure;
+        })());
     }
-    return descendants;
-}
-
-/**
- * Read Linux start ticks for one exact process identity.
- * @param {number} pid PID from the spawn-owned tree.
- * @returns {Promise<string|null>} Process start ticks, or null once it has exited.
- */
-async function processStartTime(pid) {
-    try {
-        const stat = await readFile('/proc/' + pid + '/stat', 'utf8');
-        const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
-        return fields[0] === 'Z' ? null : fields[19] || null;
-    } catch { return null; }
-}
-
-/**
- * Retain only tracked PIDs whose start ticks still match the original snapshot.
- * @param {Map<number,string|null>} owned Process IDs and original start ticks.
- * @returns {Promise<Map<number,string|null>>} Exact still-live owned processes.
- */
-async function aliveOwnedProcesses(owned) {
-    const alive = new Map();
-    for (const [pid, startTime] of owned) {
-        if (startTime !== null && await processStartTime(pid) === startTime) alive.set(pid, startTime);
-    }
-    return alive;
-}
-
-/**
- * Wait until known owned descendants and Chromium itself have exited.
- * @param {Map<number,string|null>} owned Process identities captured before termination.
- * @param {Promise<number|null>} browserExit Exact child exit observation.
- * @param {number} deadline Monotonic deadline shared with this shutdown phase.
- * @returns {Promise<void>} Resolves after all captured owned identities exit.
- */
-async function waitForOwnedProcesses(owned, browserExit, deadline) {
-    await browserExit.catch(() => {});
-    while (performance.now() < deadline) {
-        if (!(await aliveOwnedProcesses(owned)).size) return;
-        await new Promise(resolve => setTimeout(resolve, Math.min(ownedProcessPollMs, remaining(deadline))));
-    }
-    if ((await aliveOwnedProcesses(owned)).size) throw new Error('Owned Chromium process descendants remained at the shutdown deadline');
-}
-
-/**
- * Terminate the process tree rooted at one exact spawned PID on Windows.
- * @param {number} pid Exact Chromium PID returned by spawn.
- * @param {string} [processLabel='browser'] Sanitized owner label used in bounded taskkill diagnostics.
- * @returns {Promise<void>} Resolves only after taskkill exits successfully.
- */
-async function terminateWindowsProcessTree(pid, processLabel = 'browser') {
-    const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
-    await withTimeout(new Promise((resolve, reject) => {
-        killer.once('error', reject);
-        killer.once('exit', code => code === 0 ? resolve() : reject(new Error('Windows failed to terminate the owned Chromium process tree')));
-    }), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' taskkill timeout');
-}
-
-/**
- * Attempt graceful protocol shutdown, then verify or terminate the exact owned process tree.
- * @param {function(string,Record<string,unknown>,string|undefined):Promise<Record<string,unknown>>} command Private DevTools request sender.
- * @param {import('node:child_process').ChildProcess} browser Exact owned child returned by spawn.
- * @param {Promise<number|null>} browserExit Exit observation for that exact child.
- * @param {Map<number,string|null>} snapshot Process identities captured before Browser.close.
- * @param {function():boolean} [socketClosed] Whether the private protocol socket closed with a successful child exit.
- * @returns {Promise<void>} Resolves after bounded graceful close or verified escalation; rejects on timeout or forced cleanup.
- */
-export async function closeOwnedBrowser(command, browser, browserExit, snapshot, socketClosed = () => false) {
-    const started = performance.now();
-    let gracefulError = null;
-    try {
-        await withTimeout(command('Browser.close'), browserGracefulCloseTimeoutMs, 'Owned Chromium Browser.close timeout');
-    } catch (error) { gracefulError = error; }
-    try {
-        const gracefulDeadline = performance.now() + browserGracefulCloseTimeoutMs;
-        await withTimeout(browserExit, remaining(gracefulDeadline), 'Owned Chromium graceful exit timeout');
-        if (browser.exitCode === 0 && socketClosed()) gracefulError = null;
-        if (browser.exitCode === 0 && gracefulError === null && process.platform === 'linux') {
-            // Renderer and utility processes can finish their normal exit after the main browser.
-            await waitForOwnedProcesses(snapshot, browserExit, gracefulDeadline);
-        }
-    } catch (error) { gracefulError ??= error; }
-    if (browser.exitCode !== 0) {
-        gracefulError ??= new Error('Owned Chromium exited with ' + (browser.signalCode ?? browser.exitCode));
-    }
-    try {
-        const forced = await terminateOwnedProcessTree(browser, browserExit, 'Chromium', snapshot);
-        if (forced) gracefulError ??= new Error('Owned Chromium descendants required forced termination after Browser.close');
-    }
-    catch (error) {
-        if (gracefulError) error.message += '; graceful close: ' + gracefulError.message;
-        throw error;
-    }
-    if (performance.now() - started > browserCleanupTimeoutMs) throw new Error('Owned Chromium shutdown exceeded cleanup budget');
-    if (gracefulError) {
-        const failure = new Error('Owned Chromium graceful shutdown failed; forced termination settled the owned process tree: ' + gracefulError.message);
-        failure.browserFailureCategory = 'teardown';
-        throw failure;
-    }
+    await browserShutdowns.get(browser);
 }
 
 /**

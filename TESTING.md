@@ -1,6 +1,6 @@
 # Testing Guide
 
-This guide applies to PHP Gallery Version 1.17.1.
+This guide applies to PHP Gallery Version 1.17.2.
 
 ## Start here
 
@@ -342,13 +342,52 @@ for `latest.md`, `latest.json` and `browser-map.log` while the seven-day
 artifact is available. The runner path is local. Preserve failure evidence
 and repair the underlying cause before requalification.
 
-The owned Chromium probe verifies the private profile's endpoint using
-loopback HTTP and the WebSocket handshake. Renderer attachment and actual
-document readiness retain at least one bounded CDP command window after the
-handshake. Timeout
-evidence identifies the endpoint file, HTTP probe or protocol command that
-stopped advancing. The fixture still verifies the exact target and origin and
-requires a clean process exit and profile cleanup.
+The shared fixture owns Chromium's inherited DevTools pipe. A successful
+`Browser.getVersion` establishes protocol readiness before target attachment
+and loopback document readiness. Its absolute lifecycle deadline reserves
+process and profile cleanup. The PHP audit retains the last child stage on
+watchdog expiry. The registered `headless_browser_fixture_lifecycle_test.mjs`
+injects deterministic transport, result and shutdown faults through the
+same helper. Run it with `node --unhandled-rejections=strict tests/headless_browser_fixture_lifecycle_test.mjs`.
+`php tests/audit_runner_test.php` exercises the Linux outer watchdog against an
+unresponsive Node fixture with a detached Chromium descendant. It verifies
+that independent recovery settles the owned descendant and preserves both the
+audit timeout and an unrelated process with a look-alike profile argument.
+
+### Chromium performance profiles
+
+Routine browser fixtures retain advisory [performance evidence](docs/BROWSER_LIFECYCLE.md#chromium-performance-evidence)
+without adding browser cases. For an explicit Linux capture, use one registered
+browser-map fixture or a name from `tests/support/chromium_performance_registry.json`.
+
+```bash
+mkdir -p cache
+jq -n --arg candidate "$(git rev-parse HEAD)" '{
+  schema_version: 1, occurrences: [],
+  chromium_performance: {
+    candidate_sha: $candidate, mode: "trace", kind: "scenario",
+    target: "lightbox-map-navigation"
+  }
+}' > cache/chromium-profile-request.json
+PHP_GALLERY_BROWSER=/usr/bin/chromium php scripts/audit.php \
+  --profile=local-integration --diagnostic-inventory=cache/chromium-profile-request.json
+```
+
+Choose one of `trace`, `cpu`, `network`, `heap` or `render`. Use `kind: "fixture"`
+with an existing browser-map test filename. Read the selected fixture's
+`performance.profile` status and artifact filename in `cache/test-audit/`.
+
+On hosted Actions dispatch the selected branch as the repository owner.
+
+```bash
+gh workflow run winapp-gallery-sections.yml --ref <working-branch> \
+  -f profile=browser-performance \
+  -f browser_performance=trace:scenario:lightbox-map-navigation
+```
+
+The selection syntax is `MODE:KIND:TARGET`. The hosted job validates its exact
+checkout and retains `chromium-profile-<sha>`. This opt-in evidence stays
+outside ordinary qualification and contains one selected capture.
 
 ### Browser observation contract
 

@@ -51,7 +51,8 @@ try {
     $rows = failure_inventory_read($path);
     inventory_check(count($rows) === 5 && $rows[3]['dependency'] === 'Chromium'
         && $rows[3]['category'] === 'environment' && $rows[4]['status'] === 'TIMEOUT'
-        && $rows[4]['original_status'] === 'FAIL' && $rows[4]['phase'] === 'teardown',
+        && $rows[4]['original_status'] === 'FAIL' && $rows[4]['phase'] === 'teardown'
+        && $rows[4]['cause'] === 'outer_watchdog_failure',
         'Every child survives normalization with original state and explicit phase.');
     inventory_check($rows[1]['assertion_location'] === 'tests/shared_test.mjs:12'
         && $rows[1]['expected'] === 'visible' && $rows[1]['actual'] === 'hidden',
@@ -66,6 +67,15 @@ try {
         && $browser['endpoint_state'] === 'verified'
         && \PhpGallery\Audit\failure_inventory_browser('BROWSER FAILURE {"category":"invented"}') === [],
         'Keep typed browser evidence and refuse an unknown category.');
+    $pipeFailure = \PhpGallery\Audit\failure_inventory_browser(
+        'BROWSER FAILURE {"category":"transport","phase":"protocol","cdp":{"method":"Browser.getVersion","state":"eof"},'
+        . '"cleanup_category":"teardown","process_settled":1,"checkpoint":"browser-fixture-owner.json"}',
+    );
+    inventory_check($pipeFailure['category'] === 'transport'
+        && $pipeFailure['cdp_state'] === 'eof' && !isset($pipeFailure['endpoint_state'])
+        && $pipeFailure['cleanup_category'] === 'teardown' && $pipeFailure['process_settled'] === 1
+        && $pipeFailure['checkpoint'] === 'browser-fixture-owner.json',
+        'Retain pipe transport failure without requiring the historical endpoint fields.');
     $summaryPath = tempnam(sys_get_temp_dir(), 'gallery-actions-summary-');
     inventory_check(is_string($summaryPath), 'Create a private job summary file.');
     $oldSummary = getenv('GITHUB_STEP_SUMMARY');
@@ -115,6 +125,48 @@ try {
             inventory_check(false, 'Reject unsafe selection or an unrelated candidate.');
         } catch (InvalidArgumentException) {
             // Expected refusal.
+        }
+    }
+
+    $oldProfilePath = getenv('PHP_GALLERY_CHROMIUM_PROFILE_LEASE');
+    $oldProfileNonce = getenv('PHP_GALLERY_CHROMIUM_PROFILE_NONCE');
+    $profileRequest = ['schema_version' => 1, 'occurrences' => [], 'chromium_performance' => [
+        'mode' => 'trace', 'kind' => 'scenario', 'target' => 'lightbox-map-navigation',
+        'candidate_sha' => $source['head_sha'],
+    ]];
+    if (PHP_OS_FAMILY === 'Linux') {
+        try {
+            $profileSelection = failure_inventory_select($profileRequest, ['browser-map'], [], $source);
+            $leasePath = getenv('PHP_GALLERY_CHROMIUM_PROFILE_LEASE');
+            $lease = json_decode((string) file_get_contents($leasePath), true, flags: JSON_THROW_ON_ERROR);
+            inventory_check($lease['nonce'] === getenv('PHP_GALLERY_CHROMIUM_PROFILE_NONCE') && (fileperms($leasePath) & 0077) === 0,
+                'The audit lease is private and bound to the explicit selection.');
+            inventory_check($profileSelection === ['browser-map' => ['lightbox_map_browser_test.mjs']]
+                && $lease['audit_parent_pid'] === getmypid() && $lease['candidate_sha'] === $source['head_sha']
+                && $lease['mode'] === 'trace', 'Admit one existing Chromium fixture with a parent-bound exact-candidate lease.');
+            foreach ([
+                ['mode' => 'all'], ['target' => '../exec'], ['candidate_sha' => $source['comparison_base']],
+            ] as $invalidProfile) {
+                $invalidRequest = $profileRequest;
+                $invalidRequest['chromium_performance'] = array_replace($profileRequest['chromium_performance'], $invalidProfile);
+                try {
+                    failure_inventory_select($invalidRequest, ['browser-map'], [], $source);
+                    inventory_check(false, 'Reject invalid explicit Chromium profiling requests.');
+                } catch (InvalidArgumentException) {
+                    // Expected refusal.
+                }
+            }
+            try {
+                failure_inventory_select($profileRequest, ['browser-map', 'node-full'], ['node-full'], $source);
+                inventory_check(false, 'An explicit profile must not accompany ordinary or extra suites.');
+            } catch (InvalidArgumentException) {
+                // Expected refusal.
+            }
+        } finally {
+            putenv($oldProfilePath === false ? 'PHP_GALLERY_CHROMIUM_PROFILE_LEASE'
+                : 'PHP_GALLERY_CHROMIUM_PROFILE_LEASE=' . $oldProfilePath);
+            putenv($oldProfileNonce === false ? 'PHP_GALLERY_CHROMIUM_PROFILE_NONCE'
+                : 'PHP_GALLERY_CHROMIUM_PROFILE_NONCE=' . $oldProfileNonce);
         }
     }
 

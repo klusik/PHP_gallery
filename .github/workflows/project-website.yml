@@ -24,6 +24,9 @@ on:
       - '.github/scripts/project-website-dispatch.mjs'
       - 'tests/project_website_test.mjs'
       - 'tests/support/headless_browser_fixture.mjs'
+      - 'tests/support/chromium_performance.mjs'
+      - 'tests/support/chromium_performance_registry.json'
+      - 'tests/support/chromium_profiling.mjs'
       - 'scripts/audit.php'
       - 'scripts/audit_registry.php'
   release:
@@ -182,6 +185,7 @@ jobs:
             cache/test-audit/latest.json
             cache/test-audit/**/website.log
             cache/test-audit/**/browser-fixture-*.json
+            cache/test-audit/**/browser-fixture-*.md
             cache/website-output/release.json
             cache/website-visual/*.png
           if-no-files-found: error

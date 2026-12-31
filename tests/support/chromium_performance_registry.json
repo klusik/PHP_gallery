@@ -1,0 +1,18 @@
+{
+    "schema_version": 1,
+    "modes": ["trace", "cpu", "network", "heap", "render"],
+    "scenarios": {
+        "gallery-visit-progress": {
+            "fixture": "gallery_visit_progress_browser_test.mjs",
+            "profile_prefix": "visit-browser-"
+        },
+        "admin-panel-lifecycle": {
+            "fixture": "admin_panel_lifecycle_browser_test.mjs",
+            "profile_prefix": "panel-lifecycle-"
+        },
+        "lightbox-map-navigation": {
+            "fixture": "lightbox_map_browser_test.mjs",
+            "profile_prefix": "map-browser-profile-"
+        }
+    }
+}

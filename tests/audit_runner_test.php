@@ -131,6 +131,23 @@ audit_test_assert(\PhpGallery\Audit\parse_git_name_status_z("M\0docs/ADMIN_DESIG
 const AUDIT_TREE_FIXTURE_READY_POLL_MICROSECONDS = 10000;
 
 /**
+ * Bound watchdog readiness and independent recovery observations.
+ * Type: int. Units: seconds. Scope: one synthetic Linux Chromium tree.
+ * Consumers: audit runner watchdog test barriers.
+ * Rationale: allow process creation and recovery within a portable regression child.
+ */
+const AUDIT_CHROMIUM_WATCHDOG_WAIT_SECONDS = 8;
+
+/**
+ * Bound the detached fault child even if verification fails before the outer watchdog runs.
+ * Type: int. Units: milliseconds. Scope: synthetic Linux Chromium descendant.
+ * Consumers: detached process script in the audit runner watchdog regression.
+ * Rationale: outlast recovery observation while preventing a failed test from leaving a live child.
+ */
+const AUDIT_CHROMIUM_WATCHDOG_CHILD_LIMIT_MS = 15000;
+
+
+/**
  * Allow the delayed grandchild side effect to become observable after termination.
  * Type: integer.
  * Units: microseconds after parent cleanup.
@@ -4049,6 +4066,145 @@ try {
                 proc_get_status($activeTreeProcess['process']),
                 true,
             );
+        }
+    }
+    if (PHP_OS_FAMILY === 'Linux' && function_exists('posix_getpgid')
+        && ($watchdogNode = \PhpGallery\Audit\find_executable('node')) !== null
+        && is_executable('/usr/bin/setsid')) {
+        $fakeBrowser = $fixtureDirectory . '/watchdog-chromium.mjs';
+        $workerPath = $fixtureDirectory . '/watchdog-worker.mjs';
+        $browserReady = $fixtureDirectory . '/chromium-watchdog-ready.json';
+        $unrelatedReady = $fixtureDirectory . '/unrelated-watchdog-ready.txt';
+        // At the barrier, the escaped child ignores TERM and carries the private
+        // marker. Its own final stop bounds cleanup even if this regression fails.
+        $fakeBrowserScript = <<<'JS'
+import {spawn} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+
+process.on('SIGTERM', () => {});
+const profile = process.argv.find(arg => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+const detachedChildSource = [
+    "process.on('SIGTERM',()=>{});",
+    "process.send('ready');",
+    "setTimeout(()=>process.exit(0), WATCHDOG_CHILD_LIMIT_MS);",
+].join('');
+const detached = spawn(process.execPath, ['-e', detachedChildSource], {
+    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+});
+detached.once('message', () => {
+    writeFileSync(process.env.PHP_GALLERY_WATCHDOG_TEST_READY, JSON.stringify({profile, pid: detached.pid}));
+});
+JS;
+        file_put_contents($fakeBrowser, "#!/usr/bin/env node\n" . str_replace(
+            'WATCHDOG_CHILD_LIMIT_MS',
+            (string) AUDIT_CHROMIUM_WATCHDOG_CHILD_LIMIT_MS,
+            $fakeBrowserScript,
+        ));
+        chmod($fakeBrowser, 0700);
+        file_put_contents($workerPath,
+            "import {runHeadlessBrowserFixture} from "
+            . json_encode($root . '/tests/support/headless_browser_fixture.mjs', JSON_THROW_ON_ERROR)
+            . ";\n"
+            . "process.on('SIGTERM', () => {});\n"
+            . "process.env.PHP_GALLERY_WATCHDOG_TEST_READY = process.argv[3];\n"
+            . "await runHeadlessBrowserFixture(process.argv[2], 'http://127.0.0.1:1/', 'audit-watchdog-test-');\n");
+        foreach ([false, true] as $blockEvidence) {
+            $watchdogActive = [];
+            $blockedEvidence = null;
+            try {
+                foreach ([$browserReady, $unrelatedReady] as $previousBarrier) {
+                    if (is_file($previousBarrier)) unlink($previousBarrier);
+                }
+                $watchdogActive['browser'] = \PhpGallery\Audit\start_process([
+                    'command' => [$watchdogNode, $workerPath, $fakeBrowser, $browserReady],
+                    'timeout' => 1,
+                ], $root);
+                audit_test_assert(isset($watchdogActive['browser']['process']), 'The audit watchdog must start the fixture owner.');
+                $readyDeadline = (hrtime(true) / 1e9) + AUDIT_CHROMIUM_WATCHDOG_WAIT_SECONDS;
+                do {
+                    $fixtureIdentity = is_file($browserReady)
+                        ? json_decode((string) file_get_contents($browserReady), true)
+                        : null;
+                    if ($fixtureIdentity === null) {
+                        usleep(AUDIT_TREE_FIXTURE_READY_POLL_MICROSECONDS);
+                    }
+                } while ($fixtureIdentity === null && (hrtime(true) / 1e9) < $readyDeadline);
+                audit_test_assert(is_array($fixtureIdentity), 'A Chromium descendant must establish its detached readiness barrier.');
+                $workerPid = $watchdogActive['browser']['pid'];
+                $detachedPid = $fixtureIdentity['pid'];
+                $profile = $fixtureIdentity['profile'];
+                audit_test_assert(posix_getpgid($workerPid) === $workerPid && posix_getpgid($detachedPid) === $detachedPid
+                    && $workerPid !== $detachedPid,
+                    'The test descendant must be alive in a group the normal outer watchdog cannot signal.');
+                $watchdogActive['unrelated'] = \PhpGallery\Audit\start_process([
+                    'command' => [$watchdogNode, '-e',
+                        'require("node:fs").writeFileSync(process.argv[1],"ready");process.stdin.resume();'
+                        . 'setTimeout(()=>{},' . AUDIT_CHROMIUM_WATCHDOG_CHILD_LIMIT_MS . ');',
+                        '--', $unrelatedReady, '--user-data-dir=' . $profile],
+                ], $root);
+                audit_test_assert(isset($watchdogActive['unrelated']['process']), 'The unrelated profile look-alike must start.');
+                do {
+                    clearstatcache(true, $unrelatedReady);
+                    if (!is_file($unrelatedReady)) {
+                        usleep(AUDIT_TREE_FIXTURE_READY_POLL_MICROSECONDS);
+                    }
+                } while (!is_file($unrelatedReady) && (hrtime(true) / 1e9) < $readyDeadline);
+                audit_test_assert(is_file($unrelatedReady), 'The unrelated process must be running before the watchdog fires.');
+                $checkpoint = $root . '/cache/test-audit/browser-fixture-' . basename($profile) . '-watchdog.json';
+                $guardianPid = null;
+                if ($blockEvidence) {
+                    $blockedEvidence = $checkpoint . '.tmp';
+                    audit_test_assert(mkdir($blockedEvidence), 'Fault injection must block the recovery checkpoint write.');
+                    foreach (\PhpGallery\Audit\descendant_process_ids($workerPid) as $pid) {
+                        $commandLine = @file_get_contents('/proc/' . $pid . '/cmdline');
+                        $arguments = is_string($commandLine) ? explode("\0", $commandLine) : [];
+                        if (($arguments[1] ?? null) === $root . '/tests/support/chromium_watchdog_cleanup.mjs'
+                            && ($arguments[2] ?? null) === $profile) {
+                            $guardianPid = (int) $pid;
+                            break;
+                        }
+                    }
+                    audit_test_assert($guardianPid !== null && posix_getpgid($guardianPid) === $guardianPid,
+                        'The armed cleanup observer must be identified outside the original watchdog group.');
+                }
+                $browserProcess = $watchdogActive['browser'];
+                $browserProcess['started'] = (hrtime(true) / 1e9) - 1.1;
+                \PhpGallery\Audit\terminate_process($browserProcess);
+                $result = \PhpGallery\Audit\finish_process($browserProcess, proc_get_status($browserProcess['process']), true);
+                unset($watchdogActive['browser']);
+                audit_test_assert($result['timed_out'] && $result['exit_code'] === 124 && process_status($result) === 'FAIL',
+                    'The outer watchdog must preserve its timeout even when independent cleanup succeeds.');
+                $recoveryDeadline = (hrtime(true) / 1e9) + AUDIT_CHROMIUM_WATCHDOG_WAIT_SECONDS;
+                do {
+                    clearstatcache(true, $checkpoint);
+                    clearstatcache(true, $profile);
+                    $recovery = is_file($checkpoint) ? json_decode((string) file_get_contents($checkpoint), true) : null;
+                    $observerStat = $guardianPid === null ? false : @file_get_contents('/proc/' . $guardianPid . '/stat');
+                    $observerGone = $observerStat === false || substr($observerStat, strrpos($observerStat, ')') + 2, 1) === 'Z';
+                    $settled = $blockEvidence ? !is_dir($profile) && $observerGone : (($recovery['outcome'] ?? '') === 'settled');
+                    if (!$settled) {
+                        usleep(AUDIT_TREE_FIXTURE_READY_POLL_MICROSECONDS);
+                    }
+                } while (!$settled && (hrtime(true) / 1e9) < $recoveryDeadline);
+                audit_test_assert($settled && !is_dir($profile),
+                    'Independent recovery must remove the owned profile even when the checkpoint write is blocked.');
+                if (!$blockEvidence) {
+                    audit_test_assert(($recovery['process_settled'] ?? false) && ($recovery['profile_removed'] ?? false)
+                        && ($recovery['processes_observed'] ?? 0) > 0,
+                        'The retained checkpoint must confirm the escaped descendant settled.');
+                }
+                $detachedStat = @file_get_contents('/proc/' . $detachedPid . '/stat');
+                audit_test_assert($detachedStat === false || substr($detachedStat, strrpos($detachedStat, ')') + 2, 1) === 'Z',
+                    'The escaped descendant must have stopped executing.');
+                audit_test_assert(proc_get_status($watchdogActive['unrelated']['process'])['running'],
+                    'A process sharing the profile argument without the private inherited lease must survive recovery.');
+            } finally {
+                if ($blockedEvidence !== null) rmdir($blockedEvidence);
+                foreach ($watchdogActive as $activeWatchdogProcess) {
+                    \PhpGallery\Audit\terminate_process($activeWatchdogProcess);
+                    \PhpGallery\Audit\finish_process($activeWatchdogProcess, proc_get_status($activeWatchdogProcess['process']), true);
+                }
+            }
         }
     }
 } finally {

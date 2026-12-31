@@ -371,8 +371,12 @@ try {
             publish({context: 'b', geometry: true});
             await checkpoint(evaluate, '!' + landing);
             assert.deepEqual(await evaluate(widgetIds), secondIds);
+            const beforeReload = await evaluate('performance.timeOrigin');
             await evaluate('location.reload()');
-            await checkpoint(readPage, metric + '?.getBoundingClientRect().x === 76');
+            // The outgoing document already has the desired geometry. Require
+            // the new document before observing the reloaded widget state.
+            await checkpoint(readPage, 'performance.timeOrigin !== ' + JSON.stringify(beforeReload)
+                + ' && ' + metric + '?.getBoundingClientRect().x === 76');
             assert.equal(await evaluate('location.href'), preview);
             assert.deepEqual(await evaluate(widgetIds), secondIds);
 
