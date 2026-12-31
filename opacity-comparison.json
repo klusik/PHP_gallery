@@ -1,0 +1,134 @@
+{
+  "ready-c": {
+    "Baseline": {
+      "before": 0.272746,
+      "after": 1,
+      "jump": 0.727254,
+      "early_frames": [
+        1,
+        1
+      ],
+      "fully_opaque_old_first_two": 2
+    },
+    "Retarget": {
+      "before": 0.294476,
+      "after": 0.294476,
+      "jump": 0.0,
+      "early_frames": [
+        0.0300751,
+        0
+      ],
+      "fully_opaque_old_first_two": 0
+    }
+  },
+  "forward": {
+    "Baseline": {
+      "before": 0.294528,
+      "after": 1,
+      "jump": 0.705472,
+      "early_frames": [
+        1,
+        1
+      ],
+      "fully_opaque_old_first_two": 2
+    },
+    "Retarget": {
+      "before": 0.317477,
+      "after": 0.317477,
+      "jump": 0.0,
+      "early_frames": [
+        0.0373715,
+        0
+      ],
+      "fully_opaque_old_first_two": 0
+    }
+  },
+  "reverse": {
+    "Baseline": {
+      "before": 0.272738,
+      "after": 1,
+      "jump": 0.727262,
+      "early_frames": [
+        1,
+        1
+      ],
+      "fully_opaque_old_first_two": 2
+    },
+    "Retarget": {
+      "before": 0.317441,
+      "after": 0.317441,
+      "jump": 0.0,
+      "early_frames": [
+        0.326114,
+        0.33919
+      ],
+      "fully_opaque_old_first_two": 0
+    }
+  },
+  "preview": {
+    "Baseline": {
+      "before": 0.317515,
+      "after": 1,
+      "jump": 0.682485,
+      "early_frames": [
+        1,
+        1
+      ],
+      "fully_opaque_old_first_two": 2
+    },
+    "Retarget": {
+      "before": 0.317572,
+      "after": 0.317572,
+      "jump": 0.0,
+      "early_frames": [
+        0.0377769,
+        0
+      ],
+      "fully_opaque_old_first_two": 0
+    }
+  },
+  "promotion": {
+    "Baseline": {
+      "before": 0.294528,
+      "after": 1,
+      "jump": 0.705472,
+      "early_frames": [
+        0,
+        0
+      ],
+      "fully_opaque_old_first_two": 0
+    },
+    "Retarget": {
+      "before": 0.317538,
+      "after": 0.317538,
+      "jump": 0.0,
+      "early_frames": [
+        0,
+        0
+      ],
+      "fully_opaque_old_first_two": 0
+    }
+  },
+  "takeover": {
+    "Baseline": {
+      "before": 0.294332,
+      "after": 1,
+      "jump": 0.705668,
+      "early_frames": [
+        1,
+        1
+      ],
+      "fully_opaque_old_first_two": 2
+    },
+    "Retarget": {
+      "before": 0.252118,
+      "after": 0.252118,
+      "jump": 0.0,
+      "early_frames": [
+        0.0214249,
+        0
+      ],
+      "fully_opaque_old_first_two": 0
+    }
+  }
+}
