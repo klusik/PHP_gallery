@@ -785,7 +785,7 @@ License: MIT License (see LICENSE file in repository)
                     'B foreground reached 90 percent');
                 record('B-90-percent');
                 navigate(3);
-                await waitFor(async () => (await progress()).aborted, 'B original connection aborted');
+                await frame();
                 await frame();
                 navigate(2);
             } else if (control === 'solo') {

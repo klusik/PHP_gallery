@@ -392,6 +392,12 @@ const server = createServer(async (request, response) => {
         sendHdrMedia(response, body, cacheable);
         return;
     }
+    if (auditEnabled && url.pathname === '/__fixture/audit-progress') {
+        const source = url.searchParams.get('path');
+        const record = auditLedger.findLast(item => item.source === source);
+        sendJson(response, {bytes: record?.bytes || 0, end: record?.end || null, aborted: record?.aborted || false});
+        return;
+    }
     if (url.pathname === '/__fixture/hdr-transfers') {
         sendJson(response, {transfers: neighborTransfers.get(url.searchParams.get('path')) || []});
         return;
