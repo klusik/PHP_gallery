@@ -6152,7 +6152,7 @@ export function setupGalleryLightbox() {
         // On sparse resume the exact authorized URL may only now be available.
         const releaseOriginalBridge = isManualLightboxFullscreen() && !lightboxSlideshowActive
             && !options.automatic && !overlay.hidden && !document.hidden
-            ? prioritizeLightboxManualOriginal(normalizedIndex) : null;
+            ? prioritizeLightboxManualOriginal(normalizedIndex) : lightboxResources.prioritizeManualOriginal('');
         // Every navigation intent owns a token before sparse metadata or image work begins.
         const imageToken = resumesCurrentNavigation
             ? requestedResumeToken

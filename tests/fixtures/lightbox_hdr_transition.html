@@ -779,15 +779,17 @@ License: MIT License (see LICENSE file in repository)
             // 6,543,171 byte fixture body. Gate at 10% or 90% to separate
             // active competing work from loss of a nearly complete transfer.
             const auditOriginalBytes = 6543171;
-            if (control === 'near-complete') {
+            if (control === 'near-complete' || control === 'near-tail') {
                 navigate(2);
                 await waitFor(async () => (await progress()).bytes >= 0.9 * auditOriginalBytes,
                     'B foreground reached 90 percent');
                 record('B-90-percent');
                 navigate(3);
-                await frame();
-                await frame();
-                navigate(2);
+                if (control === 'near-complete') {
+                    await frame();
+                    await frame();
+                    navigate(2);
+                }
             } else if (control === 'solo') {
                 navigate(3, true);
             } else if (control === 'overlap') {

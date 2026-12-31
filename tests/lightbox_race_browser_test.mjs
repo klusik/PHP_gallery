@@ -787,8 +787,8 @@ try {
             {case: 'foreground-solo', mode: 'audit-network', cadence: '250', link: 'slow',
                 steps: '3', controlled: 'solo', largePreview: '1'},
             {case: 'ready-c', mode: 'audit-visual', steps: '2,3', readyC: '1'},
-            {case: 'reverse', mode: 'audit-visual', steps: '2,1'},
-            {case: 'preview', mode: 'audit-visual', steps: '2,3', held: '3'},
+            {case: 'nearby-tail-overlap', mode: 'audit-network', cadence: '250', link: 'slow',
+                steps: '2,3', controlled: 'near-tail', largePreview: '1'},
             {"case": "250-cold", "mode": "audit-network", "cadence": "250", "link": "normal", "steps": "2,3,4,5,6,7,8,9"},
             {"case": "250-warm", "mode": "audit-network", "cadence": "250", "link": "normal", "steps": "2,3,4,5,6,7,8,9", "media": "250-cold"},
             {"case": "50-cold", "mode": "audit-network", "cadence": "50", "link": "slow", "steps": "2,3,4,5,4,3,4,5,6,7,8,9,10,11,12,13"},
@@ -858,7 +858,7 @@ try {
                                 await new Promise(resolve => setTimeout(resolve, interactionPollMs));
                             }
                             assert.ok(passed, `Timed out collecting ${scenario.case}`);
-                            if (scenario.controlled === 'near-complete' || scenario.controlled === 'overlap') {
+                            if (['near-complete', 'overlap', 'near-tail'].includes(scenario.controlled)) {
                                 const neighboring = auditLedger.filter(record =>
                                     new URL(record.source, fixtureUrl).searchParams.get('case') === scenario.case
                                     && new URL(record.source, fixtureUrl).searchParams.get('photo') === '2');

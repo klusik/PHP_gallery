@@ -1509,6 +1509,12 @@ export function createLightboxResourceLifecycle(options = {}) {
         if (finisher && !finisher.settled) finisher.finishEncoded = true;
         if (!foregroundNeedsBytes) return release;
 
+        // A partly read foreground that just lost its consumer should not
+        // immediately start a fresh speculative response from byte zero.
+        const departed = previous !== src && previous !== retained && neighbors.includes(previous)
+            ? transferStatus(previous) : null;
+        if (departed && !departed.complete && departed.loaded > 0) preemptedOriginals.add(previous);
+
         for (const [other, entry] of cache) {
             if (other === src || other === retained || entry.kind !== 'full' || entry.consumers.size
                 || !entry.transfer || entry.transfer.complete || entry.settled
