@@ -13,6 +13,10 @@
         "lightbox-map-navigation": {
             "fixture": "lightbox_map_browser_test.mjs",
             "profile_prefix": "map-browser-profile-"
+        },
+        "lightbox-resource-budget": {
+            "fixture": "lightbox_race_browser_test.mjs",
+            "profile_prefix": "lightbox-hdr-transition-profile-"
         }
     }
 }

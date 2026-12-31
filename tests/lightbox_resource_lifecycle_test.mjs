@@ -173,6 +173,7 @@ const nearBudgetOriginalDimensions = Object.freeze({width: 4096, height: 3968});
  * Optional resource dependencies supplied to the fixture builder.
  * @typedef {Object} ResourceFixtureOptions
  * @property {boolean} [mobile] Whether to use the mobile cache bound.
+ * @property {number|null} [deviceMemory] Optional deterministic browser memory hint in GiB.
  * @property {number} [idleMs] Cache idle delay used by the fake clock.
  * @property {function(FakeImage):Promise<void>} [decodeImage] Optional controlled decode operation.
  * @property {function(string,RequestInit):Promise<FakeResponse>} [fetchImpl] Controlled tracked-fetch response provider.
@@ -437,6 +438,7 @@ function createFixture(options = {}) {
         signal: options.ownerSignal || ownerController.signal,
         scheduler,
         mobile: options.mobile || false,
+        deviceMemory: options.deviceMemory ?? null,
         idleMs: options.idleMs ?? 60000,
         createImage: images.createImage,
         decodeImage: options.decodeImage || (() => Promise.resolve()),
@@ -1467,12 +1469,13 @@ test('snapshot is copied and frozen, while clear remains distinct from terminal 
 /**
  * Start a controllable manifest-sized Fetch response with a short pending tail.
  * @param {Record<string,string>} headers Response policy and optional Content-Length.
+ * @param {number|null} [deviceMemory=null] Optional deterministic browser memory hint in GiB.
  * @returns {{fixture:ResourceFixture, requests:Array<{src:string,signal:AbortSignal}>, body:ReadableStreamDefaultController<Uint8Array>[]}} Stream controls and observed request ownership.
  */
-function manualOriginalFixture(headers) {
+function manualOriginalFixture(headers, deviceMemory = null) {
     const requests = [];
     const body = [];
-    const fixture = createFixture({fetchImpl: async (src, options) => {
+    const fixture = createFixture({deviceMemory, fetchImpl: async (src, options) => {
         requests.push({src, signal: options.signal});
         return new Response(new ReadableStream({
             start: stream => {
@@ -1489,6 +1492,227 @@ function manualOriginalFixture(headers) {
     }});
     return {fixture, requests, body};
 }
+
+// Type: integer. Units: bytes. Scope: professional original transfer fixture.
+// Consumers: manifest allowance and retained-tail regression. Rationale: compare
+// an original twice the historical encoded limit against the same short tail.
+const professionalOriginalBytes = 48 * 1024 * 1024;
+// Type: integer dimensions. Units: pixels. Scope: professional original fixture.
+// Consumers: adaptive workload planning. Rationale: model 48 Mpx independently of transfer size.
+const professionalOriginalDimensions = Object.freeze({width: 8000, height: 6000});
+
+test('a known 48 MiB original can finish its adjacent tail on a capable desktop', async () => {
+    const {fixture: f, requests, body} = manualOriginalFixture({
+        'Content-Length': String(professionalOriginalBytes), 'Cache-Control': 'private, max-age=60',
+    }, 8);
+    const first = '/authorized/professional-original.jpg';
+    const next = '/authorized/selected-professional-original.jpg';
+    const previous = new AbortController();
+    const options = {kind: 'full', ...professionalOriginalDimensions, onProgress: () => {}};
+    const firstSource = {src: first, kind: 'full', ...professionalOriginalDimensions, encodedBytes: professionalOriginalBytes};
+    const nextSource = {...firstSource, src: next};
+    try {
+        f.owner.setPreloadWindow([next], [firstSource, nextSource]);
+        const request = f.owner.loadDecoded(first, {...options, signal: previous.signal});
+        const canceled = assert.rejects(request, {name: 'AbortError'});
+        await settlePromises();
+        body[0].enqueue(new Uint8Array(professionalOriginalBytes - 1));
+        await settlePromises();
+        assert.equal(f.owner.transferStatus(first).loaded, professionalOriginalBytes - 1);
+        f.owner.setPreloadWindow([first], [nextSource, firstSource]);
+        f.owner.prioritizeManualOriginal(next, [first], first);
+        previous.abort();
+        await canceled;
+        assert.equal(requests[0].signal.aborted, false, 'The planned 48 MiB body retains its active request.');
+        body[0].enqueue(new Uint8Array(1));
+        body[0].close();
+        await settlePromises();
+        assert.equal(f.owner.snapshot().preloadedEncodedBytes, professionalOriginalBytes);
+        assert.equal(f.images.images.length, 0, 'An unselected tail never starts native decode.');
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+test('known workload grows across sparse windows and separates encoded size from pixel cost', () => {
+    const f = createFixture({deviceMemory: 8});
+    const first = {src: '/authorized/current.jpg', kind: 'full', width: 4032, height: 3024,
+        encodedBytes: professionalOriginalBytes / 16};
+    const next = {src: '/authorized/neighbor.jpg', kind: 'full', ...professionalOriginalDimensions,
+        encodedBytes: professionalOriginalBytes};
+    try {
+        f.owner.setWorkload([first]);
+        const small = f.owner.snapshot().budgetBytes;
+        f.owner.setWorkload([first, {...next, width: first.width, height: first.height}]);
+        const largerBody = f.owner.snapshot().budgetBytes;
+        f.owner.setWorkload([first, next]);
+        const largerPixels = f.owner.snapshot().budgetBytes;
+        assert.ok(small < largerBody && largerBody < largerPixels);
+        assert.equal(f.owner.snapshot().estimatedBytes, 0, 'Planning capacity allocates no image data.');
+        f.owner.setWorkload([next, first]);
+        assert.equal(f.owner.snapshot().budgetBytes, largerPixels, 'An identical window does not thrash on reversal.');
+        f.owner.setWorkload([first]);
+        assert.equal(f.owner.snapshot().budgetBytes, small, 'A materially smaller window releases its higher allowance.');
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+test('device ceilings limit huge manifests and malformed planning data retains the legacy fallback', () => {
+    const sources = ['/current.jpg', '/next.jpg', '/previous.jpg'].map(src => ({src, kind: 'full',
+        width: professionalOriginalDimensions.width * 4, height: professionalOriginalDimensions.height * 4,
+        encodedBytes: professionalOriginalBytes * 2}));
+    const profiles = [{deviceMemory: 1}, {deviceMemory: 2}, {deviceMemory: 4}, {}, {deviceMemory: 8}];
+    let previous = 0;
+    for (const profile of profiles) {
+        const f = createFixture(profile);
+        try {
+            const fallback = f.owner.snapshot().budgetBytes;
+            f.owner.setWorkload([{src: sources[0].src, kind: 'full', width: Number.NaN, height: -1,
+                encodedBytes: Number.POSITIVE_INFINITY}]);
+            assert.equal(f.owner.snapshot().budgetBytes, fallback);
+            f.owner.setWorkload(sources);
+            const {budgetBytes, budgetCeilingBytes} = f.owner.snapshot();
+            assert.ok(budgetBytes > previous);
+            assert.equal(budgetBytes, budgetCeilingBytes);
+            previous = budgetBytes;
+            f.owner.clear();
+            assert.equal(f.owner.snapshot().budgetBytes, fallback);
+        } finally {
+            f.owner.dispose();
+        }
+    }
+    assert.equal(previous, 2 * 1024 ** 3, 'The highest supported profile is bounded to 2 GiB.');
+});
+
+test('an oversized actual stream cannot use a valid manifest to bypass speculative admission', async () => {
+    const {fixture: f, body} = manualOriginalFixture({'Content-Length': '8', 'Cache-Control': 'private, max-age=60'});
+    const src = '/authorized/incorrect-response.jpg';
+    const descriptor = {src, kind: 'full', ...boundedPreviewDimensions, encodedBytes: 8};
+    try {
+        f.owner.setPreloadWindow([src], [descriptor]);
+        const resource = f.owner.preload(src, descriptor);
+        await settlePromises();
+        body[0].enqueue(new Uint8Array(7));
+        await settlePromises();
+        assert.equal(f.owner.snapshot().bufferedBytes, 7);
+        assert.equal(f.owner.snapshot().estimatedBytes, f.owner.snapshot().estimatedDecodedBytes + 7);
+        body[0].enqueue(new Uint8Array(2));
+        assert.equal(await resource, null);
+        await settlePromises();
+        assert.equal(f.images.images.length, 0);
+        assert.equal(f.owner.snapshot().bufferedBytes, 0);
+        assert.equal(f.owner.snapshot().preloadedEncodedBytes, 0);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+test('a relinquished foreground stream cannot keep its foreground buffer allowance', async () => {
+    const {fixture: f, requests, body} = manualOriginalFixture({
+        'Content-Length': String(professionalOriginalBytes), 'Cache-Control': 'private, max-age=60',
+    }, 1);
+    const src = '/authorized/relinquished-large-original.jpg';
+    const foreground = new AbortController();
+    const options = {kind: 'full', ...boundedPreviewDimensions};
+    try {
+        const request = f.owner.loadDecoded(src, {...options, onProgress: () => {}, signal: foreground.signal});
+        const rejected = assert.rejects(request, {name: 'AbortError'});
+        await settlePromises();
+        const speculative = f.owner.preload(src, options);
+        foreground.abort();
+        await rejected;
+        assert.equal(await speculative, null);
+        assert.equal(requests[0].signal.aborted, true);
+        assert.equal(body.length, 1, 'No new speculative request replaces the retired transfer.');
+        assert.equal(f.owner.snapshot().bufferedBytes, 0);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+// Type: integer dimensions. Units: pixels. Scope: one large native composition pair.
+// Consumers: shared presentation admission fixture. Rationale: two 100 Mpx
+// decoded images fit under 2 GiB until a second native surface is requested.
+const compositionLimitDimensions = Object.freeze({width: 10000, height: 10000});
+
+test('two ready originals skip a fade that would cross the absolute composition ceiling', async () => {
+    const f = createFixture({deviceMemory: 8});
+    const [first, next] = ['/first-large.jpg', '/next-large.jpg'].map(src => ({src, kind: 'full', ...compositionLimitDimensions}));
+    try {
+        f.owner.setPreloadWindow([next.src], [first, next]);
+        const loadFirst = f.owner.loadDecoded(first.src, first);
+        const showFirst = f.owner.retainForPresentation(first.src);
+        Object.assign(f.images.images[0], {naturalWidth: first.width, naturalHeight: first.height});
+        f.images.images[0].finish();
+        await loadFirst;
+        f.owner.setPresentationSources([first]);
+        showFirst();
+        const loadNext = f.owner.preload(next.src, next);
+        Object.assign(f.images.images[1], {naturalWidth: next.width, naturalHeight: next.height});
+        f.images.images[1].finish();
+        assert.ok(await loadNext);
+        assert.equal(f.owner.canCompose(next), false, 'The fade would add another 400 MB surface.');
+        assert.equal(f.owner.canCompose(next, first.src), true, 'An atomic stage replacement fits.');
+        f.owner.setPresentationSources([next]);
+        assert.ok(f.owner.snapshot().estimatedBytes <= f.owner.snapshot().budgetCeilingBytes);
+        assert.equal(f.owner.snapshot().presentationSurfaces, 1);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+// Type: integer dimensions. Units: pixels. Scope: unequal-size native presentation fixture.
+// Consumers: immediate replacement and foreground reservation regressions.
+// Rationale: exercise the observed difference between removing a compositor surface and retiring its decoded source.
+const unequalPresentationDimensions = [{width: 8000, height: 10000}, {width: 13800, height: 10000}];
+
+test('a single-stage swap reclaims the outgoing image before recording its resource peak', async () => {
+    const f = createFixture({deviceMemory: 8});
+    const [first, next] = unequalPresentationDimensions.map((size, index) => ({
+        src: `/large-${index}.jpg`, kind: 'full', ...size,
+    }));
+    try {
+        f.owner.setPreloadWindow([next.src], [first, next]);
+        const showFirst = f.owner.retainForPresentation(first.src);
+        const loadFirst = f.owner.loadDecoded(first.src, first);
+        Object.assign(f.images.images[0], {naturalWidth: first.width, naturalHeight: first.height});
+        f.images.images[0].finish();
+        await loadFirst;
+        f.owner.setPresentationSources([first]);
+        const loadNext = f.owner.loadDecoded(next.src, next);
+        Object.assign(f.images.images[1], {naturalWidth: next.width, naturalHeight: next.height});
+        f.images.images[1].finish();
+        await loadNext;
+        assert.equal(f.owner.canCompose(next, first.src), false);
+        assert.equal(f.owner.canPresentAlone(next), false, 'An independently leased outgoing source still consumes memory.');
+        showFirst();
+        assert.equal(f.owner.canPresentAlone(next), true, 'An unleased outgoing source can be reclaimed during the swap.');
+        f.owner.setPresentationSources([next]);
+        const snapshot = f.owner.snapshot();
+        assert.ok(snapshot.peakEstimatedBytes <= snapshot.budgetCeilingBytes);
+        assert.equal(f.owner.cacheStatus(first.src), null);
+    } finally {
+        f.owner.dispose();
+    }
+});
+
+test('foreground reservations that cannot coexist with the current image fail before starting decode', async () => {
+    const f = createFixture({deviceMemory: 8});
+    const first = {src: '/huge-presented.jpg', kind: 'full', ...unequalPresentationDimensions[1]};
+    const next = {src: '/huge-requested.jpg', kind: 'full', ...compositionLimitDimensions};
+    try {
+        f.owner.setPreloadWindow([next.src], [first, next]);
+        f.owner.setPresentationSources([first]);
+        await assert.rejects(f.owner.loadDecoded(next.src, next), /resource budget/);
+        assert.equal(f.images.images.length, 0, 'No native image was allocated for an inadmissible reservation.');
+        const snapshot = f.owner.snapshot();
+        assert.ok(snapshot.peakEstimatedBytes <= snapshot.budgetCeilingBytes);
+        assert.equal(snapshot.presentationSurfaces, 1);
+    } finally {
+        f.owner.dispose();
+    }
+});
 
 for (const outcome of ['installed', 'canceled']) {
     test(`manual reversal keeps an encoded tail until the newest decode is ${outcome}`, async () => {

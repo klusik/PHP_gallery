@@ -149,6 +149,7 @@ use function Gallery\Services\telemetry_append_public_script;
 use function Gallery\Services\thumbnail_bundle;
 use function Gallery\Services\thumbnail_bundle_url;
 use function Gallery\Services\thumbnail_bundles_preload;
+use function Gallery\Services\lightbox_original_encoded_bytes;
 use function Gallery\Services\lightbox_zoom_quality_dimensions;
 use function Gallery\Services\description_overlay_public_defaults;
 use function Gallery\Services\description_overlay_public_overrides;
@@ -258,6 +259,7 @@ function lightbox_image_data_attributes(
         'lightbox_index' => $lightboxIndex,
         'gallery_id' => (int) ($gallery['id'] ?? 0),
         'media_url' => $mediaUrl,
+        'full_bytes' => lightbox_original_encoded_bytes($image),
         'preview_url' => $previewUrl,
         'quality_dimensions' => $qualityDimensions,
         'page_url' => $sourceAttribute === 'data-lightbox-image' ? '' : $imagePageUrl,

@@ -132,7 +132,9 @@ lightbox_resource_assert(
         && str_contains($resourceSource, 'function estimatedBytes()')
         && str_contains($resourceSource, 'function retainForPresentation(src, signal = null)')
         && str_contains($resourceSource, 'function setPresentationSources(sources)')
-        && str_contains($resourceSource, 'while (cache.size + additionalEntries > limit() || estimatedBytes() + additionalBytes > effectiveBudgetBytes)'),
+        && str_contains($resourceSource, 'while (cache.size + additionalEntries > limit() || estimatedBytes() + additionalBytes > byteLimit)')
+        && str_contains($resourceSource, 'const absoluteBudgetCeilingBytes = 2 * 1024 * 1024 * 1024;')
+        && str_contains($resourceSource, '+ preloadedEncodedBytes() + bufferedBytes();'),
     'Cache accounting must reserve HDR/duplicate surfaces, apply byte pressure, and pin the displayed presentation.',
 );
 lightbox_resource_assert(
@@ -153,7 +155,7 @@ lightbox_resource_assert(
             $source,
             'lightboxResources.loadDecoded(src, {\n            signal:',
         )
-        && str_contains($resourceSource, 'const load = options.onProgress || deferredDecode ? loadTracked : loadFresh;')
+        && str_contains($resourceSource, 'const load = options.onProgress || deferredDecode || trackKnownOriginal ? loadTracked : loadFresh;')
         && str_contains($resourceSource, 'entry.transfer.listeners.add(onProgress);')
         && str_contains($source, 'lightboxResources.preload(src, {'),
     'Coordinator must use the owner while keeping shared decode independent from navigation cancellation.',

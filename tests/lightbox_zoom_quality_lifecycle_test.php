@@ -370,10 +370,10 @@ lightbox_zoom_quality_lifecycle_assert(
     'Teardown, navigation, and close must invalidate pending quality work.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261231-fullscreen-transfer-priority')
+    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2')
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261231-fullscreen-transfer-priority',
+            'lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2',
         )
         && str_contains(
             $lightboxSource,

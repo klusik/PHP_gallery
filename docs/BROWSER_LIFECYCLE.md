@@ -357,25 +357,53 @@ uses the original gain map and avoids a second native request when HTTP cache
 admission fails, including large images in Chromium's in-memory cache.
 When decoded pixels exceed the available budget, a bounded slot can retain a
 fresh cacheable adjacent original's encoded body. Foreground can join the
-transfer, receive its current byte sample, or decode the completed body. The
-24 MiB encoded allowance bounds retained bodies and the active speculative
-tracked transfer. An original outside that allowance waits for foreground.
-Speculation declines a body-only response without a known admissible length or
-fresh HTTP cache policy. The transfer indicator distinguishes bytes from a
-reusable decoded node.
+transfer, receive its current byte sample, or decode the completed body.
+HTTP warming requires a fresh cacheable response, an admissible identity
+Content-Length, and a matching completed body. The transfer indicator
+distinguishes bytes from a reusable decoded node.
 
-The cache uses 12 desktop and six mobile reusable entries. Its estimated byte
-budget is 256 MiB by default, 384 MiB on desktops reporting at least 8 GiB of
-device memory, and 128 MiB on mobile or devices reporting up to 2 GiB.
-Estimates use eight bytes per original pixel, four per derivative pixel and four
-extra bytes per pixel for each actual presentation layer. Reusable object URLs
-also count their encoded bytes. Before those bytes, three 3840 × 2160
-originals and one visible surface use about 221 MiB. Three 5120 × 2160
-originals and two active surfaces use about 338 MiB. Unknown preview
-dimensions reserve 24 MiB. The queue defers unknown original sizes until
-foreground demand or reliable dimensions. These estimates model budget pressure.
-Foreground can exceed the budget while speculation yields. The queue keeps
-relevant neighbors and releases unpinned originals outside its current window. In manual fullscreen, a new intent borrows a matching pending resource through the owner handoff. A different original that still needs network capacity preempts competing speculative Fetch work. One fresh adjacent response can finish encoded when its remaining bytes are small and within the existing encoded budget. The queue suppresses a preempted speculative restart and avoids starting over on a recently relinquished partial response for that selection. Fetch priority hints apply at request start and native-image promotion remains separate.
+Initial source cards and sparse windows carry rotation-aware quality geometry
+and an optional byte count from the indexed browser-served original. The
+original Media route can serve a DNG display master or a legacy derivative.
+DNG masters have no indexed byte count in this contract. The response and
+observed image dimensions take precedence over a stale original manifest entry.
+Budgeting uses the authorized sources already present in the current window.
+
+One working-set estimate covers up to 12 desktop or six mobile entries, their
+encoded bodies and active transfer buffers, pending decoded sources, and live
+composition layers. Decoded estimates use eight bytes per Full/HDR pixel and
+four per preview pixel. Each actual presentation layer accounts for four
+additional bytes per pixel. Transfer admission reserves room for a possible
+second copy when creating a Blob. A finished body moves from transfer buffers
+to the encoded cache or a response-backed image URL under the same owner.
+
+The requested budget sums the bounded workload, allowance for two composition
+layers and space to assemble its largest known encoded body. It rounds in
+32 MiB increments, with a 64 MiB minimum for known workloads. Retention uses
+the ranked preload window and measured runtime occupancy. A one-increment
+drop preserves the prior allowance to reduce churn on adjacent steps. Missing
+geometry reserves 24 MiB for a preview and defers speculative original decode.
+Unknown encoded sizes retain a 24 MiB per-response speculative limit. A window
+without viable planning metadata uses the existing device-specific base budget.
+
+The adaptive ceiling is 128 MiB at at most 1 GiB reported device memory,
+192 MiB for other mobile and low-memory clients, 768 MiB for mid-tier desktop,
+1 GiB for desktop with no valid hint, and 2 GiB for desktop reporting at least
+8 GiB. Budgets authorize capacity without allocating it. A selected image may
+exceed the device-specific budget as speculation yields. Application buffer and
+decode admission enforce the absolute ceiling using declared and observed
+inputs. If a blend cannot fit, the viewer can replace the old stage directly
+when reclaiming its unleased sources makes room for the incoming layer. An
+inadmissible original follows the existing preview or error recovery. Browser caches,
+RSS and GPU memory are outside that measurement.
+
+The queue releases unpinned originals outside its current window. A manual
+fullscreen navigation borrows a matching pending resource through the owner
+handoff and preempts competing speculative Fetch work when it needs network
+capacity. One fresh adjacent response may finish encoded if its remaining bytes
+are at most 768 KiB and its projected completion fits the shared budget. The
+queue suppresses a preempted speculative restart for that selection. Fetch
+priority hints apply at request start and native-image promotion remains separate.
 Close, context replacement and teardown revoke cache ownership. Hidden and idle
 expiry release unpinned settled entries through the resource owner.
 
@@ -399,6 +427,9 @@ The existing diagnostic snapshot reports pending/ready reuse, peak estimated
 bytes and active work. It keeps detached image loads, tracked Fetch requests and
 body transfers identifiable. The browser test HTTP fixture measures encoded
 request counts/bytes separately from the decoded memory estimate.
+The opt-in `network:scenario:lightbox-resource-budget` profile records camera-sized
+gain-map images, held transfers, immediate reversal and close. Its JPEG comment
+segments vary encoded size while preserving the original decoded raster.
 
 ### Verification and central integration
 

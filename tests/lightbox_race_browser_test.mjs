@@ -107,6 +107,71 @@ const phoneRaster = {width: 4032, height: 3024};
 const screenshotRaster = {width: 1280, height: 720};
 const screenshotMedia = await readFile(path.join(root, 'website/assets/real-lightbox.jpg'));
 let phoneMedia;
+let referenceBudgetMedia;
+
+/**
+ * Select the explicitly requested diagnostic scenario using the collector's lease.
+ * The existing CDP collector authenticates the lease before profiling or uploading evidence.
+ * @returns {Promise<boolean>} Whether this invocation targets the bounded resource comparison.
+ */
+async function selectedBudgetWorkload() {
+    const lease = process.env.PHP_GALLERY_CHROMIUM_PROFILE_LEASE;
+    if (!lease || path.dirname(lease) !== path.join(root, 'cache')
+        || !/^chromium-profile-lease-[a-zA-Z0-9]+$/.test(path.basename(lease))) return false;
+    try {
+        const request = JSON.parse(await readFile(lease, 'utf8'));
+        return request.scenario === 'lightbox-resource-budget'
+            && request.nonce === process.env.PHP_GALLERY_CHROMIUM_PROFILE_NONCE;
+    } catch {
+        return false;
+    }
+}
+
+// Type: integer. Units: bytes. Scope: explicit resource diagnostic corpus.
+// Consumers: budgetWorkloads and captureBudgetMedia. Rationale: compare transport
+// sizes independently of the decoded pixel dimensions using reproducible MiB.
+const workloadMiB = 1024 * 1024;
+// Type: list of camera raster and device-hint records. Units: pixels, MiB and GiB.
+// Scope: opt-in matched diagnostics. Consumers: HDR interaction and media server.
+// Rationale: compare the established reference, 24, 48 and 60 Mpx and memory tiers.
+const budgetWorkloads = [
+    {...phoneRaster, mib: 0, memory: '8'},
+    {width: 6000, height: 4000, mib: 24, memory: '4'},
+    {width: 8000, height: 6000, mib: 48, memory: '8'},
+    {width: 8000, height: 6000, mib: 48, memory: 'unknown'},
+    {width: 8000, height: 6000, mib: 48, memory: '2'},
+    {width: 9600, height: 6400, mib: 96, memory: '8'},
+    {width: 8000, height: 6000, mib: 48, memory: '8', mixed: true},
+];
+
+/**
+ * Reassemble real gain-map image bytes with a separate controlled encoded size.
+ * @param {function(string):Promise<string|number|undefined>} evaluate Owned browser evaluation.
+ * @param {{width:number,height:number,mib:number}} workload Explicit camera raster and transfer floor.
+ * @returns {Promise<{sdr:Buffer,hdr:Buffer}>} Real decoded-size media with updated gain-map offsets.
+ */
+async function captureBudgetMedia(evaluate, workload) {
+    await evaluate(`(async () => { window.budgetRaster = await (${capturePhoneRaster})(${JSON.stringify(workload)}); })()`);
+    const rasters = {};
+    for (const kind of ['base', 'gain']) {
+        const access = `window.budgetRaster.${kind}`;
+        const length = await evaluate(`${access}.length`);
+        const parts = [];
+        for (let offset = 0; offset < length; offset += workloadMiB) {
+            parts.push(await evaluate(`${access}.slice(${offset}, ${offset + workloadMiB})`));
+        }
+        rasters[kind] = parts.join('');
+    }
+    await evaluate('delete window.budgetRaster');
+    const unpadded = assemblePhoneMedia(rasters);
+    const remaining = workload.mib * workloadMiB - unpadded.hdr.length;
+    if (remaining < jpegComment.length) return unpadded;
+    // JPEG comment segments change transfer bytes without changing decoded pixels.
+    const base = Buffer.from(rasters.base, 'base64');
+    const comments = Array(Math.floor(remaining / jpegComment.length)).fill(jpegComment);
+    rasters.base = Buffer.concat([base.subarray(0, 2), ...comments, base.subarray(2)]).toString('base64');
+    return assemblePhoneMedia(rasters);
+}
 
 /** Render a photographic base and reduced gain map with Chromium's JPEG encoder.
  * @param {{width:number,height:number}} dimensions Mobile original dimensions in pixels.
@@ -281,15 +346,22 @@ function failHdrMedia(response) {
 
 const server = createServer(async (request, response) => {
     const url = new URL(request.url || '/', 'http://127.0.0.1');
+    if (url.pathname === '/__fixture/resource-budget-ready') {
+        response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
+        response.end('<!doctype html><title>Lightbox workload preparation</title>');
+        return;
+    }
     const hdrMediaMatch = /^\/__lightbox_hdr_media\/(hdr|sdr|sdr-preview|preview)\.jpg$/.exec(url.pathname);
     if (hdrMediaMatch) {
         const kind = hdrMediaMatch[1];
         const version = url.searchParams.get('v');
         const neighbor = version?.startsWith('neighbor-') && url.searchParams.has('hold');
         const phoneKind = url.searchParams.get('phone');
+        const pairedMedia = url.searchParams.has('mixed') && url.searchParams.get('photo') === '1'
+            ? referenceBudgetMedia : phoneMedia;
         const body = url.searchParams.has('invalid') ? Buffer.from('not a JPEG')
             : neighbor && phoneKind && kind !== 'preview'
-            ? (phoneKind === 'screenshot' ? screenshotMedia : phoneMedia[phoneKind])
+            ? (phoneKind === 'screenshot' ? screenshotMedia : pairedMedia[phoneKind])
             : neighbor && kind === 'sdr' ? neighborMedia : hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
         const source = url.pathname + url.search;
         hdrRequests.set(source, (hdrRequests.get(source) || 0) + 1);
@@ -693,7 +765,8 @@ async function verifyViewerRaces() {
 }
 
 try {
-    if (!process.argv.includes('--neighbors')) await verifyViewerRaces();
+    const budgetDiagnostic = await selectedBudgetWorkload();
+    if (!budgetDiagnostic && !process.argv.includes('--neighbors')) await verifyViewerRaces();
 
     // Real gain-map and paired SDR bytes exercise the production CSS/module path.
     // The browser's SDR screenshot and dynamic-range query are diagnostics only;
@@ -713,11 +786,14 @@ try {
         {mode: 'neighbor-constrained-screen', phone: 'screenshot', memory: '2'},
         {mode: 'neighbor-constrained-hdr', phone: 'hdr', memory: '2'},
     ];
-    const scenarios = (process.argv.includes('--neighbors') ? neighborScenarios : [...hdrScenarios, ...neighborScenarios])
+    const scenarios = (budgetDiagnostic ? budgetWorkloads.map(workload => ({
+        mode: 'neighbor-budget', phone: 'hdr', memory: workload.memory,
+        width: workload.width, height: workload.height,
+    })) : process.argv.includes('--neighbors') ? neighborScenarios : [...hdrScenarios, ...neighborScenarios])
         .map((scenario, index) => {
             const parameters = new URLSearchParams(scenario);
             const caseId = String(index);
-            if (scenario.phone) {
+            if (scenario.phone && !budgetDiagnostic) {
                 const dimensions = scenario.phone === 'screenshot' ? screenshotRaster : phoneRaster;
                 for (const [dimension, value] of Object.entries(dimensions)) parameters.set(dimension, String(value));
             }
@@ -727,19 +803,33 @@ try {
             return {caseId, parameters,
                 url: `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?${parameters}`};
         });
-    const hdrTransition = await runHeadlessBrowserFixture(executable, scenarios[0].url,
+    const firstUrl = budgetDiagnostic ? `${fixtureUrl}__fixture/resource-budget-ready` : scenarios[0].url;
+    const hdrTransition = await runHeadlessBrowserFixture(executable, firstUrl,
         'lightbox-hdr-transition-profile-', {
             viewport: {width: 1440, height: 900},
             interact: async ({evaluate, key, readPage, captureScreenshot}) => {
                 for (const [index, scenario] of scenarios.entries()) {
-                    if (scenario.parameters.has('phone') && scenario.parameters.get('phone') !== 'screenshot' && !phoneMedia) {
+                    if (budgetDiagnostic) {
+                        if (!index || budgetWorkloads[index].width !== budgetWorkloads[index - 1].width) {
+                            phoneMedia = await captureBudgetMedia(evaluate, budgetWorkloads[index]);
+                        }
+                        if (!index) referenceBudgetMedia = phoneMedia;
+                        if (budgetWorkloads[index].mixed) {
+                            scenario.parameters.set('mixed', '');
+                            scenario.parameters.set('reference_bytes', String(referenceBudgetMedia.hdr.length));
+                            scenario.parameters.set('reference_width', String(phoneRaster.width));
+                            scenario.parameters.set('reference_height', String(phoneRaster.height));
+                        }
+                        scenario.parameters.set('encoded_bytes', String(phoneMedia.hdr.length));
+                    } else if (scenario.parameters.has('phone') && scenario.parameters.get('phone') !== 'screenshot' && !phoneMedia) {
                         const rasters = await evaluate(`(${capturePhoneRaster})(${JSON.stringify(phoneRaster)})`);
                         phoneMedia = assemblePhoneMedia(rasters);
                     }
-                    if (index > 0) {
+                    if (index > 0 || budgetDiagnostic) {
                         // Load a fresh owned document after the previous viewer
                         // closes. Schedule navigation after the DevTools result.
-                        await evaluate(`setTimeout(() => location.replace(${JSON.stringify(scenario.url)}), 0)`);
+                        const url = `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?${scenario.parameters}`;
+                        await evaluate(`setTimeout(() => location.replace(${JSON.stringify(url)}), 0)`);
                     }
                     const deadline = performance.now() + interactionDeadlineMs;
                     let result = '';
@@ -771,6 +861,11 @@ try {
                     console.log(result);
                     assert.ok(result.startsWith('BROWSER PASS'),
                         `HDR transition fixture (${scenario.parameters}) must obey the authorized representation lifecycle`);
+                    if (budgetDiagnostic) {
+                        const sample = JSON.parse(result.slice('BROWSER PASS: '.length));
+                        await writeFile(path.join(root, 'cache', 'test-audit', `lightbox-resource-budget-${index}.json`),
+                            `${JSON.stringify(sample, null, 2)}\n`);
+                    }
                 }
             },
         });
