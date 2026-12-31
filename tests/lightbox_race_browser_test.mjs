@@ -111,7 +111,6 @@ const auditChunkMs = 25;
 const auditNow = () => performance.timeOrigin + performance.now();
 let auditTicker = null;
 let auditVisualMedia = null;
-let auditNetworkPreview = null;
 
 /** Stream exact JPEG bytes under one shared, equal-share link for the audit case.
  * @param {import('node:http').ServerResponse} response Browser-owned response.
@@ -350,10 +349,6 @@ const server = createServer(async (request, response) => {
             ? (phoneKind === 'screenshot' ? screenshotMedia : phoneMedia[phoneKind])
             : neighbor && kind === 'sdr' ? neighborMedia : hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
         const source = url.pathname + url.search;
-        if (auditEnabled && version === 'audit-network' && kind === 'preview' && auditNetworkPreview) {
-            sendHdrMedia(response, auditNetworkPreview);
-            return;
-        }
         if (auditEnabled && version === 'audit-network' && kind === 'hdr' && auditProfiles[url.searchParams.get('link')]) {
             streamAuditOriginal(response, url, phoneMedia.hdr);
             return;
@@ -390,12 +385,6 @@ const server = createServer(async (request, response) => {
             return;
         }
         sendHdrMedia(response, body, cacheable);
-        return;
-    }
-    if (auditEnabled && url.pathname === '/__fixture/audit-progress') {
-        const source = url.searchParams.get('path');
-        const record = auditLedger.findLast(item => item.source === source);
-        sendJson(response, {bytes: record?.bytes || 0, end: record?.end || null, aborted: record?.aborted || false});
         return;
     }
     if (url.pathname === '/__fixture/hdr-transfers') {
@@ -781,10 +770,19 @@ try {
         const baseUrl = `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?benchmark_token=lightbox-hdr-fixture`;
         const cases = [
             {case: 'ready-c', mode: 'audit-visual', steps: '2,3', readyC: '1'},
-            {case: 'near-complete-reverse', mode: 'audit-network', cadence: '250', link: 'slow',
-                steps: '2,3,2', controlled: 'near-complete', largePreview: '1'},
-            {case: 'preload-overlap', mode: 'audit-network', cadence: '250', link: 'slow',
-                steps: '3', controlled: 'overlap', largePreview: '1'},
+            {case: 'forward', mode: 'audit-visual', steps: '2,3'},
+            {case: 'reverse', mode: 'audit-visual', steps: '2,1'},
+            {case: 'preview', mode: 'audit-visual', steps: '2,3', held: '3'},
+            {case: 'promotion', mode: 'audit-visual', steps: '2,3', held: '2', promotion: '1'},
+            {case: 'takeover', mode: 'audit-visual', steps: '2,3', held: '2', takeover: '1'},
+            {case: '250-cold', mode: 'audit-network', cadence: '250', link: 'normal', steps: '2,3,4,5,6,7,8,9'},
+            {case: '250-warm', mode: 'audit-network', cadence: '250', link: 'normal', steps: '2,3,4,5,6,7,8,9', media: '250-cold'},
+            {case: '50-cold', mode: 'audit-network', cadence: '50', link: 'slow', steps: '2,3,4,5,4,3,4,5,6,7,8,9,10,11,12,13'},
+            {case: '50-warm', mode: 'audit-network', cadence: '50', link: 'slow', steps: '2,3,4,5,4,3,4,5,6,7,8,9,10,11,12,13', media: '50-cold'},
+            {case: '250-reverse', mode: 'audit-network', cadence: '250', link: 'slow', steps: '2,3,4,5,4,3,4,5,6,7'},
+            {case: '1000-cold', mode: 'audit-network', cadence: '1000', link: 'normal', steps: '2,3,4,5'},
+            {case: '3000-cold', mode: 'audit-network', cadence: '3000', link: 'normal', steps: '2,3,4'},
+            {case: '3000-warm', mode: 'audit-network', cadence: '3000', link: 'normal', steps: '2,3,4', media: '3000-cold'},
         ];
         try {
             const audit = await runHeadlessBrowserFixture(executable,
@@ -793,7 +791,6 @@ try {
                     interact: async ({evaluate, key, readPage, captureScreenshot}) => {
                         const rasters = await evaluate(`(${capturePhoneRaster})(${JSON.stringify(phoneRaster)})`);
                         phoneMedia = assemblePhoneMedia(rasters);
-                        auditNetworkPreview = Buffer.from(rasters.gain, 'base64');
                         await evaluate('window.lightboxAuditStarted = true');
                         let variants;
                         while (!variants) {
@@ -805,7 +802,6 @@ try {
                         await writeFile(path.join(output, 'media.json'), JSON.stringify({
                             networkBytes: phoneMedia.hdr.length, networkDimensions: phoneRaster,
                             profiles: auditProfiles, chunkMs: auditChunkMs, cases,
-                            networkPreviewBytes: auditNetworkPreview.length, networkPreviewDimensions: {width: 1008, height: 756},
                             visualBytes: auditVisualMedia.map(item => Object.fromEntries(
                                 Object.entries(item).map(([kind, body]) => [kind, body.length]))),
                         }));
