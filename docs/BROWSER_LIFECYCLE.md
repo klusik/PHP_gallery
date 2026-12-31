@@ -16,7 +16,10 @@ including CRT descriptors on Windows. The required hosted Chromium owners
 run on Linux. Use a direct Chromium-family executable or an exec-based
 launcher that preserves these descriptors. The ASCIIZ decoder handles split
 and coalesced frames, separates events from request responses, and terminates
-pending commands on EOF, malformed data or a write failure. Stderr is separate.
+pending commands on EOF, malformed data or a write failure. A complete valid
+response is admissible strictly before the monotonic command deadline. At the
+deadline instant the command expires in either callback order, including for
+a CDP error response. Stderr is separate.
 The fixture retains its Chromium sandbox, disposable profile, restricted
 resolver and loopback HTTP origin. It needs no listening DevTools port.
 
@@ -39,6 +42,17 @@ settlement is verified. It records a retained profile on unresolved cleanup. A g
 assertion failure remains primary if cleanup also fails. Graceful success
 requires a clean browser exit and process settlement even when a late or lost
 protocol reply races exit. A required signal or incomplete cleanup fails.
+
+On Linux the fixture arms a dedicated cleanup observer over private Node IPC
+before Chromium starts. The observer sits outside the audit child's process
+group and never launches a browser. Normal finalization releases the IPC lease.
+If the owner disappears, the observer finds same-UID Linux processes carrying the
+fixture's exact random inherited marker, verifies PID and creation identity
+before signaling, and checks settlement. It removes only the original profile
+directory identity. Recovery has its own hard stop and writes a separate
+`browser-fixture-*-watchdog.json` checkpoint. The outer audit still reports the
+fixture timeout. A matching profile argument alone does not grant the observer
+permission to signal a process.
 
 The fixture writes atomic, bounded progress to the existing
 `cache/test-audit/browser-fixture-*.json` evidence. The checkpoint includes the

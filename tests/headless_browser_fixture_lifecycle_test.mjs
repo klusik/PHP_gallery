@@ -12,13 +12,14 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {spawn} from 'node:child_process';
+import {PassThrough} from 'node:stream';
 import {chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {
     captureOwnedProcessTree, closeOwnedBrowser, terminateOwnedProcessTree,
-    browserFailureCategory, runHeadlessBrowserFixture,
+    browserFailureCategory, openDevToolsPipe, runHeadlessBrowserFixture,
 } from './support/headless_browser_fixture.mjs';
 
 /**
@@ -171,6 +172,72 @@ async function startDrainingProcessTree() {
     return {parent, exit, childPid: await waitForChildPid()};
 }
 
+/**
+ * Check complete response ordering against a controlled monotonic command clock.
+ * @param {'before'|'exact'|'after'} when Time of the complete frame relative to the deadline.
+ * @param {boolean} timerFirst Run the queued deadline callback before the response callback.
+ * @param {boolean} protocolError Deliver a valid CDP error response instead of a result.
+ * @returns {Promise<void>} Resolves after checking one terminal command outcome and ignoring duplicate delivery.
+ */
+async function assertDeadlineOrder(when, timerFirst, protocolError) {
+    // Abstract ticks in milliseconds, not a real delay.
+    const ticks = {start: 10, before: 19, exact: 20, after: 21};
+    let now = ticks.start;
+    let timer;
+    let clears = 0;
+    const observations = [];
+    const writer = new PassThrough();
+    const reader = new PassThrough();
+    const pipe = openDevToolsPipe(writer, reader, () => {}, (method, state) => observations.push([method, state]), {
+        now: () => now,
+        schedule: (callback, delay) => {
+            assert.equal(delay, ticks.exact - now);
+            timer = callback;
+            return callback;
+        },
+        clear: token => { assert.equal(token, timer); clears++; },
+    });
+    try {
+        const pending = pipe.send('Runtime.evaluate', {}, 'owned-session', ticks.exact);
+        const outcome = pending.then(value => ({value}), error => ({error}));
+        const frame = JSON.stringify({
+            id: 1, sessionId: 'owned-session',
+            ...(protocolError ? {error: {code: -32000, message: 'Fixture exception'}} : {result: {value: 42}}),
+        });
+        // The last byte decides when a complete message can be evaluated.
+        reader.write(frame);
+        now = ticks[when];
+        if (timerFirst) timer();
+        reader.write(Buffer.from([0]));
+        const terminal = await outcome;
+        timer();
+        reader.write(frame + '\0');
+        if (when === 'before' && !protocolError) {
+            assert.deepEqual(terminal, {value: {value: 42}});
+            assert.deepEqual(observations, []);
+        } else if (when === 'before') {
+            assert.equal(terminal.error.protocolCode, -32000);
+            assert.deepEqual(observations, [['Runtime.evaluate', 'command-error']]);
+        } else {
+            assert.equal(terminal.error.browserFailureCategory, 'protocol-timeout');
+            assert.equal(terminal.error.protocolCode, undefined);
+            assert.deepEqual(observations, [['Runtime.evaluate', 'deadline']]);
+        }
+        assert.equal(clears, timerFirst && when !== 'before' ? 0 : 1);
+    } finally {
+        pipe.dispose();
+    }
+}
+
+await assertDeadlineOrder('before', false, false);
+await assertDeadlineOrder('before', false, true);
+await assertDeadlineOrder('before', true, false);
+await assertDeadlineOrder('before', true, true);
+await assertDeadlineOrder('exact', false, false);
+await assertDeadlineOrder('exact', true, false);
+await assertDeadlineOrder('exact', false, true);
+await assertDeadlineOrder('after', false, false);
+
 try {
     assert.equal(browserFailureCategory(Object.assign(new Error('spawn failed'), {code: 'ENOENT'}), 'startup'), 'dependency');
     assert.equal(browserFailureCategory(new ReferenceError('readFixtureResult is not defined'), 'result'), 'application',
@@ -189,6 +256,7 @@ try {
         const source = `#!/usr/bin/env node
 import {appendFileSync, chmodSync, closeSync, mkdirSync, writeSync} from 'node:fs';
 import {spawn} from 'node:child_process';
+import {PassThrough} from 'node:stream';
 import {Socket} from 'node:net';
 import path from 'node:path';
 const profile = process.argv.find(value => value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);

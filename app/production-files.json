@@ -3229,6 +3229,7 @@
         "tests/support/cache_lifecycle_chain_http_fixture.php",
         "tests/support/cache_lifecycle_public_http_fixture.php",
         "tests/support/cache_registry_fixture.php",
+        "tests/support/chromium_watchdog_cleanup.mjs",
         "tests/support/ci_owner_fixture.mjs",
         "tests/support/cli_http_apache_fixture.php",
         "tests/support/component_library_render_fixture.php",

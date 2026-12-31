@@ -349,6 +349,10 @@ process and profile cleanup. The PHP audit retains the last child stage on
 watchdog expiry. The registered `headless_browser_fixture_lifecycle_test.mjs`
 injects deterministic transport, result and shutdown faults through the
 same helper. Run it with `node --unhandled-rejections=strict tests/headless_browser_fixture_lifecycle_test.mjs`.
+`php tests/audit_runner_test.php` exercises the Linux outer watchdog against an
+unresponsive Node fixture with a detached Chromium descendant. It verifies
+that independent recovery settles the owned descendant and preserves both the
+audit timeout and an unrelated process with a look-alike profile argument.
 
 ### Browser observation contract
 

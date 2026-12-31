@@ -81,7 +81,9 @@ interruption and durable continuation under the
   Chromium journey, including audits and benchmarks. Never add a DevTools
   launcher. Keep spawn-owned DevTools descriptors, loopback HTTP, monotonic
   phase deadlines, bounded close, exact process-tree cleanup and
-  disposable profiles. Preserve native input and caller assertions.
+  disposable profiles. Arm Linux recovery before spawn and preserve the
+  watchdog's timeout independently of the recovery checkpoint. Preserve native
+  input and caller assertions.
 - For external phases such as GeckoDriver session creation, emit
   `BROWSER PHASE <lowercase-stage>` before awaiting. Persist the last step in
   `cache/test-audit/` so the audit can report it on watchdog expiry. Register
