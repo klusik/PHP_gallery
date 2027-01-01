@@ -13,27 +13,21 @@ import math
 from typing import Dict, List, Sequence, Tuple, Union
 
 
-from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Flowable, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, Paragraph, Table, TableStyle
 
 from uploader.flight_data import MAX_DESCENT_FIT_SECONDS, MAX_DESCENT_SAMPLE_GAP_SECONDS, MIN_DESCENT_FIT_SECONDS, FlightAnalysis, FlightSample, Landing
 from uploader.flight_report_translations import tr
 
 from .policy import (
     FEET_PER_MINUTE_PER_MPS,
-    KNOTS_PER_MPS,
     METHOD_THRESHOLD_DECIMALS,
-    METRES_TO_FEET,
     PRECONTACT_WINDOW_SECONDS,
     RECORDER_TARGET_HZ,
     ROLLOUT_WINDOW_SECONDS,
-    _COLOR_BLUE,
-    _COLOR_GREEN,
     _COLOR_GRID,
     _COLOR_PANEL,
-    _COLOR_RED,
 )
 
 from .presentation import (
@@ -44,10 +38,6 @@ from .presentation import (
     _paragraph,
     _precise_elapsed,
     _safe_source_text,
-)
-
-from .route import (
-    _profile_chart,
 )
 
 
@@ -287,138 +277,6 @@ def _sampled_state_parts(
                 )
             )
     return values
-
-def _landing_section(
-    analysis: FlightAnalysis,
-    landing: Landing,
-    language: str,
-    styles: Dict[str, ParagraphStyle],
-) -> List[Flowable]:
-    """Build synchronized precontact/rollout sensor charts and event timeline.
-
-    Args:
-        analysis (FlightAnalysis): Shared immutable flight-analysis model.
-        landing (Landing): One detected landing and exact contact interval.
-        language (str): Report language.
-        styles (Dict[str, ParagraphStyle]): Report paragraph styles.
-
-    Returns:
-        List[Flowable]: Landing heading, synchronized profiles, and sampled
-            configuration/event timeline.
-    """
-    samples, bounds, contacts = _landing_samples(analysis, landing)
-    zero_time = contacts[0]
-    title = (
-        tr(language, "approach_rollout")
-        + " — "
-        + tr(language, "landing")
-        + " "
-        + str(landing.index)
-    )
-    story: List[Flowable] = [
-        _paragraph(title, styles["heading"]),
-        _paragraph(
-            tr(language, "observed_only")
-            + "  "
-            + tr(language, "contact_relative"),
-            styles["small"],
-        ),
-        _profile_chart(
-            analysis,
-            "agl_m",
-            tr(language, "agl_altitude"),
-            _COLOR_BLUE,
-            METRES_TO_FEET,
-            "ft",
-            language,
-            samples,
-            bounds,
-            zero_time,
-            contacts,
-        ),
-        _profile_chart(
-            analysis,
-            "ground_speed_mps",
-            tr(language, "ground_speed"),
-            _COLOR_GREEN,
-            KNOTS_PER_MPS,
-            "kt",
-            language,
-            samples,
-            bounds,
-            zero_time,
-            contacts,
-        ),
-        _profile_chart(
-            analysis,
-            "vertical_speed_mps",
-            tr(language, "vertical_speed"),
-            _COLOR_RED,
-            FEET_PER_MINUTE_PER_MPS,
-            "ft/min",
-            language,
-            samples,
-            bounds,
-            zero_time,
-            contacts,
-        ),
-        _profile_chart(
-            analysis,
-            "pitch_deg",
-            tr(language, "pitch"),
-            _COLOR_BLUE,
-            1.0,
-            "°",
-            language,
-            samples,
-            bounds,
-            zero_time,
-            contacts,
-        ),
-        _profile_chart(
-            analysis,
-            "bank_deg",
-            tr(language, "bank"),
-            _COLOR_GREEN,
-            1.0,
-            "°",
-            language,
-            samples,
-            bounds,
-            zero_time,
-            contacts,
-        ),
-        _profile_chart(
-            analysis,
-            "indicated_airspeed_mps",
-            tr(language, "indicated_airspeed"),
-            _COLOR_BLUE,
-            KNOTS_PER_MPS,
-            "kt",
-            language,
-            samples,
-            bounds,
-            zero_time,
-            contacts,
-        ),
-        _profile_chart(
-            analysis,
-            "load_factor_g",
-            tr(language, "load_factor"),
-            _COLOR_GREEN,
-            1.0,
-            "g",
-            language,
-            samples,
-            bounds,
-            zero_time,
-            contacts,
-        ),
-        *_contact_sensor_tables(landing, language, styles),
-        _landing_event_table(samples, landing, language, styles),
-        Spacer(1, 2 * mm),
-    ]
-    return story
 
 def _translate_confidence(value: str, language: str) -> str:
     """Translate known evidence confidence values while preserving unknowns.
@@ -869,65 +727,6 @@ def _landing_rows(
             ]
         )
     return rows
-
-def _landing_table(
-    analysis: FlightAnalysis,
-    language: str,
-    styles: Dict[str, ParagraphStyle],
-) -> Table:
-    """Create the landing summary table or explicit empty-state message.
-
-    Args:
-        analysis (FlightAnalysis): Detected landing windows.
-        language (str): Report language.
-        styles (Dict[str, ParagraphStyle]): Report paragraph styles.
-
-    Returns:
-        Table: Landing rows, or a single message when none were detected.
-    """
-    if not analysis.landings:
-        table = Table(
-            [[_paragraph(tr(language, "no_landings"), styles["body"])]],
-            colWidths=[165 * mm],
-        )
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, -1), _COLOR_PANEL),
-                    ("BOX", (0, 0), (-1, -1), 0.5, _COLOR_GRID),
-                    ("PADDING", (0, 0), (-1, -1), 3 * mm),
-                ]
-            )
-        )
-        return table
-    widths = [13 * mm, 29 * mm, 23 * mm, 18 * mm, 25 * mm, 22 * mm, 27 * mm]
-    rows = _landing_rows(analysis, language, styles)
-    table = Table(
-        rows,
-        colWidths=widths,
-        repeatRows=1,
-        hAlign="LEFT",
-    )
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), _COLOR_PANEL),
-                ("LINEBELOW", (0, 0), (-1, 0), 0.7, _COLOR_GRID),
-                *[
-                    ("SPAN", (0, row), (-1, row))
-                    for row in range(2, len(rows), 2)
-                ],
-                ("BACKGROUND", (0, 2), (-1, 2), colors.white),
-                ("LINEBELOW", (0, 1), (-1, -1), 0.35, _COLOR_GRID),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 2),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 2),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ]
-        )
-    )
-    return table
 
 def _quality_notes(
     analysis: FlightAnalysis,

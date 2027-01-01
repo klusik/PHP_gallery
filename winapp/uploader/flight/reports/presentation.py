@@ -22,7 +22,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import BaseDocTemplate, Flowable, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import BaseDocTemplate, Flowable, Paragraph, Table, TableStyle
 from reportlab.graphics.shapes import Drawing, Group, Path as ShapePath, Rect, String
 
 from uploader.diagnostics import redact_text
@@ -50,7 +50,6 @@ from .policy import (
     _COLOR_MUTED,
     _COLOR_NAVY,
     _COLOR_PAGE,
-    _COLOR_PANEL,
     _COLOR_TEAL,
     _FONT_BOLD,
     _FONT_NAME,
@@ -258,104 +257,6 @@ def _styles() -> Dict[str, ParagraphStyle]:
             textColor=_COLOR_INK,
         ),
     }
-
-def _metric_card(label: str, value: str, styles: Dict[str, ParagraphStyle]) -> Table:
-    """Create a compact shaded metric card.
-
-    Args:
-        label (str): Localized metric name.
-        value (str): Formatted value or unavailable marker.
-        styles (Dict[str, ParagraphStyle]): Report paragraph styles.
-
-    Returns:
-        Table: One-cell card with label and prominent value.
-    """
-    content = [
-        _paragraph(label.upper(), styles["label"]),
-        Spacer(1, 1.5 * mm),
-        _paragraph(value, styles["value"]),
-    ]
-    card = Table([[content]], colWidths=[43 * mm], rowHeights=[19 * mm])
-    card.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), _COLOR_PANEL),
-                ("BOX", (0, 0), (-1, -1), 0.5, _COLOR_GRID),
-                ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 3 * mm),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.5 * mm),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2 * mm),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ]
-        )
-    )
-    return card
-
-def _metric_grid(
-    analysis: FlightAnalysis,
-    language: str,
-    styles: Dict[str, ParagraphStyle],
-) -> Table:
-    """Create a four-column summary of known flight facts.
-
-    Args:
-        analysis (FlightAnalysis): Flight values from the shared model.
-        language (str): Report language.
-        styles (Dict[str, ParagraphStyle]): Report paragraph styles.
-
-    Returns:
-        Table: Two rows of summary cards with unavailable values kept explicit.
-    """
-    status = (
-        tr(language, "complete")
-        if analysis.completed
-        else tr(language, "incomplete")
-    )
-    cards = [
-        _metric_card(tr(language, "simulator"), analysis.simulator, styles),
-        _metric_card(
-            tr(language, "aircraft"),
-            _safe_source_text(analysis.aircraft)
-            if analysis.aircraft
-            else tr(language, "unavailable"),
-            styles,
-        ),
-        _metric_card(tr(language, "status"), status, styles),
-        _metric_card(tr(language, "duration"), _format_duration(analysis.duration_seconds, language), styles),
-        _metric_card(
-            tr(language, "distance"),
-            (
-                tr(language, "unavailable")
-                if analysis.distance_nm is None
-                else _number(analysis.distance_nm, language) + " nm"
-            ),
-            styles,
-        ),
-        _metric_card(
-            tr(language, "samples"),
-            str(len(analysis.samples)),
-            styles,
-        ),
-        _metric_card(tr(language, "landings"), str(len(analysis.landings)), styles),
-        _metric_card(tr(language, "identity"), analysis.session_id[:16], styles),
-    ]
-    rows = [
-        cards[0:4],
-        cards[4:8],
-    ]
-    grid = Table(rows, colWidths=[43 * mm] * 4, hAlign="LEFT")
-    grid.setStyle(
-        TableStyle(
-            [
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
-                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5 * mm),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-    return grid
 
 def _chart_series(
     samples: Sequence[FlightSample],

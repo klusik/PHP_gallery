@@ -684,29 +684,6 @@ def _route_chart(
         textAnchor="end", fontName=_FONT_NAME, fontSize=7, fillColor=_COLOR_MUTED))
     return drawing
 
-def _draw_route_segment(drawing: Drawing, points: List[float]) -> None:
-    """Draw one contiguous segment of directly recorded aircraft positions.
-
-    Args:
-        drawing (Drawing): Destination vector route chart.
-        points (List[float]): Alternating x/y coordinates of valid positions.
-
-    Returns:
-        None: Draw a line for multiple positions or a marker for one position.
-    """
-    if len(points) >= 4:
-        drawing.add(PolyLine(points, strokeColor=_COLOR_BLUE, strokeWidth=1.8))
-    elif len(points) == 2:
-        drawing.add(
-            Circle(
-                points[0],
-                points[1],
-                1.8,
-                fillColor=_COLOR_BLUE,
-                strokeColor=None,
-            )
-        )
-
 def _dispatch_pages(analysis: FlightAnalysis, language: str) -> List[Flowable]:
     """Present optional dispatch identity, loading, schedule and fuel planning.
 

@@ -120,14 +120,15 @@ RECORDER_TARGET_HZ = 20
 # gap boundary instead of rounding it into a misleading 0.3-second claim;
 # value: 2.
 METHOD_THRESHOLD_DECIMALS = 2
-# Type: float; Units: feet per metre; Scope: approach/rollout height chart.
-# Consumers: _landing_section; Rationale: display captured SI altitude in
-# aviation height units without altering stored values; value: 3.280839895.
+# Type: float; Units: feet per metre; Scope: altitude and dispatch charts.
+# Consumers: _landing_visuals, _build_story, _dispatch_series and
+# _dispatch_position_series. Rationale: convert display units without
+# altering stored values; value: 3.280839895.
 METRES_TO_FEET = 3.280839895
 # Type: float; Units: feet per minute per metre per second;
-# Scope: observed vertical-speed charts; Consumers: _build_story and
-# _landing_section; Rationale: distinguish converted sample rate from landing
-# analysis rate; value: 196.8503937.
+# Scope: observed vertical speed. Consumers: _build_story, _landing_visuals
+# and _contact_sensor_tables. Rationale: distinguish converted sample rate
+# from landing analysis rate; value: 196.8503937.
 FEET_PER_MINUTE_PER_MPS = 196.8503937
 # Type: float; Units: seconds before detected first contact;
 # Scope: each landing profile; Consumers: _landing_samples;
