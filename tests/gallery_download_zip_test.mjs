@@ -77,7 +77,12 @@ function readable(bytes, chunkSize = ZIP_FIXTURE_DEFAULT_READ_CHUNK_BYTES) {
     });
 }
 
+// The CRC-32 check vector has nine bytes, emitted by readable() in three pulls.
+const crcVectorBytes = new TextEncoder().encode('123456789');
+const expectedVectorCrc = 0xcbf43926;
+
 const fixtures = [
+    ['folder/crc-vector.txt', crcVectorBytes],
     ['folder/hello.txt', new TextEncoder().encode('hello gallery')],
     ['folder/žluťoučký.txt', new TextEncoder().encode('UTF-8 filename')],
     ['folder/duplicate.txt', new Uint8Array([0, 1, 2, 3, 4, 5])],
@@ -98,12 +103,32 @@ try {
     await writer.finalize();
     const expectedProgress = fixtures.reduce((sum, [, bytes]) => sum + bytes.length, 0);
     assert.equal(progress, expectedProgress);
+    assert.deepEqual(progressValues.slice(0, 3), [3, 6, 9], 'CRC vector must span three three-byte writes');
     assert.equal(progressValues.every((value, index) => value > (progressValues[index - 1] ?? 0) && value <= expectedProgress), true);
 } finally {
     await handle.close();
 }
 
-assert.equal(crc32ForBytes(new TextEncoder().encode('123456789')), 0xcbf43926);
+const archive = await fs.readFile(output);
+// This small ZIP has a 22-byte end record with no archive comment. Its field at
+// byte 16 points to the central directory, whose first entry is the CRC vector.
+const endRecord = archive.length - 22;
+assert.equal(archive.readUInt32LE(endRecord), 0x06054b50, 'ZIP end record signature');
+const centralRecord = archive.readUInt32LE(endRecord + 16);
+assert.equal(archive.readUInt32LE(centralRecord), 0x02014b50, 'ZIP central directory signature');
+
+// The central record's byte 42 field points to the local file header. Its
+// 30-byte fixed portion and two variable lengths at bytes 26 and 28 precede
+// the stored payload. The descriptor follows the payload and starts with its signature.
+const localRecord = archive.readUInt32LE(centralRecord + 42);
+assert.equal(archive.readUInt32LE(localRecord), 0x04034b50, 'ZIP local header signature');
+const payload = localRecord + 30 + archive.readUInt16LE(localRecord + 26) + archive.readUInt16LE(localRecord + 28);
+const descriptor = payload + crcVectorBytes.byteLength;
+assert.equal(archive.readUInt32LE(descriptor), 0x08074b50, 'ZIP data descriptor signature');
+assert.equal(archive.readUInt32LE(descriptor + 4), expectedVectorCrc, 'Known CRC in ZIP data descriptor');
+assert.equal(archive.readUInt32LE(centralRecord + 16), expectedVectorCrc, 'Known CRC in ZIP central directory');
+
+assert.equal(crc32ForBytes(crcVectorBytes), expectedVectorCrc);
 assert.equal(zip64RequiredForArchive(10, 1000, 500, []), false);
 assert.equal(zip64RequiredForArchive(65535, 1000, 500, []), true);
 assert.equal(zip64RequiredForArchive(1, 0xffffffffn, 500, []), true);
