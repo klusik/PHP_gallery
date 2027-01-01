@@ -2760,7 +2760,6 @@
         "tests/audit_failure_inventory_test.php",
         "tests/audit_lint_selection_test.php",
         "tests/audit_runner_test.php",
-        "tests/audit_winapp_partitioned_test.py",
         "tests/auth_schema_policy_test.php",
         "tests/autoupdate_background_chain_test.php",
         "tests/autoupdate_background_http_test.php",
