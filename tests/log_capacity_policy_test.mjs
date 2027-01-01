@@ -31,6 +31,7 @@ import {validateReachablePhpDispatch}
 import {readCapacityImpact,qualifyLogCapacity} from '../.github/scripts/develop-log-capacity.mjs';
 import {trustedTranslationCatalogInputs} from '../.github/scripts/log-capacity-catalog-inputs.mjs';
 import {capacityAuditProjection} from '../.github/scripts/log-capacity-audit-inputs.mjs';
+import {capacityPolicyInputs} from '../.github/scripts/log-capacity-inputs.mjs';
 import {capacityWorkflowImports,capacityWorkflowProjection}
     from '../.github/scripts/log-capacity-workflow-inputs.mjs';
 import {capacityFixtureCopiedRootEntries,capacityFixtureRouterPrefix}
@@ -1076,22 +1077,45 @@ const auditRead=overrides=>path=>overrides[path]??auditInputs[path]??null;
 const archiveAudit=capacityAuditProjection(auditRead({}),'archive');
 const exportAudit=capacityAuditProjection(auditRead({}),'export');
 const auditIdentity=projection=>JSON.stringify([...projection]);
-assert.equal(archiveAudit.get('scripts/audit.php').imports.includes(
-    'scripts/release_qualification_lib.php'),false,
-'Release-only qualification code stays outside ordinary capacity audit inputs.');
-const broadenedReleaseGuard=auditInputs['scripts/audit.php'].replace(
+const releaseHelper='scripts/release_qualification_lib.php';
+const launcherPath='scripts/audit.php';
+const registryPath='scripts/audit_registry.php';
+const registryBytes=auditInputs[registryPath];
+const spread='...$sourcePreflight,';
+assert.ok(registryBytes.includes(spread),'Current source exercises the standalone preflight list binding.');
+for (const [owner,projection] of [['archive',archiveAudit],['export',exportAudit]]) {
+    assert.equal(projection.get(registryPath).identity.row.owner,owner);
+    assert.ok(projection.get(launcherPath).imports.includes(releaseHelper),
+        'The current diagnostic profile rewrite conservatively retains the release import.');
+    assert.equal(projection.get(launcherPath).imports.filter(path=>
+        path==='scripts/audit_local_progress.php').length,1,
+    'Repeated canonical require_once sites retain one dependency edge.');
+}
+
+// The last authored historical fixture revision retains the automatic gate,
+// its disposable launcher, and the original positive release-guard proof.
+const historicalAuditSha='6a659cc52fbe2c2dc0e9586655139a340737bb17';
+const historicalAuditInputs=Object.fromEntries(Object.keys(auditInputs)
+    .map(path=>[path,historicalFixtureBlob(path)]));
+const readHistoricalAudit=overrides=>path=>overrides[path]??historicalAuditInputs[path]??null;
+for (const owner of policy.owners) {
+    const projection=capacityAuditProjection(readHistoricalAudit({}),owner);
+    assert.equal(projection.get(launcherPath).imports.includes(releaseHelper),false,
+        'The historical authority proves release-only qualification unreachable for explicit capacity suites.');
+}
+const broadenedReleaseGuard=historicalAuditInputs[launcherPath].replace(
     "$profileLabel === 'release'","$profileLabel !== 'release'");
-const broadenedAudit=capacityAuditProjection(auditRead({
+const broadenedAudit=capacityAuditProjection(readHistoricalAudit({
     'scripts/audit.php':broadenedReleaseGuard,
 }),'archive');
 assert.ok(broadenedAudit.get('scripts/audit.php').imports.includes(
     'scripts/release_qualification_lib.php'),
 'Broadening the release-only guard makes its imported source a capacity policy input.');
-const suiteLabelOutsideBranch=auditInputs['scripts/audit.php']
+const suiteLabelOutsideBranch=historicalAuditInputs[launcherPath]
     .replace("    $profileLabel = 'suite:' . $options['suite'];\n",'')
     .replace("} else {\n    if (!isset($profiles[$profile])",
         "} else {\n    $profileLabel = 'suite:' . $options['suite'];\n    if (!isset($profiles[$profile])");
-assert.ok(capacityAuditProjection(auditRead({'scripts/audit.php':suiteLabelOutsideBranch}),
+assert.ok(capacityAuditProjection(readHistoricalAudit({'scripts/audit.php':suiteLabelOutsideBranch}),
     'archive').get('scripts/audit.php').imports.includes('scripts/release_qualification_lib.php'),
     'A suite label moved outside its nonnull suite branch cannot prove release code unreachable.');
 const extraAuditInclude=auditInputs['scripts/audit.php'].replace(
@@ -1113,7 +1137,38 @@ assert.throws(()=>capacityAuditProjection(auditRead({'scripts/audit.php':extraAu
     '$registry = require $registryPath;',"$registryPath = getenv('REGISTRY_OVERRIDE');\n$registry = require $registryPath;",
 )}),'archive'),/BLOCKED audit runner contains a dynamic direct include/,
 'A competing registry path binding cannot inherit proof from the original literal assignment.');
-const registryBytes=auditInputs['scripts/audit_registry.php'];
+const mixedProgressInclude=auditInputs[launcherPath].replace(
+    "require_once __DIR__ . '/audit_local_progress.php';",
+    "require __DIR__ . '/audit_local_progress.php';",
+);
+assert.throws(()=>capacityAuditProjection(auditRead({[launcherPath]:mixedProgressInclude}),'archive'),
+    /BLOCKED audit runner repeats a direct include/,'A non-once site cannot inherit require_once semantics.');
+const literalConcatenation=registryBytes.replace(spread,`${spread} 'unit' . '-suffix',`);
+assert.notEqual(literalConcatenation,registryBytes);
+assert.equal(auditIdentity(capacityAuditProjection(auditRead({[registryPath]:literalConcatenation}),
+    'archive')),auditIdentity(archiveAudit),'String-literal concatenation remains valid in an ordinary profile.');
+const invalidSpreads=[
+    [registryBytes.replace(spread,'...$computed,'),/unsupported array spread/],
+    [registryBytes.replace(spread,'...$sourcePreflight(),'),/unsupported array spread/],
+    [registryBytes.replace(spread,'').replace("'log-archive-capacity' => [",
+        "'log-archive-capacity' => [ ...$sourcePreflight,"),/unsupported array spread/],
+    [registryBytes.replace("'source-documentation-changed',","'hidden' => 'source-documentation-changed',"),
+        /unkeyed literal list/],
+    [registryBytes.replace("'source-documentation-changed',",'build_preflight(),'),/only literal strings/],
+    [registryBytes.replace("'source-documentation-changed',",'"$dynamicSuite",'),/only literal strings/],
+    [registryBytes.replace(spread,`${spread} 'unit' . $suffix,`),/concatenation is not string-literal-only/],
+];
+for (const [bytes,diagnostic] of invalidSpreads) {
+    assert.notEqual(bytes,registryBytes,'The unsupported registry syntax is present in the input override.');
+    assert.throws(()=>capacityAuditProjection(auditRead({[registryPath]:bytes}),'archive'),diagnostic);
+}
+const unsupportedRegistryRead=auditRead({[registryPath]:invalidSpreads[0][0]});
+for (const owner of policy.owners) {
+    const inputs=capacityPolicyInputs(unsupportedRegistryRead,Object.keys(auditInputs),owner);
+    assert.equal(inputs.projections.has(registryPath),false);
+    assert.match(inputs.fallbacks.get(registryPath),/unsupported array spread/,
+        'An unsupported registry keeps its full-source fallback and diagnostic.');
+}
 const ordinaryRegistry=registryBytes
     .replace("'website_tests' => [\n", "'website_tests' => [\n        'new_ordinary_website_test.mjs' => ['browser' => true],\n")
     .replace("        'project_website_test.mjs' => ['browser' => true, 'timeout' => 180],\n",'')
@@ -1206,8 +1261,8 @@ assert.throws(()=>capacityAuditProjection(auditRead({
 }),'archive'),/BLOCKED/,
 'A harmless ordinary registry change cannot mask a relevant capacity admission mutation.');
 
-const producerWorkflow=readFileSync(new URL('../.github/workflows/gallery-workflows.yml',import.meta.url),'utf8');
-const integrationWorkflow=readFileSync(new URL('../.github/workflows/develop-integration.yml',import.meta.url),'utf8');
+const producerWorkflow=historicalFixtureBlob('.github/workflows/gallery-workflows.yml');
+const integrationWorkflow=historicalFixtureBlob('.github/workflows/develop-integration.yml');
 assert.equal(capacityWorkflowProjection('.github/workflows/gallery-workflows.yml',
     producerWorkflow.replace('Positive production package','Updated production package')),
 capacityWorkflowProjection('.github/workflows/gallery-workflows.yml',producerWorkflow),
@@ -1270,12 +1325,12 @@ assert.throws(()=>capacityWorkflowImports('.github/workflows/develop-integration
 /BLOCKED workflow import escapes/,
 'A selected capacity job import escaping the repository root blocks projection.');
 const capacityFixtureSources=new Map([
-    ['scripts/gallery_workflow_run.php',readFileSync(new URL('../scripts/gallery_workflow_run.php',import.meta.url),'utf8')],
-    ['tests/support/gallery_workflow_fixture.php',readFileSync(new URL('../tests/support/gallery_workflow_fixture.php',import.meta.url),'utf8')],
-    ['tests/support/gallery_workflow_router.php',readFileSync(new URL('../tests/support/gallery_workflow_router.php',import.meta.url),'utf8')],
-    ['tests/support/gallery_workflow_seed.php',readFileSync(new URL('../tests/support/gallery_workflow_seed.php',import.meta.url),'utf8')],
-    ['tests/support/gallery_workflow_safety.php',readFileSync(new URL('../tests/support/gallery_workflow_safety.php',import.meta.url),'utf8')],
-]);
+    'scripts/gallery_workflow_run.php',
+    'tests/support/gallery_workflow_fixture.php',
+    'tests/support/gallery_workflow_router.php',
+    'tests/support/gallery_workflow_seed.php',
+    'tests/support/gallery_workflow_safety.php',
+].map(path=>[path,historicalFixtureBlob(path)]));
 const capacityFixtureRead=overrides=>path=>overrides?.get(path)??capacityFixtureSources.get(path)??null;
 const smallCapacityRoot='<?php\nfunction capacity_fixture_root(): void {}\n';
 const healthPrefix=capacityFixtureRouterPrefix(path=>path==='tests/capacity_fixture_root.php'
@@ -1464,13 +1519,13 @@ function fixtureGit(root,file,args) {
     return result.stdout;
 }
 
-/** Read an immutable source file from the repository HEAD used by this test run.
+/** Read an immutable source file from the archived capacity fixture revision.
  * @param {string} path Canonical repository-relative path.
- * @returns {string} Complete source blob from HEAD.
+ * @returns {string} Complete source blob from the pinned fixture revision.
  */
-function fixtureHeadBlob(path) {
+function historicalFixtureBlob(path) {
     const repositoryRoot=fileURLToPath(new URL('../',import.meta.url));
-    return fixtureGit(repositoryRoot,'git',['show',`HEAD:${path}`]);
+    return fixtureGit(repositoryRoot,'git',['show',`${historicalAuditSha}:${path}`]);
 }
 
 /** Write one tracked fixture file, creating its parent directories.
@@ -1556,7 +1611,7 @@ try {
         [deploymentEntry,deploymentPage],
     ]);
     for (const path of fixturePaths) {
-        let bytes=compactImpactBlobs.get(path)??fixtureHeadBlob(path);
+        let bytes=compactImpactBlobs.get(path)??historicalFixtureBlob(path);
         if (path==='app/controllers/admin_cron.php') {
             // The immutable PR base predates #493; later checked-out candidates may already contain its arm.
             bytes=bytes.replace(/^\s*'log_exports' => url_for\('admin_logs'\),\r?\n/m,'');
@@ -1790,8 +1845,7 @@ try {
     ]).owners,['archive','export'],
     'Deleting a production export worker reached by the archive scheduler keeps both obligations.');
     assert.deepEqual(scenario('renamed export workload dependency',{
-        'app/models/admin_log_export_jobs_renamed.php':fixtureHeadBlob(
-            'app/models/admin_log_export_jobs.php'),
+        'app/models/admin_log_export_jobs_renamed.php':historicalFixtureBlob('app/models/admin_log_export_jobs.php'),
     },['app/models/admin_log_export_jobs.php']).owners,['archive','export'],
     'Rename evidence retains the export worker shared by the archive scheduler.');
     assert.deepEqual(scenario('deleted export test entrypoint',{},[

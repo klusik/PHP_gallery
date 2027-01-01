@@ -116,7 +116,7 @@ function phpTokens(source) {
             tokens.push({value:number[0],kind:'number',raw:number[0],start:index,end:index+number[0].length});
             index+=number[0].length;continue;
         }
-        const operator=['=>','??','->','::','===','!==','&&','||'].find(item=>source.startsWith(item,index));
+        const operator=['=>','??','->','::','===','!==','&&','||','...'].find(item=>source.startsWith(item,index));
         const value=operator??char;
         tokens.push({value,kind:'punctuation',raw:value,start:index,end:index+value.length});index+=value.length;
     }
@@ -176,26 +176,66 @@ function phpStringInterpolates(token) {
     return false;
 }
 
+/** Read the registry's inert preflight binding, which supplies profile list items only.
+ * @param {Array<{value:string,kind:string,raw:string,start:number,end:number}>} tokens Significant PHP tokens.
+ * @param {number} start First token after the required registry import.
+ * @param {number} end Index of the registry assignment.
+ * @returns {boolean} Whether a standalone list of literal preflight suite strings was bound.
+ * @throws {Error} When the optional binding contains executable or unsupported syntax.
+ */
+function hasLiteralPreflightBinding(tokens,start,end) {
+    if (start===end) return false;
+    if (end<=start || tokens[start]?.kind!=='word' || tokens[start].value!=='$sourcePreflight'
+        || tokens[start+1]?.raw!=='=' || tokens[start+2]?.raw!=='['
+        || tokens[end-2]?.raw!==']' || tokens[end-1]?.raw!==';') {
+        throw new Error('BLOCKED central audit registry has unreviewed pre-array executable effects.');
+    }
+    let index=start+3;
+    while (index<end-2) {
+        const token=tokens[index++];
+        if (token.kind!=='string' || !["'",'"'].includes(token.raw[0]) || phpStringInterpolates(token)) {
+            throw new Error('BLOCKED central audit source preflight must contain only literal strings.');
+        }
+        if (index<end-2 && tokens[index++].raw!==',') {
+            throw new Error('BLOCKED central audit source preflight must be an unkeyed literal list.');
+        }
+    }
+    return true;
+}
+
 /** Validate an array expression contains only inert PHP literal syntax.
  * @param {Array<{value:string,kind:string,raw:string,start:number,end:number}>} tokens Significant PHP tokens.
  * @param {number} open Index of the opening bracket token.
+ * @param {number} [profilesOpen=-1] Opening bracket of the profiles list with a proven preflight binding.
  * @returns {number} Index of the matching closing bracket.
  * @throws {Error} When the array contains executable or malformed expressions.
  */
-function inertArrayEnd(tokens,open) {
-    let depth=0;
+function inertArrayEnd(tokens,open,profilesOpen=-1) {
+    const arrays=[];
     for (let index=open;index<tokens.length;index++) {
         const token=tokens[index];
-        if (token.value==='[') depth++;
-        else if (token.value===']' && --depth===0) return index;
-        else if (phpStringInterpolates(token)) {
+        if (token.raw==='[') arrays.push(index);
+        else if (token.raw===']') {
+            arrays.pop();
+            if (arrays.length===0) return index;
+        } else if (token.raw==='...') {
+            const profile=arrays[2];
+            if (arrays.length!==3 || arrays[1]!==profilesOpen
+                || tokens[profile-2]?.kind!=='string' || tokens[profile-1]?.raw!=='=>'
+                || !['[',','].includes(tokens[index-1]?.raw)
+                || tokens[index+1]?.kind!=='word' || tokens[index+1].value!=='$sourcePreflight'
+                || ![',',']'].includes(tokens[index+2]?.raw)) {
+                throw new Error('BLOCKED central PHP registry has an unsupported array spread.');
+            }
+            index++; // The spread operand is the previously proven literal list.
+        } else if (phpStringInterpolates(token)) {
             throw new Error('BLOCKED central PHP registry array contains an interpolated string.');
         }
         else if (token.kind==='word' && !['true','false','null'].includes(token.value)) {
             throw new Error('BLOCKED central PHP registry array contains an executable identifier.');
         } else if (token.kind==='punctuation' && !['=>','[',']',',','-','.'].includes(token.value)) {
             throw new Error('BLOCKED central PHP registry array contains an executable operator.');
-        } else if (token.value==='.' && (tokens[index-1]?.kind!=='string' || tokens[index+1]?.kind!=='string')) {
+        } else if (token.raw==='.' && (tokens[index-1]?.kind!=='string' || tokens[index+1]?.kind!=='string')) {
             throw new Error('BLOCKED central PHP registry concatenation is not string-literal-only.');
         }
     }
@@ -210,15 +250,23 @@ function inertArrayEnd(tokens,open) {
 function registryExecutableEnvelope(source) {
     const tokens=phpTokens(source),anchors=[];
     for (let index=0;index<tokens.length-2;index++) {
-        if (tokens[index].value==='$registry' && tokens[index+1].value==='=' && tokens[index+2].value==='[') anchors.push(index+2);
+        if (tokens[index].raw==='$registry' && tokens[index+1].raw==='=' && tokens[index+2].raw==='[') anchors.push(index+2);
     }
     if (anchors.length!==1) throw new Error('BLOCKED central audit registry literal assignment is missing or ambiguous.');
-    const open=anchors[0],close=inertArrayEnd(tokens,open);
-    const prefix=tokens.slice(0,open).map(item=>item.value);
-    const expectedPrefix=['<','?','php','declare','(','strict_types','=','1',')',';','$phpRegistry','=','require','__DIR__','.','/audit_php_registry.php',';','$registry','='];
-    if (prefix.join('\u001f')!==expectedPrefix.join('\u001f')) {
+    const open=anchors[0];
+    const expectedPrefix=['<','?','php','declare','(','strict_types','=','1',')',';','$phpRegistry','=','require','__DIR__','.'];
+    const path=tokens[expectedPrefix.length];
+    if (!expectedPrefix.every((value,index)=>tokens[index]?.raw===value)
+        || path?.kind!=='string' || path.value!=='/audit_php_registry.php' || phpStringInterpolates(path)
+        || tokens[expectedPrefix.length+1]?.raw!==';') {
         throw new Error('BLOCKED central audit registry has unreviewed pre-array executable effects.');
     }
+    const preflightStart=expectedPrefix.length+2;
+    const hasPreflight=hasLiteralPreflightBinding(tokens,preflightStart,open-2);
+    const profilesOpen=hasPreflight ? literalArray(tokens,'profiles').open : -1;
+    const close=inertArrayEnd(tokens,open,profilesOpen);
+    const prefix=tokens.slice(0,open).map((token,index)=>
+        index>=preflightStart && index<open-2 ? token.raw : token.value);
     const postlude=tokens.slice(close+1).map(item=>item.value);
     if (!postlude.includes('foreach') || !postlude.includes('serial_tests') || !postlude.includes('return')) {
         throw new Error('BLOCKED central audit registry postlude is incomplete.');
@@ -559,7 +607,7 @@ function releaseImportIsUnreachable(source,suite) {
  * @throws {Error} When a direct include operand is dynamic or ambiguous.
  */
 function auditDirectImports(source,suite,excludeRelease=releaseImportIsUnreachable(source,suite)) {
-    const tokens=phpTokens(source),imports=[];
+    const tokens=phpTokens(source),imports=new Map();
     const registryPrefix=['$registryPath','=','__DIR__','.','/audit_registry.php',
         ';','if','(','!','is_file','(','$registryPath',')',')','{','fwrite','(','STDERR',','];
     const registryBinding=tokenSequenceIndexes(tokens,registryPrefix);
@@ -568,12 +616,13 @@ function auditDirectImports(source,suite,excludeRelease=releaseImportIsUnreachab
     const registryUses=tokens.filter(token=>token.kind==='word' && token.value==='$registryPath');
     for (let index=0;index<tokens.length;index++) {
         const token=tokens[index];
-        if (token.kind!=='word' || !['require','require_once','include','include_once'].includes(token.value.toLowerCase())) continue;
+        const kind=token.value.toLowerCase();
+        if (token.kind!=='word' || !['require','require_once','include','include_once'].includes(kind)) continue;
         let relative=null;
         const path=tokens[index+3];
-        if (tokens[index+1]?.value==='__DIR__' && tokens[index+2]?.value==='.'
+        if (tokens[index+1]?.raw==='__DIR__' && tokens[index+2]?.raw==='.'
             && path?.kind==='string' && /^(['"])\/[A-Za-z0-9_./-]+\.php\1$/.test(path.raw)
-            && tokens[index+4]?.value===';') {
+            && tokens[index+4]?.raw===';') {
             relative=path.value.slice(1);
         } else if (tokens[index+1]?.value==='$registryPath' && tokens[index+2]?.value===';'
             && registryBinding.length===1 && registryUses.length===3
@@ -585,10 +634,18 @@ function auditDirectImports(source,suite,excludeRelease=releaseImportIsUnreachab
             throw new Error('BLOCKED audit runner contains a dynamic direct include.');
         }
         if (relative.split('/').some(part=>!part || part==='.' || part==='..')) throw new Error('BLOCKED audit runner include path is noncanonical.');
-        imports.push('scripts/'+relative);
+        const target='scripts/'+relative;
+        if (imports.has(target) && (kind!=='require_once' || imports.get(target)!==kind
+            || target==='scripts/release_qualification_lib.php')) {
+            throw new Error('BLOCKED audit runner repeats a direct include.');
+        }
+        // All literal require_once occurrences stay in the runner identity. An
+        // ordinary canonical target contributes one dependency edge regardless
+        // of which branch reaches it. The release guard proves a sole site only.
+        imports.set(target,kind);
     }
-    if (new Set(imports).size!==imports.length) throw new Error('BLOCKED audit runner repeats a direct include.');
-    return excludeRelease ? imports.filter(path=>path!=='scripts/release_qualification_lib.php') : imports;
+    const paths=[...imports.keys()];
+    return excludeRelease ? paths.filter(path=>path!=='scripts/release_qualification_lib.php') : paths;
 }
 
 /** Prove one selected suite is a literal member of the audit runner allowlist.
