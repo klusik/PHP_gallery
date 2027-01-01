@@ -1,5 +1,47 @@
 # Patch notes
 
+## Version 1.17.5
+
+This patch improved Lightbox browsing for large full-resolution and HDR photos
+by adapting resource budgets to the photos in the current navigation window.
+
+### Highlights
+
+#### Lightbox browsing
+
+- Improved reuse of nearly complete adjacent Full/HDR transfers during
+  navigation. Eligible originals can finish within the available budget,
+  reducing repeated downloads when visitors reverse direction.
+  [Issue #748](https://github.com/klusik/PHP_gallery/issues/748)
+  [PR #749](https://github.com/klusik/PHP_gallery/pull/749)
+
+### Technical Details
+
+#### Backend
+
+- Added optional indexed original byte sizes to initial Lightbox cards and
+  lazy metadata windows. Browser-served DNG master sizes remain unknown.
+
+#### Frontend
+
+- Updated `public/assets/gallery-modules/lightbox-resource-lifecycle.js` to
+  account for transfers, encoded bodies, decoded images and presentation
+  layers under one device-aware budget capped at 2 GiB. Runtime measurements
+  govern admission when metadata is missing or stale.
+
+#### Tests
+
+- Extended Lightbox regressions for sparse metadata, shared transfer ownership
+  and composition limits. Added an opt-in Chromium benchmark using
+  camera-sized gain-map JPEGs.
+
+### User Impact
+
+#### For visitors
+
+- Large HDR originals can be reused more often on capable desktops. On
+  constrained devices, the selected photo takes priority over background work.
+
 ## Version 1.17.4
 
 This patch made rapid Lightbox navigation in manual fullscreen mode F smoother

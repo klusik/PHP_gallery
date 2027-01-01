@@ -1,6 +1,6 @@
 # Testing Guide
 
-This guide applies to PHP Gallery Version 1.17.4.
+This guide applies to PHP Gallery Version 1.17.5.
 
 ## Start here
 
