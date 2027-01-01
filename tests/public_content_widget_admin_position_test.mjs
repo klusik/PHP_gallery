@@ -27,7 +27,7 @@ assert.notEqual(adminSource, source, 'Admin preview imports the shared public ge
 const sharedModuleSource = geometrySource.replace(/^export /gm, '') + '\n' + adminSource
     + '\nexport {publicWidgetRectConflicts};';
 const module = await import('data:text/javascript;base64,' + Buffer.from(sharedModuleSource).toString('base64'));
-const {publicWidgetPointerPosition, publicWidgetRectConflicts, publicWidgetPlacementWarnings, publicWidgetProtectedHomeUrl, publicWidgetProtectedPageUrl} = module;
+const {publicWidgetPointerPosition, publicWidgetRectConflicts, publicWidgetPlacementWarnings, publicWidgetProtectedPageUrl} = module;
 const stage = {left: 20, top: 30, width: 640, height: 450};
 const panel = {width: 320, height: 120};
 const geometry = {
@@ -112,9 +112,9 @@ const limitLayout = {...layout, placements: [
 assert.deepEqual(publicWidgetPlacementWarnings(draft, limitLayout), ['limit', 'fallback'],
     'Two already-positioned peer rectangles expose the production panel cap and flow fallback.');
 const base = 'https://gallery.example.test/galerie/index.php?page=admin_theme';
-assert.equal(publicWidgetProtectedHomeUrl('/galerie/index.php?page=home&preview=visual&view_as=anonymous', base)?.pathname,
+assert.equal(publicWidgetProtectedPageUrl('/galerie/index.php?page=home&preview=visual&view_as=anonymous', base, 'home')?.pathname,
     '/galerie/index.php', 'Mounted query-routing preview is accepted');
-assert.equal(publicWidgetProtectedHomeUrl('/galerie/?preview=visual&view_as=anonymous', base)?.pathname,
+assert.equal(publicWidgetProtectedPageUrl('/galerie/?preview=visual&view_as=anonymous', base, 'home')?.pathname,
     '/galerie/', 'Clean routed homepage preview is accepted');
 assert.equal(publicWidgetProtectedPageUrl('/galerie/index.php?page=gallery&public_path=preview-gallery&preview=visual&view_as=anonymous', base, 'gallery')?.pathname,
     '/galerie/index.php', 'Mounted query-routing Gallery preview is accepted');
@@ -131,7 +131,7 @@ for (const candidate of [
     '/galerie/index.php?page=home&preview=visual#fragment',
     '/galerie/api/widgets?preview=visual',
 ]) {
-    assert.equal(publicWidgetProtectedHomeUrl(candidate, base), null, 'Unsafe preview URL refused: ' + candidate);
+    assert.equal(publicWidgetProtectedPageUrl(candidate, base, 'home'), null, 'Unsafe preview URL refused: ' + candidate);
 }
 for (const candidate of [
     '/galerie/index.php?page=home&preview=visual&view_as=anonymous',
