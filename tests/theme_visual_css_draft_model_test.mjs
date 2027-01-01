@@ -14,10 +14,8 @@ import {
     applyVisualCssDraftChanges,
     parseVisualCssDraft,
     redoVisualCssDraft,
-    removeVisualCssDraftProperty,
     serializeVisualCssDraft,
     undoVisualCssDraft,
-    updateVisualCssDraftProperty,
     validateVisualCssDraftRule,
     visualCssDraftPropertyValueIsValid,
     visualCssDraftSelectorIsValid,
@@ -37,9 +35,9 @@ for (const lineEnding of ['\n', '\r\n']) {
         '/* untouched trailing comment */',
     ].join(lineEnding);
     const authoredDraft = parseVisualCssDraft(authoredCss);
-    const editedAuthoredDraft = updateVisualCssDraftProperty(authoredDraft, {
+    const editedAuthoredDraft = applyVisualCssDraftChanges(authoredDraft, [{
         selector: 'body', scope: 'site', property: 'background-color', value: 'rgba(20, 30, 40, 0.5)',
-    });
+    }]);
     assert.equal(editedAuthoredDraft.css.startsWith(authoredCss.slice(0, authoredCss.indexOf('body {'))), true,
         'earlier comments and authored rules must remain ahead of new managed declarations');
     assert.ok(editedAuthoredDraft.css.indexOf('main {') < editedAuthoredDraft.css.indexOf('PHP Gallery managed visual CSS BEGIN'),
@@ -48,29 +46,29 @@ for (const lineEnding of ['\n', '\r\n']) {
         'only the final detached comment should remain after the managed block');
     assert.equal(serializeVisualCssDraft(parseVisualCssDraft(editedAuthoredDraft.css)), editedAuthoredDraft.css,
         'a managed stylesheet with earlier comments and real rules should reopen idempotently');
-    assert.equal(removeVisualCssDraftProperty(editedAuthoredDraft, {
-        selector: 'body', scope: 'site', property: 'background-color',
-    }).css, authoredCss, 'reset should restore exact original bytes around multiple comments and CSS rules');
+    assert.equal(applyVisualCssDraftChanges(editedAuthoredDraft, [{
+        selector: 'body', scope: 'site', property: 'background-color', value: null,
+    }]).css, authoredCss, 'reset should restore exact original bytes around multiple comments and CSS rules');
 }
 
-const first = updateVisualCssDraftProperty(parsed, {
+const first = applyVisualCssDraftChanges(parsed, [{
     selector: 'body',
     scope: 'site',
     property: 'background-color',
     value: 'rgba(20, 30, 40, 0.5)',
-});
+}]);
 assert.equal(first.valid, true, 'safe literal alpha colors should be accepted');
 assert.equal(first.css.startsWith(source.slice(0, source.indexOf('body {'))), true, 'the original prefix should remain byte-identical');
 assert.equal(first.css.endsWith('/* untouched trailing comment */'), true, 'the original suffix should remain byte-identical');
 assert.match(first.css, /background-color: rgba\(20, 30, 40, 0\.5\);/);
 assert.match(first.css, /line-ending=crlf/);
 
-const second = updateVisualCssDraftProperty(first, {
+const second = applyVisualCssDraftChanges(first, [{
     selector: 'body',
     scope: 'responsive:tablet',
     property: 'padding',
     value: '1rem 2rem',
-});
+}]);
 assert.match(second.css, /@media \(max-width: 768px\)/, 'tablet rules should use the explicit tablet scope');
 assert.doesNotMatch(second.css, /max-width: 480px/, 'tablet scope should not create mobile rules');
 const reparsed = parseVisualCssDraft(second.css);
@@ -79,12 +77,12 @@ assert.equal(reparsed.block?.suffix, '\r\n/* untouched trailing comment */',
     'a reopened CRLF block must leave its terminal marker carriage return in the exact preserved suffix');
 assert.equal(serializeVisualCssDraft(reparsed), second.css, 'repeated parse and serialization should be idempotent');
 
-const unchanged = updateVisualCssDraftProperty(second, {
+const unchanged = applyVisualCssDraftChanges(second, [{
     selector: 'body',
     scope: 'responsive:tablet',
     property: 'padding',
     value: '1rem 2rem',
-});
+}]);
 assert.equal(unchanged, second, 'an identical property update should be a byte-preserving no-op');
 
 const grouped = applyVisualCssDraftChanges(second, [
@@ -96,15 +94,15 @@ assert.match(grouped.css, /@media \(max-width: 480px\)/);
 assert.equal(undoVisualCssDraft(grouped).css, second.css, 'undo should restore the complete previous snapshot');
 assert.equal(redoVisualCssDraft(undoVisualCssDraft(grouped)).css, grouped.css, 'redo should restore the edited snapshot');
 
-const replaced = updateVisualCssDraftProperty(grouped, {
+const replaced = applyVisualCssDraftChanges(grouped, [{
     selector: '#safe-id',
     scope: 'site',
     property: 'color',
     value: 'blue',
-});
+}]);
 assert.equal(replaced.rules.filter(rule => rule.selector === '#safe-id' && rule.scope === 'site' && rule.property === 'color').length, 1,
     'updating a property should replace its unique selector/scope/property entry');
-const removed = removeVisualCssDraftProperty(replaced, {selector: '#safe-id', scope: 'site', property: 'color'});
+const removed = applyVisualCssDraftChanges(replaced, [{selector: '#safe-id', scope: 'site', property: 'color', value: null}]);
 assert.equal(removed.rules.some(rule => rule.selector === '#safe-id' && rule.scope === 'site' && rule.property === 'color'), false,
     'removal should target exactly one property identity');
 
@@ -209,13 +207,13 @@ assert.equal(validateVisualCssDraftRule({selector: 'body.public-page .site-main'
     property: 'opacity', value: '0.65'}).valid, false, 'opacity must never fade page content');
 assert.equal(validateVisualCssDraftRule({selector: 'body.public-page .theme-background-image', scope: 'responsive:mobile',
     property: 'opacity', value: '0.65'}).valid, false, 'Theme background opacity is a site-level setting preview');
-const backgroundOpacity = updateVisualCssDraftProperty(parsed, {selector: 'body.public-page .theme-background-image',
-    scope: 'site', property: 'opacity', value: '0.65'});
+const backgroundOpacity = applyVisualCssDraftChanges(parsed, [{selector: 'body.public-page .theme-background-image',
+    scope: 'site', property: 'opacity', value: '0.65'}]);
 assert.match(backgroundOpacity.css, /opacity: 0\.65;/,
     'a deliberate opacity preview writes only the background image layer');
-const resetBackgroundOpacity = removeVisualCssDraftProperty(backgroundOpacity, {
-    selector: 'body.public-page .theme-background-image', scope: 'site', property: 'opacity',
-});
+const resetBackgroundOpacity = applyVisualCssDraftChanges(backgroundOpacity, [{
+    selector: 'body.public-page .theme-background-image', scope: 'site', property: 'opacity', value: null,
+}]);
 assert.equal(resetBackgroundOpacity.css, parsed.css,
     'resetting background opacity removes only its managed declaration and reveals the saved Theme baseline');
 assert.equal(undoVisualCssDraft(resetBackgroundOpacity).css, backgroundOpacity.css,
@@ -265,18 +263,18 @@ assert.equal(undoVisualCssDraft(undoThemeBackgroundPosition).css, parsed.css,
     'a second undo should restore the original Theme image-layer declarations');
 assert.equal(serializeVisualCssDraft(parseVisualCssDraft(themeBackgroundPresentation.css)), themeBackgroundPresentation.css,
     'background fit and position should survive a persisted managed-block round trip');
-const resetThemeBackgroundFit = removeVisualCssDraftProperty(themeBackgroundPresentation, {
-    selector: themeBackgroundSelector, scope: 'site', property: 'background-size',
-});
+const resetThemeBackgroundFit = applyVisualCssDraftChanges(themeBackgroundPresentation, [{
+    selector: themeBackgroundSelector, scope: 'site', property: 'background-size', value: null,
+}]);
 assert.equal(resetThemeBackgroundFit.rules.some(rule => rule.property === 'background-size'), false,
     'fit reset should remove only its managed declaration');
 assert.equal(resetThemeBackgroundFit.rules.some(rule => rule.property === 'background-position'), true,
     'fit reset should preserve the independent managed position');
 assert.equal(undoVisualCssDraft(resetThemeBackgroundFit).css, themeBackgroundPresentation.css,
     'fit reset should be undoable without changing the position rule');
-const resetThemeBackgroundPosition = removeVisualCssDraftProperty(resetThemeBackgroundFit, {
-    selector: themeBackgroundSelector, scope: 'site', property: 'background-position',
-});
+const resetThemeBackgroundPosition = applyVisualCssDraftChanges(resetThemeBackgroundFit, [{
+    selector: themeBackgroundSelector, scope: 'site', property: 'background-position', value: null,
+}]);
 assert.equal(resetThemeBackgroundPosition.css, parsed.css,
     'position reset should remove its managed declaration and reveal the existing Theme center baseline');
 const unchangedThemeBackground = applyVisualCssDraftChanges(themeBackgroundPresentation, [
@@ -379,9 +377,9 @@ assert.equal(duplicate.valid, false, 'duplicate marker prefixes should fail clos
 assert.equal(duplicate.css, second.css + '\n' + second.css.match(/\/\* PHP Gallery managed visual CSS BEGIN[^\n]*/)[0],
     'duplicate marker conflicts should retain every input byte');
 
-const rejected = updateVisualCssDraftProperty(parsed, {
+const rejected = applyVisualCssDraftChanges(parsed, [{
     selector: 'body', scope: 'site', property: 'background-color', value: 'url(/private/image.jpg)',
-});
+}]);
 assert.equal(rejected.css, source, 'an invalid update should not change CSS bytes');
 assert.ok(rejected.warning, 'an invalid update should explain why the draft was kept');
 
