@@ -1338,7 +1338,6 @@
         "winapp/uploader/imports/policy.py",
         "winapp/uploader/imports/preflight.py",
         "winapp/uploader/launcher.py",
-        "winapp/uploader/lightbox_raster.py",
         "winapp/uploader/linked_create.py",
         "winapp/uploader/linked_upload.py",
         "winapp/uploader/linking/__init__.py",

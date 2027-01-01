@@ -517,6 +517,7 @@ def build_installer(
         if not installer.is_file() or installer.stat().st_size == 0:
             raise RuntimeError("Inno Setup did not produce the installer EXE.")
         if verify_installed:
+            run([python, source / "qt_installer_tools.py", "--verify-frozen-archive", app])
             verify_installation(
                 installer, work, env, version=version,
                 evidence=startup_diagnostic_directory,

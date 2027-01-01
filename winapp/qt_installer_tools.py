@@ -3,8 +3,8 @@
 # File: winapp/qt_installer_tools.py
 # Module Type: Hosted Qt installer verification
 # Purpose: Stage wheel notices and verify a real installed Qt process.
-# Responsibilities: Copy licensed wheel texts and verify frozen startup,
-#   plugin failure and orderly close on an isolated Windows runner.
+# Responsibilities: Copy licensed wheel texts and verify archive contents,
+#   frozen startup, plugin failure and orderly close on an isolated runner.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
@@ -30,6 +30,11 @@ try:
     from PIL import ImageGrab
 except ImportError:
     ImageGrab = None
+
+try:
+    from PyInstaller.archive.readers import CArchiveReader
+except ImportError:
+    CArchiveReader = None
 
 from uploader.app_linking import ROLLING_UPLOAD_SCOPE
 from uploader.config import APP_PROFILE_NAME
@@ -1118,6 +1123,36 @@ def retired_tk_payload_name(name: str) -> bool:
     )
 
 
+def verify_frozen_archive(application: Path) -> None:
+    """Verify active Qt Photos owners and the retired raster module in the frozen archive.
+
+    Args:
+        application (Path): Exact PyInstaller executable staged for candidate setup.
+    Returns:
+        None: Reports archive and loose-file verification for the retained build log.
+    Raises:
+        RuntimeError: Archive coverage is unavailable or the retired module is present.
+    """
+    if CArchiveReader is None:
+        raise RuntimeError("Frozen archive qualification requires the build's pinned PyInstaller.")
+    archive = CArchiveReader(str(application))
+    try:
+        modules = archive.open_embedded_archive("PYZ.pyz").toc
+    except KeyError as error:
+        raise RuntimeError("The frozen executable omitted its Python module archive.") from error
+    active = {"uploader.qt_application", "uploader.qt_photos", "uploader.qt_photo_source"}
+    if not active.issubset(modules):
+        raise RuntimeError("The frozen archive omitted required Qt Photos owners.")
+    retired = "uploader.lightbox_raster"
+    if (
+        retired in modules or retired in archive.toc
+        or any(Path(member).stem.casefold() == "lightbox_raster" for member in archive.toc)
+        or any(path.is_file() for path in application.parent.rglob("lightbox_raster.*"))
+    ):
+        raise RuntimeError("The frozen bundle contains the retired Lightbox raster module.")
+    print("Frozen archive verified: Qt Photos owners present and retired Lightbox raster absent.", flush=True)
+
+
 def verify_installation(
     setup: Path, work: Path, environment: dict[str, str], *, version: str,
     evidence: Path | None = None,
@@ -1161,14 +1196,22 @@ def verify_installation(
 
 
 def main() -> int:
-    """Stage component notices or verify one exact installer on hosted Windows.
+    """Stage component notices or verify one exact frozen WinApp build.
 
     Returns:
-        int: Zero for successful notice staging or native desktop verification.
+        int: Zero for successful notice staging, archive verification or native
+            desktop verification.
             One for a verified failure and two for unsupported inputs.
     """
     if len(sys.argv) == 2:
         collect_wheel_notices(Path(sys.argv[1]))
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == '--verify-frozen-archive':
+        try:
+            verify_frozen_archive(Path(sys.argv[2]).resolve(strict=True))
+        except (OSError, RuntimeError, ValueError) as error:
+            print(str(error), file=sys.stderr, flush=True)
+            return 1
         return 0
     if (len(sys.argv) != 5 or sys.argv[1] != '--verify-installed'
             or os.environ.get('GITHUB_ACTIONS') != 'true' or sys.platform != 'win32'):

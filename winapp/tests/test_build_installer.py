@@ -390,8 +390,12 @@ class InstallerBuildTests(unittest.TestCase):
                 self.assertTrue(kwargs["check"])
                 if len(calls) == fail_at:
                     raise subprocess.CalledProcessError(1, command)
-                if Path(command[1]).name == "qt_installer_tools.py":
+                if Path(command[1]).name == "qt_installer_tools.py" and len(command) == 3:
                     Path(command[-1]).mkdir()
+                if "--verify-frozen-archive" in command:
+                    application = work / "app" / Path(BUILD.APP_EXE).stem / BUILD.APP_EXE
+                    self.assertEqual(application, Path(command[-1]))
+                    self.assertEqual(b"standalone app", application.read_bytes())
                 if "PyInstaller" in command:
                     self.assertEqual("uploader.spec", Path(command[-1]).name)
                     self.assertEqual(str(work / "version-info.txt"), kwargs["env"]["PHP_GALLERY_VERSION_RESOURCE"])
@@ -571,14 +575,48 @@ class InstallerBuildTests(unittest.TestCase):
         """Retain builder smoke evidence outside temporary build staging.
 
         Returns:
-            None: The install verifier receives the audit-owned evidence path.
+            None: The archive and install verifiers receive the exact build and
+                the install verifier receives the audit-owned evidence path.
         """
         with tempfile.TemporaryDirectory() as temporary:
             evidence = Path(temporary) / "audit-artifacts"
-            self.exercise_build(
+            calls = self.exercise_build(
                 verify_installed=True,
                 startup_diagnostic_directory=evidence,
             )
+            readers = [command for command in calls if "--verify-frozen-archive" in command]
+            self.assertEqual(1, len(readers))
+            self.assertEqual(BUILD.APP_EXE, Path(readers[0][-1]).name)
+
+    def test_frozen_archive_refuses_the_retired_lightbox_module(self) -> None:
+        """Check reader TOC evidence and app-local file witnesses.
+
+        Returns:
+            None: Missing Qt owners or one retained raster module refuse qualification.
+        """
+        active = {"uploader.qt_application", "uploader.qt_photos", "uploader.qt_photo_source"}
+        with tempfile.TemporaryDirectory() as temporary:
+            application = Path(temporary) / BUILD.APP_EXE
+            reader = mock.Mock(toc={})
+            archive = reader.open_embedded_archive.return_value
+            with mock.patch.object(INSTALLER_TOOLS, "CArchiveReader", return_value=reader) as factory:
+                archive.toc = dict.fromkeys(active)
+                INSTALLER_TOOLS.verify_frozen_archive(application)
+                factory.assert_called_with(str(application))
+                reader.open_embedded_archive.assert_called_with("PYZ.pyz")
+                archive.toc["uploader.lightbox_raster"] = None
+                with self.assertRaisesRegex(RuntimeError, "retired Lightbox raster"):
+                    INSTALLER_TOOLS.verify_frozen_archive(application)
+                archive.toc = {}
+                with self.assertRaisesRegex(RuntimeError, "required Qt Photos owners"):
+                    INSTALLER_TOOLS.verify_frozen_archive(application)
+                archive.toc = dict.fromkeys(active)
+                (application.parent / "lightbox_raster.pyc").touch()
+                with self.assertRaisesRegex(RuntimeError, "retired Lightbox raster"):
+                    INSTALLER_TOOLS.verify_frozen_archive(application)
+                reader.open_embedded_archive.side_effect = KeyError("PYZ.pyz")
+                with self.assertRaisesRegex(RuntimeError, "Python module archive"):
+                    INSTALLER_TOOLS.verify_frozen_archive(application)
 
     def test_first_build_publishes_installer_beside_matching_metadata(self) -> None:
         """Create a matching release pair without requiring previous artifacts.
