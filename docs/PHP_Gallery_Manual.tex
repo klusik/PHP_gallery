@@ -2491,9 +2491,8 @@ real progress detail remain visible. Existing retry waits show their actual
 server wait/countdown; otherwise the~existing manual \ui{Retry} remains
 available. Cached thumbnails retain precedence. The~indicator disappears once
 the~first usable viewport is~resolved while remaining reads continue in~the
-background. Canvas and~native rendering share this behavior; cancellation
-and~session-generation checks fence stale results, and~Qt presentation stays
-on~the~GUI thread.
+background. Cancellation and~session-generation checks fence stale results,
+and~Qt presentation stays on~the~GUI thread.
 Qt retries a~temporary connection failure when reading the~current album.
 The~status shows the~next attempt or~the~wait for~the~preceding read.
 The~selection and~open Lightbox remain in~place when the~photo is~still
@@ -3093,16 +3092,8 @@ depending on~a~saved
 owner revalidate it before acting. File and~folder selection also use an~embedded
 panel; directory listing runs in~a~bounded background worker.
 
-The~“Experimental Canvas gallery renderer” setting defaults to~Canvas for~new
-profiles and~legacy profiles missing the~saved key; an~explicitly saved OFF
-continues to select native widgets. The~choice is~resolved at~startup before
-any Photos viewer opens. Its~help reads exactly:
-“Use experimental virtualized Canvas rendering for photo galleries. Requires
-application restart.” WinApp saves the~choice in~the~background and~shows a
-restart hint in~the~status area after verification. The~optional
-\codeword{PHP_GALLERY_CANVAS_GRID} override takes precedence: unset follows the
-saved setting; exact \codeword{1} forces Canvas; exact \codeword{0} and any other
-present value select native widgets.
+WinApp uses the~Qt Photos viewer for~new and~existing profiles. An~upgrade
+retains the~saved profile preferences.
 
 Embedded panels inherit the~central dialog surface and~button library; stacking
 does not define another skin. Capture progress retains its nonmodal overlay,

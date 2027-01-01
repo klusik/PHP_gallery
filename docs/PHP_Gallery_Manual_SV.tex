@@ -2525,9 +2525,8 @@ tid och den senaste faktiska förloppsdetaljen. Befintliga återförsöksväntor
 den verkliga serverväntan/nedräkningen; annars finns den befintliga manuella
 \ui{Retry}-åtgärden kvar. Cachade miniatyrer behåller företräde. Indikatorn
 försvinner när den första användbara vyn har lösts, medan återstående läsningar
-fortsätter i bakgrunden. Canvas och inbyggd rendering delar beteendet.
-Avbrytning och sessionsgeneration hindrar gamla resultat; publicering i Qt sker
-fortfarande på GUI-tråden.
+fortsätter i bakgrunden. Avbrott och kontroll av sessionsgenerationen
+spärrar inaktuella resultat. Qt visar resultaten på GUI-tråden.
 Qt försöker läsa det aktuella albumet igen vid ett tillfälligt anslutningsfel.
 Statusen visar nästa försök eller att den föregående läsningen måste bli klar.
 Markeringen och den öppna ljuslådan bevaras om fotot fortfarande finns med
@@ -3195,18 +3194,8 @@ i den fokuserade editorn. Åtgärder som beror på en sparad ägare kontrollerar
 ägaren på nytt före utförandet. Fil- och mappval visas också i en inbäddad
 panel; en begränsad kataloglista läses i en bakgrundstråd.
 
-Inställningen “Experimental Canvas gallery renderer” är aktiverad som standard
-för nya profiler och äldre profiler som saknar den sparade nyckeln; ett uttryckligt
-sparat False väljer fortfarande inbyggda widgets. Valet löses vid programstart
-innan någon Photos-vy öppnas. Hjälptexten lyder exakt:
-“Use experimental virtualized Canvas rendering for photo galleries.
-Requires application restart.” WinApp sparar valet i bakgrunden och visar
-efter verifiering en omstartsupplysning i statusfältet. Den valfria
-variabeln \codeword{PHP_GALLERY_CANVAS_GRID} har företräde: utan den gäller det
-sparade valet; exakt \codeword{1} aktiverar Canvas; exakt \codeword{0} och alla
-andra angivna värden väljer inbyggda widgets. Ägarbeslutet den 2026-11-17 följde
-en positiv upplevelse av desktopscrollning; det är inte ett statistiskt PASS
-eller en allmän tillgänglighetskvalificering.
+WinApp använder Qt-fotovyn för nya och befintliga profiler.
+De sparade profilinställningarna bevaras vid uppgradering.
 
 Inbäddade paneler ärver utseende och knappar från det centrala dialogbiblioteket;
 panelstapeln definierar ingen separat stil. Capture-förloppet behåller sin

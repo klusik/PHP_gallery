@@ -19,9 +19,8 @@
 Versioned configuration migration and normalization for the Windows uploader.
 """
 
-import os
 from pathlib import Path
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, Dict, Tuple
 from .flight_jobs import read_document
 from .gallery_media_cache import GalleryMediaCache, MEDIA_CACHE_MAX_BYTES
 from .localization import DEFAULT_LANGUAGE, LANGUAGE_NAMES, gettext
@@ -222,12 +221,6 @@ DEFAULTS: Dict[str, Any] = {
 
 ALLOWED_EXTRA_KEYS = set(DEFAULTS)
 
-# Purpose: Name the optional environment override for experimental rendering.
-# Type: str. Units: environment variable name. Scope: one process startup.
-# Consumers: resolve_canvas_gallery_renderer_enabled. Rationale: keep the
-#   override explicit for legacy benchmark and launcher callers.
-CANVAS_GALLERY_RENDERER_ENVIRONMENT_VARIABLE = "PHP_GALLERY_CANVAS_GRID"
-
 
 def _clamp_int(value: JsonValue, default: int, low: int, high: int) -> int:
     """Convert and clamp one integer configuration value.
@@ -327,26 +320,3 @@ def migrate_config_payload(data: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         ) is True
     )
     return result, result != original
-
-
-def resolve_canvas_gallery_renderer_enabled(
-    saved: bool, environment: Mapping[str, str] | None = None,
-) -> bool:
-    """Resolve the frozen startup choice for the experimental Canvas renderer.
-
-    An explicit environment value is authoritative for compatibility with
-    benchmark and legacy callers. Unknown values fail closed rather than
-    enabling an experimental renderer accidentally.
-
-    Args:
-        saved (bool): Strict saved preference; only the literal True enables it.
-        environment (Mapping[str, str] | None): Environment source for testing
-            or embedding; None reads the current process environment.
-
-    Returns:
-        bool: Whether Canvas rendering is enabled for the current process.
-    """
-    source = os.environ if environment is None else environment
-    if CANVAS_GALLERY_RENDERER_ENVIRONMENT_VARIABLE not in source:
-        return saved is True
-    return source[CANVAS_GALLERY_RENDERER_ENVIRONMENT_VARIABLE] == "1"

@@ -2448,9 +2448,9 @@ počítá pouze potvrzené viditelné náhledy. Při neobvykle dlouhém čekán�
 viditelná doba čekání a~poslední skutečný údaj o~průběhu. Existující čekání na
 opakování ukazuje skutečný serverový odpočet; jinak zůstává dostupná stávající
 ruční akce \ui{Retry}. Uložené náhledy mají přednost. Indikátor zmizí po načtení
-prvního použitelného viewportu, zatímco další čtení pokračují na pozadí. Stejné
-chování platí pro vykreslení Canvas i~nativní; zrušení a~kontrola generace
-session blokují zastaralé výsledky a~zveřejnění v~Qt zůstává ve vlákně GUI.
+první použitelné části zobrazení, zatímco další čtení pokračují na~pozadí.
+Zrušení a~kontrola generace relace blokují zastaralé výsledky a~Qt je
+zobrazuje ve~vlákně GUI.
 Při dočasném výpadku spojení Qt samo zopakuje načtení aktuálního alba.
 Stav ukáže čas dalšího pokusu nebo čekání na~dokončení předchozího čtení.
 Výběr a~otevřený Lightbox zachová, pokud je fotka stále dostupná a~její
@@ -3057,18 +3057,8 @@ Akce závislé na~uloženém vlastníkovi jej před provedením znovu ověří. 
 souborů a~složek probíhá v~integrovaném panelu; výpis adresáře čte omezené
 pracovní vlákno.
 
-Volba “Experimental Canvas gallery renderer” je ve výchozím stavu zapnutá
-pro nové profily a~starší profily bez uloženého klíče; výslovně uložené False
-nadále zvolí nativní widgety. Volba se~vyhodnotí při startu ještě před otevřením
-jakéhokoli vieweru Fotek. Nápověda zní přesně:
-“Use experimental virtualized Canvas rendering for photo galleries.
-Requires application restart.” WinApp uloží volbu na pozadí a~po ověření
-zobrazí ve stavovém řádku upozornění na restart. Volitelná
-proměnná \codeword{PHP_GALLERY_CANVAS_GRID} má přednost: bez ní platí uložená
-volba; přesné \codeword{1} zapne Canvas; přesné \codeword{0} i~jakákoli jiná
-přítomná hodnota zvolí nativní widgety. Rozhodnutí vlastníka z~2026-11-17
-následovalo pozitivní zkušenost se~scrollováním na desktopu; nejde o~statistický
-PASS ani obecnou kvalifikaci přístupnosti.
+WinApp používá prohlížeč Fotek v~Qt pro nové i~stávající profily.
+Při aktualizaci zachovává uložená nastavení profilu.
 
 Integrované panely dědí vzhled z~centrální knihovny dialogů a~tlačítek;
 vrstvení panelů nevytváří další styl. Průběh capture zachovává nemodální

@@ -2744,9 +2744,8 @@ zeigen die echte Serverwartezeit beziehungsweise den Countdown; andernfalls
 bleibt die vorhandene manuelle Aktion \ui{Retry} verfügbar. Gespeicherte
 Miniaturen haben Vorrang. Der Indikator verschwindet, sobald der erste nutzbare
 Ansichtsbereich aufgelöst ist; weitere Lesevorgänge laufen im Hintergrund.
-Canvas und native Darstellung teilen dieses Verhalten. Abbruch und
-Sitzungsgenerationsprüfung sperren veraltete Ergebnisse; Qt-Darstellung
-bleibt im GUI-Thread.
+Abbruch und die Prüfung der Sitzungsgeneration sperren veraltete Ergebnisse.
+Die Qt-Darstellung bleibt im GUI-Thread.
 Qt wiederholt bei einer vorübergehenden Verbindungsstörung das Laden des
 aktuellen Albums. Der Status nennt den nächsten Versuch oder das Warten auf
 den vorherigen Lesevorgang. Auswahl und geöffnete Lightbox bleiben erhalten, wenn das
@@ -3459,19 +3458,8 @@ diesen vor der Ausführung erneut. Datei- und Ordnerauswahl erscheinen ebenfalls
 als eingebettetes Panel; die begrenzte Verzeichnisliste liest ein Hintergrund-
 Worker.
 
-Die Einstellung “Experimental Canvas gallery renderer” ist für neue Profile
-und ältere Profile ohne gespeicherten Schlüssel standardmäßig eingeschaltet;
-ein ausdrücklich gespeichertes False wählt weiterhin native Widgets.
-Die Wahl wird beim Start vor dem Öffnen eines Photos-Viewers aufgelöst.
-Der Hilfetext lautet genau:
-“Use experimental virtualized Canvas rendering for photo galleries.
-Requires application restart.” WinApp speichert die Wahl im Hintergrund und
-zeigt nach der Prüfung einen Neustarthinweis in der Statuszeile. Die optionale
-Variable \codeword{PHP_GALLERY_CANVAS_GRID} hat Vorrang: fehlt sie, gilt die
-gespeicherte Wahl; genau \codeword{1} aktiviert Canvas; genau \codeword{0}
-und jeder andere vorhandene Wert wählen native Widgets. Die Eigentümerentscheidung
-vom 2026-11-17 folgte einer positiven Desktop-Scroll-Erfahrung; sie ist weder
-ein statistischer PASS noch eine allgemeine Barrierefreiheitsqualifikation.
+WinApp verwendet die Qt-Fotoansicht für neue und bestehende Profile.
+Beim Upgrade bleiben die gespeicherten Profileinstellungen erhalten.
 
 Eingebettete Panels erben Darstellung und~Schaltflächen aus der zentralen
 Dialogbibliothek; der Panelstapel definiert keinen eigenen Stil. Der

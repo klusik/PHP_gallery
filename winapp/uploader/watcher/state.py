@@ -236,9 +236,8 @@ class WatcherConfig:
         staging_cleanup_age_hours (float): Age before unowned staging expires.
         close_to_tray (bool): Keep background work when closing to the tray.
         start_with_windows (bool): Start the installed app in the tray at logon.
-        experimental_canvas_gallery_renderer (bool): Persisted renderer
-            choice; new and missing legacy values default to Canvas, while
-            explicit False keeps the native gallery renderer.
+        experimental_canvas_gallery_renderer (bool): Legacy renderer preference
+            preserved when reading and rewriting profiles.
         activity_history_limit (int): Maximum retained durable activity
             records.
         watched_folder (str): Local folder to observe for newly added images.
