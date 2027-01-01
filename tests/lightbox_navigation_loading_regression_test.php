@@ -161,7 +161,7 @@ lightbox_navigation_loading_assert(
     'A newer photo intent must revoke the earlier transaction and cancel only its mode-preparation consumer.',
 );
 
-$rebaseStart = strpos($lightboxSource, 'function preloadAdjacentImages(index, fetchMissing = true)');
+$rebaseStart = strpos($lightboxSource, 'function preloadAdjacentImages(index, fetchMissing = true, planOnly = false)');
 $rebaseEnd = strpos(
     $lightboxSource,
     'function currentLightboxConnection()',
@@ -182,7 +182,8 @@ lightbox_navigation_loading_assert(
         && str_contains($rebaseSource, "addNeighbors(lightboxActivePreviewPreloadRadius(), 'preview');")
         && str_contains($rebaseSource, 'lightboxPreloads.rebase(orderedItems);')
         && str_contains($rebaseSource, 'const orderedSources = orderedItems.map((item) => item.src);')
-        && str_contains($rebaseSource, 'lightboxResources.setPreloadWindow(retainedSources);'),
+        && str_contains($rebaseSource, 'lightboxResources.setWorkload(workload);')
+        && str_contains($rebaseSource, 'lightboxResources.setPreloadWindow(retainedSources, workload);'),
     'Navigation must adaptively rebase ordered authorized preview/full neighbors while retaining cache ownership.',
 );
 

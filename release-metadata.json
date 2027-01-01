@@ -1,4 +1,9 @@
 {
+    "1.17.5": {
+        "released_at": "2027-01-01 01:03:44",
+        "released_label": "1 January 2027, 01:03",
+        "tag": "v_1.17.5"
+    },
     "1.17.4": {
         "released_at": "2026-12-31 23:25:50",
         "released_label": "31 December 2026, 23:25",

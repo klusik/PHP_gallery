@@ -67,7 +67,7 @@ License: MIT License (see LICENSE file in repository)
 </div>
 <script type="module">
     import {setupGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js';
-    import {lightboxImageSource} from '/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261231-fullscreen-transfer-priority';
+    import {lightboxImageSource} from '/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261231-adaptive-resource-budget-v2';
 
     const result = document.querySelector('#results');
     const box = document.querySelector('[data-lightbox]');
@@ -78,6 +78,7 @@ License: MIT License (see LICENSE file in repository)
     const captureProgress = query.has('progress-screenshots');
     const progressive = ['progressive', 'preview-failure'].includes(mode);
     const neighbors = mode.startsWith('neighbor-');
+    const budgetDiagnostic = mode === 'neighbor-budget';
     const phone = query.get('phone');
     const fullWidth = Number(query.get('width')) || 480;
     const fullHeight = Number(query.get('height')) || 320;
@@ -85,13 +86,20 @@ License: MIT License (see LICENSE file in repository)
         // Type: number. Units: reported GiB. Scope: paired desktop browser cases.
         // Consumers: production decoded cache admission. Rationale: exercise
         // the capable desktop tier and compare the same 2 GiB constrained client.
-        Object.defineProperty(navigator, 'deviceMemory', {value: Number(query.get('memory')) || 8});
+        const memory = query.get('memory');
+        Object.defineProperty(navigator, 'deviceMemory', {value: memory === 'unknown' ? undefined : Number(memory) || 8});
     }
     const nonCacheable = ['native-no-store', 'neighbor-no-store'].includes(mode);
     const nativeProgress = mode === 'native-progress' || mode === 'native-no-store';
     const qualityProgress = () => box.querySelector('.lightbox-quality-progress');
     const zoomSurface = box.querySelector('[data-lightbox-zoom-surface]');
     const photoOpenEvents = [];
+    let budgetEvictions = 0;
+    if (budgetDiagnostic) {
+        window.PHPGalleryTelemetryCacheEvent = (event) => {
+            if (event === 'cache.lightbox.evicted') budgetEvictions += 1;
+        };
+    }
     window.PHPGalleryTelemetryPhotoOpened = (...args) => photoOpenEvents.push(args);
     const reportHighDynamicRange = query.get('dynamicRange') === 'high';
     const reduceMotion = mode === 'reduced-motion';
@@ -587,6 +595,7 @@ License: MIT License (see LICENSE file in repository)
         // Keep real media cache keys independent across visits in one browser.
         const mediaVariant = new URLSearchParams({v: mode, case: caseId});
         if (phone) mediaVariant.set('phone', phone);
+        if (query.has('mixed')) mediaVariant.set('mixed', '');
         const source = kind => `/__lightbox_hdr_media/${kind}.jpg?${mediaVariant}`;
         const pairedHdr = ['slideshow', 'windowed-hdr', 'fullscreen-ready-hdr'].includes(mode);
         const kinds = pairedHdr ? ['hdr', 'hdr'] : ['sdr', 'hdr'];
@@ -603,6 +612,9 @@ License: MIT License (see LICENSE file in repository)
         }
         const cards = kinds.map((kind, index) => {
             const card = document.createElement('a');
+            const reference = query.has('mixed') && index === 0;
+            const width = reference ? Number(query.get('reference_width')) : fullWidth;
+            const height = reference ? Number(query.get('reference_height')) : fullHeight;
             const isTarget = index !== startIndex;
             const sameSizePreview = progressive && index === 1
                 || mode === 'preview-failure' && index === 2;
@@ -624,16 +636,17 @@ License: MIT License (see LICENSE file in repository)
                 galleryId: '7', sourceGalleryId: String(20 + index),
                 fullSrc,
                 previewSrc,
-                imageWidth: String(fullWidth),
-                imageHeight: String(fullHeight),
+                imageWidth: String(width),
+                imageHeight: String(height),
                 title: `Synthetic ${kind.toUpperCase()} sample ${index + 1}`,
                 description: `Description ${index + 1}`,
                 lightboxQualitySources: JSON.stringify([
                     {src: previewSrc, width: sameSizePreview ? 480 : 120,
                         height: sameSizePreview ? 320 : 80, kind: 'preview'},
-                    {src: fullSrc, width: fullWidth, height: fullHeight, kind: 'full'},
+                    {src: fullSrc, width, height, kind: 'full'},
                 ]),
             });
+            if (budgetDiagnostic) card.dataset.fullBytes = query.get(reference ? 'reference_bytes' : 'encoded_bytes');
             if (progressive) card.dataset.pageUrl = `/fixture/photo/${index + 1}`;
             if (mode === 'adaptive') card.dataset.descriptionEditEnabled = '1';
             card.textContent = `Photo ${index + 1}`;
@@ -652,6 +665,8 @@ License: MIT License (see LICENSE file in repository)
             await verifyFullscreenReadyHdr(cards);
         } else if (mode === 'adaptive') {
             await verifyAdaptiveNavigation(cards);
+        } else if (budgetDiagnostic) {
+            await verifyResourceBudget(cards);
         } else if (neighbors) {
             await verifyNeighborTransfers(cards);
         } else if (nativeProgress) {
@@ -969,6 +984,128 @@ License: MIT License (see LICENSE file in repository)
         result.textContent = `BROWSER PASS: ${mode} retains and commits the same prepared gain-map JPEG.`;
     }
 
+    /** Measure a matched fullscreen selection, short-tail departure, and return with real gain-map JPEGs.
+     * @param {HTMLAnchorElement[]} cards Ordered authorized fixture photos.
+     * @returns {Promise<void>} Writes bounded measurements after verifying native decode and teardown.
+     */
+    async function verifyResourceBudget(cards) {
+        const [first, target, following] = cards;
+        const pending = async card => (await mediaGate('hdr-pending', card.dataset.fullSrc)).pending === 1;
+        const release = card => mediaGate('release-hdr', card.dataset.fullSrc);
+        const transfers = async card => (await mediaGate('hdr-transfers', card.dataset.fullSrc)).transfers;
+        const originalReady = card => shows(card, card.dataset.fullSrc) && !transitionImage();
+        const readyFor = card => liveImage()?.dataset.lightboxImageId === card.dataset.imageId;
+        const stage = [];
+        const metrics = [];
+        let departingPaint = null;
+        let departingAt = null;
+        let maxLayers = 0;
+        let decodes = 0;
+        let sampling = true;
+        const decoded = new Map();
+        const nativeDecode = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = function () {
+            decodes += 1;
+            const source = lightboxImageSource(this);
+            return nativeDecode.call(this).then(() => {
+                decoded.set(source, (decoded.get(source) || 0) + 1);
+            });
+        };
+        const sample = () => {
+            if (!sampling) return;
+            maxLayers = Math.max(maxLayers, lifecycle().presentation_surfaces);
+            if (departingAt !== null && departingPaint === null && readyFor(target)) {
+                departingPaint = performance.now() - departingAt;
+            }
+            requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        try {
+            await Promise.all(cards.slice(2).map(card => mediaGate('release-hdr', card.dataset.previewSrc)));
+            await waitFor(() => lifecycle().active_preloads === 0 && lifecycle().preload_queue_length === 0,
+                'available previews settle before changing mode');
+            result.dataset.hdrInput = 'fullscreen';
+            await waitFor(async () => document.fullscreenElement === box && await pending(first), 'benchmark fullscreen transfer');
+            await release(first);
+            await waitFor(() => originalReady(first), 'initial benchmark HDR original committed');
+            check(liveImage().naturalWidth === Number(first.dataset.imageWidth)
+                && liveImage().naturalHeight === Number(first.dataset.imageHeight),
+                'Chromium decodes the measured camera-sized gain-map JPEG');
+
+            departingAt = performance.now();
+            click('next');
+            await waitFor(() => pending(target), 'foreground target requests its full image');
+
+            // Type: number. Units: bytes. Scope: one benchmark response tail.
+            // Consumers: hdr-chunk. Rationale: exercise an in-policy short tail at each full size.
+            const tailBytes = 256 * 1024;
+            const encodedBytes = Number(query.get('encoded_bytes'));
+            const fraction = (encodedBytes - tailBytes) / encodedBytes;
+            const chunkArgs = new URLSearchParams({path: target.dataset.fullSrc, fraction});
+            const chunk = await fetch(`/__fixture/hdr-chunk?${chunkArgs}`).then(response => response.json());
+            check(chunk.ok && chunk.total === encodedBytes, 'fixture reports the served bytes');
+            const progress = box.querySelector('.lightbox-quality-progress-fill');
+            const expectedFill = document.createElement('span');
+            expectedFill.style.transform = `scaleX(${(chunk.offset / chunk.total).toFixed(4)})`;
+            await waitFor(() => progress.style.transform === expectedFill.style.transform,
+                'foreground has received the measured tail boundary');
+            metrics.push({step: 'depart', firstPaintMs: departingPaint, fullFirst: false, directHit: false});
+            departingAt = null;
+            stage.push(lifecycle());
+            const turned = performance.now();
+            const previousDecodes = decoded.get(first.dataset.fullSrc);
+            click('previous');
+            await waitFor(() => lifecycle().current_index === 0 && readyFor(first), 'reversal returns to initial source');
+            const fullFirst = shows(first, first.dataset.fullSrc);
+            metrics.push({step: 'reverse', firstPaintMs: performance.now() - turned,
+                fullFirst, directHit: fullFirst && previousDecodes > 0 && previousDecodes === decoded.get(first.dataset.fullSrc)});
+            await frame();
+            await release(target);
+            await waitFor(async () => (await transfers(target)).every(record => record.aborted || record.bytes === encodedBytes),
+                'target response is retired or complete');
+            const beforeReturn = await transfers(target);
+
+            const returned = performance.now();
+            const targetDecodes = decoded.get(target.dataset.fullSrc);
+            click('next');
+            await waitFor(() => readyFor(target), 'first paint after returning to target');
+            const returnedPaint = performance.now();
+            const returnedFullFirst = shows(target, target.dataset.fullSrc);
+            const directHit = returnedFullFirst && targetDecodes > 0 && targetDecodes === decoded.get(target.dataset.fullSrc);
+            await waitFor(() => originalReady(target), 'native HDR original after returning to target');
+            const originReady = performance.now();
+            metrics.push({step: 'return', firstPaintMs: returnedPaint - returned, fullFirst: returnedFullFirst, directHit,
+                hdrMs: originReady - returned, promotionMs: returnedFullFirst ? null : originReady - returnedPaint});
+            await release(following);
+            stage.push(lifecycle());
+            const recorded = await Promise.all(cards.map(transfers));
+            check(liveImage().naturalWidth === fullWidth && liveImage().naturalHeight === fullHeight,
+                'the returning target presents the exact original dimensions');
+            click('close');
+            await waitFor(() => box.hidden && lifecycle().active_preloads === 0
+                && lifecycle().fetch_transfers === 0 && lifecycle().decoded_image_cache_size === 0,
+            'benchmark close releases browser operations and decoded sources');
+            const evidence = {
+                dimensions: [fullWidth, fullHeight], encodedBytes, memory: query.get('memory'),
+                referenceBytes: Number(query.get('reference_bytes')) || null,
+                metrics, beforeReturn, recorded, maxLayers, decodes, fullDecodes: cards.reduce((sum, card) =>
+                    sum + (decoded.get(card.dataset.fullSrc) || 0), 0),
+                resources: stage.map(item => ({budgetBytes: item.decoded_budget_bytes,
+                    encodedBytes: item.preloaded_encoded_bytes + item.reusable_response_bytes,
+                    decodedBytes: item.estimated_decoded_bytes, estimatedBytes: item.estimated_retained_bytes,
+                    peakBytes: item.peak_estimated_retained_bytes, bufferedBytes: item.transfer_buffer_bytes ?? null,
+                    cacheEntries: item.decoded_image_cache_size,
+                    cacheHits: item.cache_hits})),
+                evictions: budgetEvictions,
+            };
+            check(maxLayers <= 2, 'benchmark preserves at most two image surfaces');
+            result.textContent = `BROWSER PASS: ${JSON.stringify(evidence)}`;
+        } finally {
+            sampling = false;
+            HTMLImageElement.prototype.decode = nativeDecode;
+        }
+    }
+
     /** Verify native fullscreen admission, decoded reuse, and foreground adoption of an HTTP stream.
      * @param {HTMLAnchorElement[]} cards Ordered authorized fixture photos.
      * @returns {Promise<void>} Resolves after media ownership and viewer cleanup are observed.
@@ -1018,10 +1155,10 @@ License: MIT License (see LICENSE file in repository)
                     && event.reason === 'adjacent-encoded');
                 const preloaded = [...await transfers(next), ...await transfers(previous)];
                 check(warms.length === 2 && preloaded.length === 2 && preloaded.every(record => record.bytes > 0 && !record.aborted)
-                    && retainedBytes > budgetBytes && decoded.length === 1
+                    && retainedBytes <= budgetBytes && decoded.length === 1
                     && lifecycle().preloaded_encoded_bytes === preloaded.reduce((sum, item) => sum + item.bytes, 0)
                     && box.querySelectorAll('.lightbox-quality-neighbor[data-state="transferred"]').length === 2,
-                `Oversized working set can warm bytes without claiming decoded readiness: ${JSON.stringify({
+                `Constrained working set can warm bytes within its shared budget without claiming decoded readiness: ${JSON.stringify({
                     warms, preloaded, retainedBytes, budgetBytes, decodes: decoded.length,
                 })}`);
                 click('next');

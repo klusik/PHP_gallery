@@ -488,10 +488,12 @@ for (const renderer of ['progressive', 'responsive']) {
             dataset: {
                 previewSrc: `/authorized/photo-${index}/preview.jpg`,
                 fullSrc: `/authorized/photo-${index}/original.jpg`,
+                fullBytes: String(index + 1),
             },
         }));
         const rebases = [];
         const cacheWindows = [];
+        const workloads = [];
         const decoded = new Set();
         const policy = {fullRequired: false};
         const context = vm.createContext({
@@ -519,7 +521,10 @@ for (const renderer of ['progressive', 'responsive']) {
             fetchLightboxWindowAround: async () => true,
             isCurrentLightboxImageRequest: () => true,
             preloadedSources: new Set(),
-            lightboxResources: {setPreloadWindow: sources => cacheWindows.push(sources),
+            lightboxResources: {setPreloadWindow: (sources, workload) => {
+                cacheWindows.push(sources);
+                workloads.push(workload);
+            }, setWorkload: workload => workloads.push(workload),
                 cacheStatus: source => decoded.has(source) ? 'cached' : null},
             lightboxPreloads: {rebase: items => rebases.push(items)},
         });
@@ -540,6 +545,8 @@ for (const renderer of ['progressive', 'responsive']) {
             'The likely next preview leads the direction-ordered window.');
         assert.deepEqual(JSON.parse(JSON.stringify(cacheWindows.at(-1))),
             ordinary.map(item => item.src));
+        assert.ok(workloads.at(-1).every(item => item.kind === 'preview'),
+            'Windowed browsing excludes originals from the known working set.');
 
         policy.fullRequired = true;
         vm.runInContext('preloadAdjacentImages(4, false);', context);
@@ -557,6 +564,8 @@ for (const renderer of ['progressive', 'responsive']) {
         assert.deepEqual(JSON.parse(JSON.stringify(cacheWindows.at(-1))),
             fullscreen.map(item => item.src),
             'Memory retention uses the same rank as the preload queue.');
+        assert.equal(workloads.at(-1)[0].encodedBytes, 5,
+            'The selected original leads the workload with its own indexed bytes.');
 
         context.navigator.connection.saveData = true;
         vm.runInContext('preloadAdjacentImages(4, false);', context);
@@ -585,5 +594,15 @@ for (const renderer of ['progressive', 'responsive']) {
         ], 'Reversing direction changes preview priority.');
         assert.equal(reversed[2].src, '/authorized/photo-3/original.jpg',
             'Reversing direction changes original priority.');
+        const sparseNeighbor = cards[3];
+        delete cards[3];
+        const rebaseCount = rebases.length;
+        vm.runInContext('preloadAdjacentImages(4, false, true);', context);
+        assert.ok(!workloads.at(-1).some(item => item.src === sparseNeighbor.dataset.fullSrc));
+        assert.equal(rebases.length, rebaseCount, 'Updating the plan before handoff leaves interests in place.');
+        cards[3] = sparseNeighbor;
+        vm.runInContext('preloadAdjacentImages(4, false);', context);
+        assert.ok(workloads.at(-1).some(item => item.src === sparseNeighbor.dataset.fullSrc && item.encodedBytes === 4),
+            'A merged metadata window contributes its authorized original and bytes.');
     });
 }

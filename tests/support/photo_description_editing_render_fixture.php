@@ -73,9 +73,9 @@ namespace Gallery\Core {
             'presentation' => ['autoplay' => false, 'music' => false],
         ]);
         echo '</main><script type="module">
-            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261231-fullscreen-transfer-priority";
-            import {lightboxImageSource} from "/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261231-fullscreen-transfer-priority";
-            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261231-fullscreen-transfer-priority";
+            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261231-adaptive-resource-budget-v2";
+            import {lightboxImageSource} from "/public/assets/gallery-modules/lightbox-resource-lifecycle.js?v=20261231-adaptive-resource-budget-v2";
+            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261231-adaptive-resource-budget-v2";
             window.adminI18n = {};
             window.__photoDescriptionErrors = [];
             window.addEventListener("error", event => window.__photoDescriptionErrors.push(String(event.message || "unknown").slice(0, 180)));

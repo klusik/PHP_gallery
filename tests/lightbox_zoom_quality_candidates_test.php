@@ -25,7 +25,9 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/services/thumbnail_generation.php';
 require_once dirname(__DIR__) . '/app/services/thumbnail_metadata.php';
 require_once dirname(__DIR__) . '/app/services/thumbnail_bundles.php';
+require_once dirname(__DIR__) . '/app/helpers_files.php';
 
+use function Gallery\Services\lightbox_original_encoded_bytes;
 use function Gallery\Services\lightbox_zoom_quality_candidates;
 use function Gallery\Services\lightbox_zoom_quality_dimensions;
 
@@ -84,6 +86,20 @@ $dimensions = lightbox_zoom_quality_dimensions(
 lightbox_zoom_quality_candidates_assert(
     $dimensions === ['preview' => [1600, 1200], 'full' => [8000, 6000]],
     'Compact source dimensions must preserve selected variant geometry.',
+);
+
+$jpeg = ['relative_path' => 'camera.jpg', 'mime_type' => 'image/jpeg', 'file_size' => '50331648'];
+lightbox_zoom_quality_candidates_assert(
+    lightbox_original_encoded_bytes($jpeg) === 50331648,
+    'Indexed JPEG bytes must describe the full media URL.',
+);
+lightbox_zoom_quality_candidates_assert(
+    lightbox_original_encoded_bytes(array_replace($jpeg, ['relative_path' => 'camera.DNG'])) === null,
+    'A DNG upload size must never describe its WebP display master.',
+);
+lightbox_zoom_quality_candidates_assert(
+    lightbox_original_encoded_bytes(array_replace($jpeg, ['file_size' => '-1'])) === null,
+    'An invalid indexed byte count must remain unknown.',
 );
 
 $portrait = lightbox_zoom_quality_candidates(

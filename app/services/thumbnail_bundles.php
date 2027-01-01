@@ -40,6 +40,7 @@ use RuntimeException;
 use Throwable;
 use function Gallery\Core\image_public_asset_url_with_version;
 use function Gallery\Core\image_public_media_url;
+use function Gallery\Core\is_dng_image_path;
 use function Gallery\Core\url_for;
 
 /**
@@ -605,6 +606,25 @@ function lightbox_zoom_quality_dimensions(
         }
     }
     return $dimensions;
+}
+
+/**
+ * Read the indexed byte size for the ordinary original served by the media route.
+ * DNG masters have a separate file identity and no indexed master size. A stale
+ * row or a missing original can also resolve to a smaller derivative at request time.
+ * @param array{relative_path?:string,filename?:string,mime_type?:string|null,file_size?:int|string|null} $image Authorized image row with indexed original metadata.
+ * @return ?int Positive indexed byte count, or null when the displayed variant is unknown.
+ */
+function lightbox_original_encoded_bytes(array $image): ?int
+{
+    if (is_dng_image_path((string) ($image['relative_path'] ?? $image['filename'] ?? ''))
+        || !str_starts_with((string) ($image['mime_type'] ?? ''), 'image/')) {
+        return null;
+    }
+    $value = $image['file_size'] ?? null;
+    $bytes = is_int($value) || is_string($value)
+        ? filter_var($value, FILTER_VALIDATE_INT) : null;
+    return is_int($bytes) && $bytes > 0 ? $bytes : null;
 }
 
 /**

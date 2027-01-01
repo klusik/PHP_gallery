@@ -73,6 +73,7 @@ use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
 use function Gallery\Services\thumbnail_bundle;
 use function Gallery\Services\thumbnail_bundles_preload;
 use function Gallery\Services\thumbnail_bundle_url;
+use function Gallery\Services\lightbox_original_encoded_bytes;
 use function Gallery\Services\lightbox_zoom_quality_dimensions;
 use function Gallery\Services\description_overlay_public_defaults;
 use function Gallery\Services\description_overlay_public_overrides;
@@ -140,7 +141,7 @@ function cms_release_gallery_lightbox_session_lock(): void
  * @param array<string,bool|int|string> $overlayDefaults Public caption defaults for this response window.
  * @param bool $sharedGalleryUrl Whether the response carries a common physical gallery URL.
  * @return array{id:int,index:int,gallery_id:int,source_gallery_id:int,full_src:string,
- *     preview_src?:string,quality_dimensions?:array{preview?:array{int,int},full?:array{int,int}},
+ *     full_bytes?:int,preview_src?:string,quality_dimensions?:array{preview?:array{int,int},full?:array{int,int}},
  *     page_url:string,gallery_url?:string,title:string,description:string,score:int,
  *     user_vote:int,width:int,height:int,description_overlay_override?:array<string,bool|int|string>,
  *     map_location?:array{lat:float,lng:float,title?:string,thumb?:string},
@@ -215,6 +216,10 @@ function gallery_lightbox_json_item(
         'quick_tag_enabled' => $quickTagEnabled,
         'quick_photo_tags' => $quickPhotoTags,
     ];
+    $fullBytes = lightbox_original_encoded_bytes($image);
+    if ($fullBytes !== null) {
+        $item['full_bytes'] = $fullBytes;
+    }
     if ($previewUrl !== '' && $previewUrl !== $mediaUrl) {
         $item['preview_src'] = $previewUrl;
     }

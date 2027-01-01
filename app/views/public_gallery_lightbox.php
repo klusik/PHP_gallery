@@ -78,7 +78,7 @@ function view_lightbox_context_data_attributes(array $viewModel): string
  * @param array{source_attribute:string,image_id:int,lightbox_index:?int,
  *     gallery_id:int,media_url:string,preview_url:string,page_url:string,
  *     gallery_url:string,title:string,description:string,score:int,vote:int,
- *     image_width:int,image_height:int,voting_allowed:bool,
+ *     image_width:int,image_height:int,full_bytes?:int|null,voting_allowed:bool,
  *     quality_dimensions:array{preview?:array{int,int},full?:array{int,int}},
  *     description_overlay_override:array<string,bool|int|string>,
  *     map_location:?array{lat:float,lng:float,title?:string,thumb?:string},
@@ -121,6 +121,7 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . '"'
         : '';
     $fullUrl = $viewModel['media_url'] ?? '';
+    $fullBytes = $viewModel['full_bytes'] ?? null;
     $previewUrl = $viewModel['preview_url'] ?? '';
     $pageUrl = $viewModel['page_url'] ?? '';
     $galleryUrl = $viewModel['gallery_url'] ?? '';
@@ -182,6 +183,8 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . "\n                            " . 'data-full-src="'
             . e($fullUrl)
             . '"'
+            . ($fullBytes !== null
+                ? "\n                            " . 'data-full-bytes="' . (int) $fullBytes . '"' : '')
             . ($previewUrl !== '' && $previewUrl !== $fullUrl
                 ? "\n                            " . 'data-preview-src="' . e($previewUrl) . '"' : '')
             . $qualityAttribute
