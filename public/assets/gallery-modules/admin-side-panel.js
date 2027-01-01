@@ -3274,25 +3274,6 @@ function updatePublicImageCardsFromResult(imageId, result) {
 }
 
 /**
- * Return whether two URLs point at the same visible page for safe fragment refresh.
- *
- * @param {string} left First URL candidate.
- * @param {string} right Second URL candidate.
- * @return {boolean} True when path and query match after URL normalization.
- */
-function adminSidePanelSamePageUrl(left, right) {
-    try {
-        const leftUrl = new URL(left, window.location.href);
-        const rightUrl = new URL(right, window.location.href);
-        leftUrl.hash = '';
-        rightUrl.hash = '';
-        return leftUrl.toString() === rightUrl.toString();
-    } catch (error) {
-        return false;
-    }
-}
-
-/**
  * Switch the open side panel from create/upload mode to the editor for the newly created gallery.
  *
  * @param {AdminPanelResponse} result Server response containing the created gallery edit URL.

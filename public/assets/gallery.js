@@ -131,7 +131,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20261231-adaptive-resource-budget-v2';
+} from './gallery-modules/admin-operations.js?v=20270101-admin-panel-cleanup';
 
 /**
  * Runs a setup callback after the DOM is ready.
