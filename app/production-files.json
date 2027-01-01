@@ -3281,7 +3281,6 @@
         "tests/support/release_draft_assets_scenarios.mjs",
         "tests/support/release_draft_retirement_scenarios.mjs",
         "tests/support/release_lifecycle_fixture.mjs",
-        "tests/support/retained_capacity_476_fixture.mjs",
         "tests/support/runtime_module_fixture.php",
         "tests/support/security_schema_policy_dispatch_fixture.php",
         "tests/support/session_contention.php",
