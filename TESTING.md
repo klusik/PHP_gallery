@@ -466,6 +466,11 @@ No missing child, duplicate, malformed report or SKIP qualifies required
 coverage. Keep restart/capture/capacity dispatch scopes distinct.
 [CI platform owner map](docs/CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map).
 
+The installed live-update report records the authenticated candidate Setup's
+fixed PE version through the updater backend. Each journey also records the
+backend's absent and active observations of the fixture-owned launcher before
+launch and when its Qt window is visible.
+
 For native Windows split, require complete canonical `QtBackendTests` ID
 coverage over eight contiguous chunks, exact segment size/subset and whole
 other classes, matching source/base/attempt, and exact disjoint union. Linux

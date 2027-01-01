@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import closing
 from typing import TypeVar
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -44,7 +45,7 @@ from uploader.gallery_catalogue_cache import (
 from uploader.gallery_media_cache import GalleryMediaCache, MEDIA_CACHE_MAX_BYTES
 from uploader.models import ActivityEvent, ImportJob, JsonValue
 from uploader.update_incidents import read_setup_refusal, read_update_incidents
-from uploader.update_helper import FORCE_QUIT_EXIT_CODE, SHUTDOWN_POLL_SECONDS
+from uploader.update_helper import FORCE_QUIT_EXIT_CODE, SHUTDOWN_POLL_SECONDS, WindowsBackend
 from uploader.state_store import (
     JobStateStore, _ACTIVITY_HISTORY_MAX_BYTES,
     _ACTIVITY_HISTORY_MAX_EVENTS, _ACTIVITY_HISTORY_SCHEMA_VERSION,
@@ -1249,7 +1250,8 @@ def _exercise_live_update(
         digest (str): Expected target SHA-256 from the checked build descriptor.
         work (Path): Private installation, profile and feed scratch root.
         trace (list[str]): Reached milestones retained even if a later step fails.
-        diagnosis (dict[str, JsonValue]): Report fields for the actual case lifecycle.
+        diagnosis (dict[str, JsonValue]): Report fields for the actual case lifecycle,
+            including the production process probe before launch and with a visible window.
         hold (bool): Map a same-install launcher and hold its main thread so the
             actual standalone Qt helper must offer Force Quit.
         allow_legacy_refusal (bool): Admit a separately proven first-hop failure
@@ -1259,6 +1261,7 @@ def _exercise_live_update(
             profile and restart outcomes. Proven first-hop probe refusal is
             returned with a distinct status and its allowlisted reason.
     Raises:
+        OSError: The native backend cannot verify the isolated process state.
         RuntimeError: A mandatory lifecycle, identity or profile check fails.
     """
     work.mkdir(parents=True)
@@ -1310,6 +1313,11 @@ def _exercise_live_update(
             )
         trace.append('fixture-https-verified')
         initial_metadata = feed.metadata_requests
+        with closing(WindowsBackend()) as backend:
+            running_before_launch = backend.target_running(str(executable))
+        diagnosis['target_running_before_launch'] = running_before_launch
+        if running_before_launch:
+            raise RuntimeError('The fixture target is already running before its owned launch.')
         launched = subprocess.Popen(
             [str(executable)], cwd=install, env=app_environment,
         )
@@ -1320,6 +1328,11 @@ def _exercise_live_update(
                 'The normal launcher did not open a visible Qt process.',
             )
             trace.append('original-window-visible')
+            with closing(WindowsBackend()) as backend:
+                running_with_window = backend.target_running(str(executable))
+            diagnosis['target_running_with_window'] = running_with_window
+            if not running_with_window:
+                raise RuntimeError('The native probe did not see the owned visible Qt process.')
             if hold:
                 # Run the unrelated app normally so Setup can verify its path.
                 shutil.copytree(install, other_image.parent)
@@ -1487,9 +1500,18 @@ def qualify_live_updates(
         api_token (str): GitHub token confined to public metadata reads.
         results (dict[str, JsonValue]): Report output retained even on later failure.
     Returns:
-        None: Appends actual first-hop, graceful and Force Quit evidence.
+        None: Appends fixed Setup PE version and actual first-hop, graceful and
+            Force Quit evidence.
+    Raises:
+        OSError: The native backend cannot read the candidate Setup version.
+        RuntimeError: An authenticated installer or actual update journey fails verification.
     """
     target_digest = _verified_descriptor(target_setup, target_version)
+    with closing(WindowsBackend()) as backend:
+        fixed_pe_version = backend.version(str(target_setup))
+    results['target_setup_fixed_pe_version'] = fixed_pe_version
+    if fixed_pe_version != target_version:
+        raise RuntimeError('The authenticated candidate Setup fixed PE version does not match.')
     successor_digest = _verified_descriptor(successor_setup, successor_version)
     published = work / 'published' / COMMON_SETUP_NAME_TEMPLATE.format(version=PUBLIC_LIVE_VERSION)
     size, recorded_digest = fetch_public_release_asset(
