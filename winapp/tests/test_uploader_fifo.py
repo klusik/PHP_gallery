@@ -16,7 +16,9 @@ import queue
 import tempfile
 import threading
 import time
+import traceback
 import unittest
+from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -27,11 +29,12 @@ from watcher_test_support import load_main_module
 from uploader.models import JsonValue, PhotoUploadIdentity
 from uploader import http_transport
 from uploader.linking import LinkingError, LinkingResponseError
-from uploader.linked_upload import UploadPipelineLease
+from uploader.linked_upload import UploadPipelineLease, _FileSegment
 from uploader.watcher import state as watcher_state
 from uploader import discovery as watch_discovery
 from uploader.watcher.queue import (
-    WATCH_QUEUE_RETRY_SECONDS, WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchSource, observe_watch_source,
+    WATCH_QUEUE_RETRY_SECONDS, WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchQueueItem,
+    WatchSource, observe_watch_source,
 )
 from uploader.watcher.health import WatchHealthCondition
 from uploader.watcher.workers import watcher as watcher_worker
@@ -48,6 +51,13 @@ FIFO_FIXTURE_WAIT_SECONDS = 3.0
 # Rationale: A distinct timestamp per helper call is structural fixture data,
 # not a retry or scheduling delay.
 CAPTURE_FIXTURE_STEP_SECONDS = 0.1
+
+# Purpose: Retain the first consumer step's last observations on assertion failure.
+# Type: int. Units: event records. Scope: one synthetic two-source retry test.
+# Consumers: test_temporarily_unavailable_original_waits_for_monotonic_retry.
+# Rationale: Retain source checks, a verified read and the complete ordinary
+# head transition through acknowledgement while bounding unexpected activity.
+FIFO_RETRY_FAILURE_HISTORY_LIMIT = 12
 
 # Purpose: Keep event polling responsive while bounded worker publication completes.
 # Type: float. Units: seconds. Scope: Force Stop event-consumption regression only.
@@ -708,23 +718,207 @@ class UploaderFifoTests(unittest.TestCase):
             None: No later request starts while the original is unavailable
                 or its exact monotonic deadline remains pending.
         """
+        self._assert_temporarily_unavailable_source_retries(observe_watch_source)
+
+    def test_temporarily_unavailable_original_diagnostic_identifies_capture_time_tie(self) -> None:
+        """Check the emitted assertion when the native capture clocks tie.
+
+        Returns:
+            None: The failure still identifies the original assertion and now
+                explains selection of the later role without private fixture data.
+        """
+        capture_time = self.now
+
+        def observe_equal_birth(path: Path, first_seen: float) -> WatchSource:
+            """Model equal Windows birth times while keeping actual file identity.
+
+            Args:
+                path (Path): Fixture-owned real file admitted by the queue.
+                first_seen (float): Original distinct fixture observation time.
+            Returns:
+                WatchSource: Real source observation with a tied native-order clock.
+            """
+            return replace(observe_watch_source(path, first_seen), born_at=capture_time,
+                           captured_at=capture_time, clock='birth')
+
+        with self.assertRaises(AssertionError) as failure:
+            self._assert_temporarily_unavailable_source_retries(observe_equal_birth)
+        output = ''.join(traceback.format_exception_only(failure.exception))
+        primary, marker, explanation = output.partition(
+            'first _consume_head expected original retry_wait/source',
+        )
+        self.assertIn(
+            "AssertionError: Tuples differ: ('retry_wait', 'source') != ('observed', 'discovery')",
+            primary,
+        )
+        self.assertTrue(marker)
+        self.assertRegex(explanation, r"\('later', 'birth', [^,]+, 0\.0, 0\.0\)")
+        self.assertIn("('later', 1, 'acknowledged', 'upload', 0)", explanation)
+        self.assertIn("('source_read', 'later', 'completed')", explanation)
+        self.assertNotIn(str(self.root), output)
+        self.assertNotIn(repr(str(self.root))[1:-1], output)
+        self.assertNotIn(self.worker.config.api_key, output)
+
+    def _assert_temporarily_unavailable_source_retries(
+        self, observe: Callable[[Path, float], WatchSource],
+    ) -> None:
+        """Exercise source unavailability with the selected acquisition clock.
+
+        Args:
+            observe (Callable[[Path, float], WatchSource]): Obtain the original
+                and later queue observations in that order.
+        Returns:
+            None: The consumer retains the original until its exact retry time.
+        Raises:
+            AssertionError: A source, queue or retry invariant fails.
+        """
         source = self.create('unavailable.png')
         later = self.create('later.png')
-        self.worker._queue.reconcile([
-            observe_watch_source(source, self.births[source.name]),
-            observe_watch_source(later, self.births[later.name]),
-        ])
+        roles = {source: 'original', later: 'later'}
+        journal = self.worker._queue
+        observations = [
+            observe(source, self.births[source.name]),
+            observe(later, self.births[later.name]),
+        ]
+        admitted = journal.reconcile(observations)
+        before = journal.items()
         ticks = [watcher_worker.time.monotonic()]
         watcher_worker.time.monotonic = lambda: ticks[0]
         endpoint = self.worker.config.gallery_url
         is_file = Path.is_file
-        with mock.patch.object(
-            Path, 'is_file', autospec=True, side_effect=lambda path: path != source and is_file(path),
+        read_source = watcher_worker.read_verified_linked_source
+        update = journal.update
+        classify = self.worker._handle_watch_failure
+        history: deque[tuple[JsonValue, ...]] = deque(maxlen=FIFO_RETRY_FAILURE_HISTORY_LIMIT)
+
+        def check(path: Path) -> bool:
+            """Apply the existing unavailable-source simulation and record the result.
+
+            Args:
+                path (Path): Exact source checked by the production consumer.
+            Returns:
+                bool: False for the fixture's original, otherwise the real file check.
+            Raises:
+                OSError: The real file check raised before classifying a source.
+            """
+            source_role = roles.get(path, 'other')
+            try:
+                available = path != source and is_file(path)
+            except OSError as failure:
+                history.append(('is_file_error', source_role, type(failure).__name__))
+                raise
+            history.append(('is_file', source_role, available, self.worker._recovery_gate.locked()))
+            return available
+
+        def verify(snapshot: _FileSegment) -> str:
+            """Observe whether the production verified source read completes.
+
+            Args:
+                snapshot (_FileSegment): Already admitted production file segment.
+            Returns:
+                str: Original SHA-256 from the production reader, omitted from diagnostics.
+            Raises:
+                OSError: The original source could not be read.
+            """
+            source_role = roles.get(snapshot.path, 'other')
+            history.append(('source_read', source_role, 'started'))
+            digest = read_source(snapshot)
+            history.append(('source_read', source_role, 'completed'))
+            return digest
+
+        def advance(item: WatchQueueItem, **changes: JsonValue) -> WatchQueueItem:
+            """Record a successfully persisted consumer decision.
+
+            Args:
+                item (WatchQueueItem): Durable head supplied by the production consumer.
+                **changes (JsonValue): Requested queue transition delegated verbatim.
+            Returns:
+                WatchQueueItem: Published head record from the real journal.
+            """
+            updated = update(item, **changes)
+            history.append(('transition', roles.get(Path(item.source.path), 'other'), item.sequence,
+                            item.state, item.phase, updated.state, updated.phase, updated.attempts))
+            return updated
+
+        def classify_failure(item: WatchQueueItem, failure: Exception | None, phase: str) -> None:
+            """Record the safe error category passed to the actual failure classifier.
+
+            Args:
+                item (WatchQueueItem): Exact head owning the failure.
+                failure (Exception | None): Failure whose message and payload are omitted.
+                phase (str): Production processing phase sent for classification.
+            Returns:
+                None: Delegates the original error and phase to the real consumer.
+            """
+            history.append(('classify_failure', roles.get(Path(item.source.path), 'other'), phase,
+                            type(failure).__name__,
+                            failure.errno if isinstance(failure, OSError) else None,
+                            getattr(failure, 'winerror', None) if isinstance(failure, OSError) else None))
+            classify(item, failure, phase)
+
+        with (
+            mock.patch.object(Path, 'is_file', new=check),
+            mock.patch.object(watcher_worker, 'read_verified_linked_source', new=verify),
+            mock.patch.object(journal, 'update', new=advance),
+            mock.patch.object(self.worker, '_handle_watch_failure', new=classify_failure),
         ):
+            step_started = time.perf_counter()
             self.worker._consume_head(self.folder, endpoint)
-        head = self.worker._queue.head()
-        assert head is not None
-        self.assertEqual(('retry_wait', 'source'), (head.state, head.phase))
+            step_elapsed = time.perf_counter() - step_started
+        head = journal.head()
+
+        def diagnostic() -> str:
+            """Explain only the expected original's first retry-boundary assertion.
+
+            Returns:
+                str: Bounded fixture roles, relative clocks, queue and synchronization evidence.
+            """
+            origin = observations[0]
+            discovery = [
+                (roles.get(Path(item.path), 'other'), item.clock, item.first_seen - origin.first_seen,
+                 item.born_at - origin.born_at, item.captured_at - origin.captured_at)
+                for item in observations
+            ]
+            after = journal.items()[:FIFO_RETRY_FAILURE_HISTORY_LIMIT]
+            queues = [
+                [(roles.get(Path(item.source.path), 'other'), item.sequence, item.state, item.phase, item.attempts)
+                 for item in rows]
+                for rows in (before[:FIFO_RETRY_FAILURE_HISTORY_LIMIT], after)
+            ]
+            deadlines = self.worker._retry_monotonic_deadlines
+            retry_wait = [(item.sequence, deadlines[item.item_id] - ticks[0])
+                          for item in after if item.item_id in deadlines]
+            pending = self.worker._pending_transport
+            return (
+                'first _consume_head expected original retry_wait/source\n'
+                f'reconcile admitted={admitted} scan_generation={journal.scan_generation} '
+                f'reconciliation_deferred={journal.reconciliation_deferred} '
+                f'discovery(role,clock,seen_delta,birth_delta,capture_delta)={discovery}\n'
+                f'queue before/after(role,sequence,state,phase,attempts)={queues}\n'
+                f'execution history(is_file includes recovery gate held)={list(history)} '
+                f'fixture requests={[stage for stage, _ in self.trace[:FIFO_RETRY_FAILURE_HISTORY_LIMIT]]}\n'
+                f'worker_alive={self.worker.is_alive()} '
+                f'recovery_gate_locked={self.worker._recovery_gate.locked()} '
+                f'stop_requested={self.worker.stop_event.is_set()} '
+                f'pause_requested={self.worker._update_pause_requested()} '
+                f'force_finish_requested={self.worker._force_finish_requested.is_set()} '
+                f'transport_pending={pending is not None and not pending.is_set()} '
+                f'consumer_progress={self.worker._consumer_progress_phase} '
+                f'real_step_elapsed_seconds={step_elapsed:.6f} '
+                f'live_retry_remaining_seconds(sequence,delay)={retry_wait}'
+            )
+
+        try:
+            assert head is not None
+            self.assertEqual(('retry_wait', 'source'), (head.state, head.phase))
+        except AssertionError as failure:
+            try:
+                failure.add_note(diagnostic())
+            except Exception as diagnostic_error:  # noqa: BLE001
+                failure.add_note(
+                    'First consumer step diagnostic unavailable: ' + type(diagnostic_error).__name__,
+                )
+            raise
         self.now = head.next_retry_at + INVENTORY_RETRY_AFTER_FIXTURE_SECONDS
         self.worker._consume_head(self.folder, endpoint)
         self.assertEqual([], self.trace)
