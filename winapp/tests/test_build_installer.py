@@ -14,6 +14,7 @@
 """Verify installer publication and cleanup without downloading build tools."""
 
 import importlib.util
+from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError
 import hashlib
 import io
@@ -38,10 +39,161 @@ SPEC = importlib.util.spec_from_file_location(
 BUILD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILD)
 import qt_installer_tools as INSTALLER_TOOLS
+import qualify_installer_updates as QUALIFICATION
 
 
 class InstallerBuildTests(unittest.TestCase):
     """A failed tool must never publish a partial installer or retain staging."""
+
+    def test_historical_helper_failure_retains_owned_partial_evidence(self) -> None:
+        """Publish raw and wrapped native errors with partial, private evidence.
+
+        Returns:
+            None: The installed report remains FAIL and links the bounded artifact
+                without exposing exception paths or mutating unrelated processes.
+        """
+        for operation in ("stage-frozen-predecessor-helper-runtime", "launch-owned-frozen-helper"):
+            with self.subTest(operation=operation):
+                self._assert_historical_helper_failure(operation)
+
+    def _assert_historical_helper_failure(self, operation: str) -> None:
+        """Verify the exact evidence and side effects of one controlled failure.
+
+        Args:
+            operation (str): Fixed staging or launch operation that receives the error.
+        Returns:
+            None: Preserves a direct or wrapped access denial and completed setup facts.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            installed, local, roaming = (root / name for name in ("installed", "local", "roaming"))
+            installed.mkdir()
+            local.mkdir()
+            roaming.mkdir()
+            launcher = installed / "PHPGalleryUploader.exe"
+            setup = root / "PHPGalleryUploader-2.5.1-Setup.exe"
+            launcher_bytes = b"fixture launcher"
+            setup_bytes = b"fixture setup"
+            launcher.write_bytes(launcher_bytes)
+            setup.write_bytes(setup_bytes)
+            report_path = root / "evidence" / "report.json"
+            source_sha = "a" * 40
+            private_text = "fixture-secret-never-retained"
+            denied = PermissionError(13, private_text, str(launcher))
+            denied.winerror = 5
+            cleanup_denied = PermissionError(13, private_text, str(setup))
+            cleanup_denied.winerror = 32
+            staging_failure = operation == "stage-frozen-predecessor-helper-runtime"
+
+            def failing_journey(
+                target_setup: Path, version: str, work: Path,
+                evidence: list[dict[str, str]], diagnostic_directory: Path, *,
+                historical_diagnostics: INSTALLER_TOOLS.FrozenHelperDiagnostics,
+            ) -> None:
+                """Drive the frozen-helper runner up to a refused staging or launch operation.
+
+                Args:
+                    target_setup (Path): Fixture candidate Setup file.
+                    version (str): Requested candidate application version.
+                    work (Path): Private owner of both profiles and the installed path.
+                    evidence (list[dict[str, str]]): Mutable rows in this report.
+                    diagnostic_directory (Path): Existing startup evidence directory path.
+                    historical_diagnostics (INSTALLER_TOOLS.FrozenHelperDiagnostics): Production operation recorder.
+                Returns:
+                    None: Always raises the injected access denial.
+                """
+                self.assertEqual(root, work)
+                self.assertEqual(report_path.parent / "startup-diagnostics", diagnostic_directory)
+                evidence.append({
+                    "name": "published-2-2-1-helper", "status": "RUNNING", "detail": "fixture",
+                })
+                INSTALLER_TOOLS.exercise_frozen_update_helper(
+                    launcher, "2.2.1", target_setup, version,
+                    {"APPDATA": str(roaming), "LOCALAPPDATA": str(local)},
+                    work, diagnostics=historical_diagnostics,
+                )
+
+            arguments = [
+                "qualify_installer_updates.py", "--target-installer", str(setup),
+                "--target-version", "2.5.1", "--source-sha", source_sha,
+                "--work", str(root), "--report", str(report_path),
+            ]
+            windows = mock.Mock(wraps=INSTALLER_TOOLS.os)
+            windows.name = "nt"
+            with (
+                mock.patch.object(sys, "argv", arguments),
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+                mock.patch.dict(QUALIFICATION.os.environ, {
+                    "GITHUB_ACTIONS": "true", "PHP_GALLERY_ISSUE_445_CANDIDATE": source_sha,
+                    "PHP_GALLERY_RELEASE_API_TOKEN": private_text,
+                }),
+                mock.patch.object(QUALIFICATION, "qualify_updates", side_effect=failing_journey),
+                mock.patch.object(INSTALLER_TOOLS, "os", windows),
+                mock.patch.object(INSTALLER_TOOLS, "installed_product_version", side_effect=("2.2.1", "2.5.1")),
+                mock.patch.object(INSTALLER_TOOLS, "_process_image_rows", side_effect=((), cleanup_denied)),
+                mock.patch.object(
+                    INSTALLER_TOOLS, "stage_update_helper_runtime",
+                    side_effect=denied if staging_failure else None,
+                ) as stage,
+                mock.patch.object(INSTALLER_TOOLS.subprocess, "Popen", side_effect=denied) as launch,
+                mock.patch.object(INSTALLER_TOOLS, "request_window_close") as close,
+            ):
+                self.assertEqual(1, QUALIFICATION.main())
+            stage.assert_called_once()
+            if staging_failure:
+                launch.assert_not_called()
+            else:
+                launch.assert_called_once()
+            close.assert_not_called()
+            self.assertEqual(launcher_bytes, launcher.read_bytes())
+            self.assertEqual(setup_bytes, setup.read_bytes())
+            original = report_path.read_text(encoding="utf-8")
+            report = json.loads(original)
+            self.assertEqual("FAIL", report["status"])
+            self.assertEqual(
+                "PermissionError" if staging_failure else "RuntimeError",
+                report["scenarios"][0]["detail"],
+            )
+            self.assertEqual("FAIL", report["scenarios"][0]["status"])
+            self.assertEqual(5, report["reported_predecessor"]["failure_winerror"])
+            artifact = report["reported_predecessor"]["failure_diagnostics"]
+            snapshot = report_path.with_name(artifact).read_text(encoding="utf-8")
+            for output in (original, snapshot, stderr.getvalue()):
+                self.assertNotIn(private_text, output)
+                self.assertNotIn(str(root), output)
+                self.assertNotIn(json.dumps(str(root))[1:-1], output)
+            self.assertLessEqual(len(snapshot.encode("utf-8")), QUALIFICATION.HISTORICAL_FAILURE_MAX_BYTES)
+            failure = json.loads(snapshot)
+            self.assertEqual("FAIL", failure["status"])
+            self.assertEqual(source_sha, failure["source_sha"])
+            self.assertEqual(report["target_setup_sha256"], failure["target_setup_sha256"])
+            self.assertEqual(operation, failure["operation"])
+            self.assertEqual(operation, failure["operations"][-1]["operation"])
+            self.assertTrue(failure["failed_at_utc"].endswith("Z"))
+            self.assertEqual(timezone.utc, datetime.fromisoformat(failure["failed_at_utc"]).tzinfo)
+            self.assertGreaterEqual(failure["elapsed_seconds"], failure["operations"][-1]["elapsed_seconds"])
+            self.assertEqual({"predecessor_process_count": 0}, failure["owned_process"])
+            setup_evidence = {"source_bytes": len(setup_bytes), "staged_copy_verified": True}
+            chain = failure["exception_chain"]
+            original_error = chain[-1]
+            if staging_failure:
+                self.assertEqual(1, len(chain))
+                self.assertEqual("primary", original_error["relation"])
+                self.assertNotIn("cleanup_error", failure)
+            else:
+                setup_evidence.update({"helper_runtime_staged": True, "helper_ticket_written": True})
+                self.assertEqual(2, len(chain))
+                self.assertEqual("RuntimeError", chain[0]["exception_type"])
+                self.assertEqual("cause", original_error["relation"])
+                self.assertEqual(32, failure["cleanup_error"]["winerror"])
+                self.assertEqual(
+                    "probe-owned-candidate-processes-for-cleanup", failure["cleanup_error"]["operation"],
+                )
+            self.assertEqual(setup_evidence, failure["owned_setup"])
+            self.assertEqual("PermissionError", original_error["exception_type"])
+            self.assertEqual(5, original_error["winerror"])
+            self.assertEqual(13, original_error["errno"])
+            self.assertIn("exercise_frozen_update_helper", [row["function"] for row in original_error["frames"]])
 
     def test_retired_tk_payload_names(self) -> None:
         """Reject legacy native files and resource directories without Qt false positives.

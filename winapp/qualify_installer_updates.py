@@ -21,14 +21,16 @@ import stat
 import subprocess
 import sys
 import time
+from collections import deque
 from collections.abc import Callable
 from contextlib import closing
+from traceback import walk_tb
 from typing import TypeVar
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from qt_installer_tools import (
-    INSTALLED_SMOKE_SECONDS, PREDECESSOR_QT_CHILD_OPTION,
+    FrozenHelperDiagnostics, INSTALLED_SMOKE_SECONDS, PREDECESSOR_QT_CHILD_OPTION,
     PREDECESSOR_QT_STARTUP_DIRECTORY, exercise_frozen_update_helper,
     _process_image_rows, install_setup, installed_product_version,
     installed_window, observe_qt_start, request_window_close,
@@ -47,7 +49,7 @@ from uploader.models import ActivityEvent, ImportJob, JsonValue
 from uploader.update_incidents import read_setup_refusal, read_update_incidents
 from uploader.update_helper import FORCE_QUIT_EXIT_CODE, SHUTDOWN_POLL_SECONDS, WindowsBackend
 from uploader.state_store import (
-    JobStateStore, _ACTIVITY_HISTORY_MAX_BYTES,
+    JobStateStore, atomic_write_json, _ACTIVITY_HISTORY_MAX_BYTES,
     _ACTIVITY_HISTORY_MAX_EVENTS, _ACTIVITY_HISTORY_SCHEMA_VERSION,
     _is_valid_activity_row, _reject_mode_history_constant,
     _strict_mode_history_float, _strict_mode_history_object,
@@ -99,6 +101,20 @@ HTTP_TIMEOUT_SECONDS = 45
 RELEASE_METADATA_MAX_BYTES = 4 * 1024 * 1024
 PUBLIC_ONEDIR_MAX_BYTES = 64 * 1024 * 1024
 QUALIFICATION_REPORT_MAX_BYTES = 16 * 1024
+# Purpose: Keep historical failure detail independent of the installed report's size cap.
+# Type: int. Units: UTF-8 bytes. Scope: one failed 2.2.1 qualifier artifact.
+# Consumers: main. Rationale: Fits fixed phase records and bounded traceback metadata.
+HISTORICAL_FAILURE_MAX_BYTES = 8 * 1024
+# Purpose: Preserve the failing operation, its immediate cause and any nested context.
+# Type: int. Units: exceptions. Scope: one historical qualifier exception chain.
+# Consumers: _historical_exception_chain. Rationale: Bound the retained causality stack.
+HISTORICAL_EXCEPTION_DEPTH = 4
+# Purpose: Retain the immediate caller and the failing statement for each exception.
+# Type: int. Units: stack frames. Scope: one serialized exception.
+# Consumers: _historical_exception_chain. Rationale: Omit remote caller boilerplate.
+HISTORICAL_EXCEPTION_FRAMES = 4
+# Linked from the installed report and retained by its existing artifact owner.
+HISTORICAL_FAILURE_FILE = "historical-2.2.1-failure.json"
 # Purpose: Bound native UI Automation polling for the real updater journey.
 # Type: int. Units: seconds. Scope: one Windows qualification interaction.
 # Consumers: NativeUpdateUi. Rationale: fail promptly on a missing UI surface.
@@ -801,7 +817,8 @@ def _assert_durable_profile_preserved(
 
 def qualify_updates(
     target_installer: Path, target_version: str, work: Path,
-    evidence: list[dict[str, str]], diagnostic_directory: Path,
+    evidence: list[dict[str, str]], diagnostic_directory: Path, *,
+    historical_diagnostics: FrozenHelperDiagnostics | None = None,
 ) -> tuple[tuple[int, str], tuple[int, str]]:
     """Upgrade two authenticated published Qt installations in place.
 
@@ -815,6 +832,8 @@ def qualify_updates(
         work (Path): New private directory for installers, profiles and logs.
         evidence (list[dict[str, str]]): Mutable scenario results for the report.
         diagnostic_directory (Path): Retained native startup evidence directory.
+        historical_diagnostics (FrozenHelperDiagnostics | None): Optional
+            failure-time observation of the published 2.2.1 journey.
     Returns:
         tuple[tuple[int, str], tuple[int, str]]: Tuples of verified Setup bytes
             and SHA-256 digest, for the historical baseline then WinApp 2.2.1.
@@ -985,13 +1004,14 @@ def qualify_updates(
     vault.delete(issuer, account)
     reported = _qualify_reported_predecessor(
         target_installer, target_version, work, evidence, api_token,
+        historical_diagnostics if historical_diagnostics is not None else FrozenHelperDiagnostics(),
     )
     return (size, digest), reported
 
 
 def _qualify_reported_predecessor(
     target_installer: Path, target_version: str, work: Path,
-    evidence: list[dict[str, str]], api_token: str,
+    evidence: list[dict[str, str]], api_token: str, diagnostics: FrozenHelperDiagnostics,
 ) -> tuple[int, str]:
     """Verify the shipped 2.2.1 helper upgrade in a second path and profile.
 
@@ -1001,6 +1021,7 @@ def _qualify_reported_predecessor(
         work (Path): Private directory for separate installation and profile.
         evidence (list[dict[str, str]]): Mutable rows with name, status and detail.
         api_token (str): Token for release and tag metadata in this repository.
+        diagnostics (FrozenHelperDiagnostics): Operation and owned process observations.
     Returns:
         tuple[int, str]: Verified bytes and SHA-256 digest of the 2.2.1 Setup.
     """
@@ -1030,12 +1051,15 @@ def _qualify_reported_predecessor(
         f"{size_221} bytes sha256={digest_221}",
     )
     install_221 = work / "installed-qt-2.2.1"
+    diagnostics.mark("install-authenticated-2.2.1-predecessor")
     _run_setup(predecessor_221, install_221, work / "predecessor-2.2.1-setup")
     executable_221 = install_221 / "PHPGalleryUploader.exe"
+    diagnostics.mark("read-installed-2.2.1-launcher-pe-version")
     if (installed_product_version(executable_221)
             != PUBLIC_STALE_SLOT_ONEDIR_VERSION):
         raise RuntimeError("Published 2.2.1 predecessor installed with an unexpected version.")
 
+    diagnostics.mark("prepare-owned-2.2.1-profile-fixture")
     roaming_221 = work / "roaming-2.2.1"
     local_221 = work / "local-2.2.1"
     roaming_221.mkdir()
@@ -1055,6 +1079,7 @@ def _qualify_reported_predecessor(
     save_ui_language(profile_221, "en")
     before_221 = _snapshot_durable_profile_state(profile_221, local_profile_221)
 
+    diagnostics.mark("seed-owned-2.2.1-stale-runtime-fixture")
     stale_runtime_221 = install_221 / "_internal.winapp-previous"
     stale_platforms_221 = stale_runtime_221 / "PySide6" / "plugins" / "platforms"
     stale_styles_221 = stale_runtime_221 / "PySide6" / "plugins" / "styles"
@@ -1079,19 +1104,21 @@ def _qualify_reported_predecessor(
     )
     exercise_frozen_update_helper(
         executable_221, PUBLIC_STALE_SLOT_ONEDIR_VERSION, target_installer,
-        target_version, environment_221, work,
+        target_version, environment_221, work, diagnostics=diagnostics,
     )
     _mark_evidence(
         evidence, "published-2-2-1-helper", "PASS",
         f"Frozen 2.2.1 helper ran Setup successfully. Installed {target_version} "
         "reached its visible Qt window and closed normally.",
     )
+    diagnostics.mark("verify-retained-owned-2.2.1-runtime-and-sentinels")
     retained_221 = sorted(install_221.glob("_internal.winapp-previous-retained-*"))
     if len(retained_221) != 1 or (install_221 / "_internal.winapp-previous").exists():
         raise RuntimeError("The 2.2.1 upgrade did not retain stale residue in one archive slot.")
     if any((retained_221[0] / path).read_bytes() != payload
            for path, payload in stale_files_221.items()):
         raise RuntimeError("The 2.2.1 upgrade changed stale Qt sentinel bytes.")
+    diagnostics.mark("verify-preserved-owned-2.2.1-profile-fixture")
     _assert_durable_profile_preserved(before_221, profile_221, local_profile_221)
     state_221 = JobStateStore(profile_221 / "upload_state.json")
     media_221 = GalleryMediaCache(
@@ -1550,6 +1577,87 @@ def qualify_live_updates(
         raise RuntimeError('Live Windows qualification failed: ' + ', '.join(failed) + '.')
 
 
+def _historical_exception_chain(error: Exception) -> list[dict[str, JsonValue]]:
+    """Keep the original native error and stack without exception text or paths.
+
+    Args:
+        error (Exception): Failure from the private historical fixture.
+    Returns:
+        list[dict[str, JsonValue]]: Ordered exception type, relationship, numeric
+            error or exit codes, and final file basenames, statement line numbers
+            and functions. Arguments, locals, source text and raw messages are omitted.
+    """
+    records: list[dict[str, JsonValue]] = []
+    seen: set[int] = set()
+    current: BaseException | None = error
+    relation = "primary"
+    while (
+        current is not None and len(records) < HISTORICAL_EXCEPTION_DEPTH and id(current) not in seen
+    ):
+        seen.add(id(current))
+        frames = deque(walk_tb(current.__traceback__), maxlen=HISTORICAL_EXCEPTION_FRAMES)
+        record: dict[str, JsonValue] = {
+            "relation": relation,
+            "exception_type": type(current).__name__,
+            "frames": [
+                {
+                    "file": Path(frame.f_code.co_filename).name,
+                    "function": frame.f_code.co_name,
+                    "line": line,
+                }
+                for frame, line in frames
+            ],
+        }
+        for field in ("winerror", "errno", "returncode"):
+            code = getattr(current, field, None)
+            if type(code) is int:
+                record[field] = code
+        records.append(record)
+        if current.__cause__ is not None:
+            current, relation = current.__cause__, "cause"
+        else:
+            relation = "suppressed-context" if current.__suppress_context__ else "context"
+            current = current.__context__
+    return records
+
+
+def _retain_historical_failure(
+    path: Path, identity: dict[str, JsonValue], diagnostics: FrozenHelperDiagnostics,
+    exception_chain: list[dict[str, JsonValue]],
+) -> None:
+    """Write bounded evidence for a failed historical run beside its installed report.
+
+    Args:
+        path (Path): Owned diagnostic artifact beside the installed report.
+        identity (dict[str, JsonValue]): Exact source, candidate setup and predecessor identities.
+        diagnostics (FrozenHelperDiagnostics): Fixed phase labels and observed process fields.
+        exception_chain (list[dict[str, JsonValue]]): Safe original exception and cause records.
+    Returns:
+        None: Publishes one JSON artifact without reading or touching any process.
+    Raises:
+        OSError: Artifact publication failed.
+        ValueError: Artifact exceeds the retained diagnostic size limit.
+    """
+    failed_at = diagnostics.failed
+    started_at = diagnostics.started
+    payload: dict[str, JsonValue] = {
+        "schema_version": 1,
+        "status": "FAIL",
+        **identity,
+        "operation": diagnostics.operations[-1]["operation"],
+        "failed_at_utc": diagnostics.failed_utc,
+        "elapsed_seconds": None if started_at is None or failed_at is None else failed_at - started_at,
+        "operations": [*diagnostics.operations],
+        "owned_process": diagnostics.process,
+        "owned_setup": diagnostics.setup,
+        "exception_chain": [*exception_chain],
+    }
+    if diagnostics.cleanup_failure is not None:
+        operation, cleanup = diagnostics.cleanup_failure
+        payload["cleanup_error"] = {"operation": operation, **_historical_exception_chain(cleanup)[0]}
+    atomic_write_json(path, payload, max_bytes=HISTORICAL_FAILURE_MAX_BYTES)
+
+
 def main() -> int:
     """Run the hosted Qt in-place update qualification and retain its report.
 
@@ -1594,9 +1702,12 @@ def main() -> int:
         "startup_diagnostics": [],
     }
     status = 1
+    target_setup_digest: str | None = None
+    historical_diagnostics = FrozenHelperDiagnostics()
     try:
         with arguments.target_installer.open("rb") as setup:
-            report["target_setup_sha256"] = hashlib.file_digest(setup, "sha256").hexdigest()
+            target_setup_digest = hashlib.file_digest(setup, "sha256").hexdigest()
+            report["target_setup_sha256"] = target_setup_digest
         if arguments.successor_installer is not None:
             build_source = os.environ.get('PHP_GALLERY_FROZEN_UPDATE_BUILD_SHA', arguments.source_sha)
             build_run = os.environ.get('PHP_GALLERY_FROZEN_UPDATE_BUILD_RUN', '')
@@ -1615,6 +1726,7 @@ def main() -> int:
         (size, digest), (reported_size, reported_digest) = qualify_updates(
             arguments.target_installer, arguments.target_version, arguments.work, evidence,
             arguments.report.parent / "startup-diagnostics",
+            historical_diagnostics=historical_diagnostics,
         )
         predecessor["size"] = size
         predecessor["sha256"] = digest
@@ -1625,7 +1737,42 @@ def main() -> int:
         report["status"] = "PASS"
         status = 0
     except Exception as exc:
-        print("Installed Qt update qualification failed: " + str(exc), file=sys.stderr)
+        if historical_diagnostics.operations:
+            if historical_diagnostics.failed is None:
+                historical_diagnostics.capture_failure_time()
+            chain = _historical_exception_chain(exc)
+            winerror = next((row["winerror"] for row in chain if "winerror" in row), None)
+            if winerror is not None:
+                reported_predecessor["failure_winerror"] = winerror
+            operation = historical_diagnostics.operations[-1]["operation"]
+            print(
+                f"Installed Qt update qualification failed in {operation}: {type(exc).__name__}"
+                + (f" (WinError {winerror})." if winerror is not None else "."),
+                file=sys.stderr,
+            )
+            try:
+                arguments.report.parent.mkdir(parents=True, exist_ok=True)
+                _retain_historical_failure(
+                    arguments.report.with_name(HISTORICAL_FAILURE_FILE),
+                    {
+                        "source_sha": arguments.source_sha,
+                        "target_version": arguments.target_version,
+                        "target_setup_sha256": target_setup_digest,
+                        "verified_predecessor": {
+                            **reported_predecessor,
+                            "sha256": PUBLIC_STALE_SLOT_ONEDIR_SHA256,
+                            "size": PUBLIC_STALE_SLOT_ONEDIR_SIZE,
+                        },
+                    },
+                    historical_diagnostics,
+                    chain,
+                )
+                reported_predecessor["failure_diagnostics"] = HISTORICAL_FAILURE_FILE
+            except Exception as retention_error:
+                reported_predecessor["failure_diagnostics_error"] = type(retention_error).__name__
+                reported_predecessor["failure_operation"] = operation
+        else:
+            print("Installed Qt update qualification failed: " + str(exc), file=sys.stderr)
         report["status"] = "FAIL"
         running = [row for row in evidence if row["status"] == "RUNNING"]
         for row in running:

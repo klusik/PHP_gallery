@@ -12,6 +12,7 @@
 
 import ctypes
 from ctypes import wintypes
+from datetime import datetime, timezone
 import hashlib
 from importlib.metadata import distribution
 import json
@@ -40,6 +41,7 @@ from uploader.app_linking import ROLLING_UPLOAD_SCOPE
 from uploader.config import APP_PROFILE_NAME
 from uploader.diagnostics import redact_text
 from uploader.flight_jobs import SessionPlan
+from uploader.models import JsonValue
 from uploader.qt_startup import (
     QT_CHILD_OPTION, QT_STARTUP_DIRECTORY, QT_STARTUP_POLL_SECONDS,
     QT_STARTUP_RESPONSE,
@@ -580,10 +582,51 @@ def _window_title(pid: int) -> str:
     return title.value[:max(0, length)]
 
 
+class FrozenHelperDiagnostics:
+    """Keep process observations and fixed operation names for a failed fixture."""
+
+    def __init__(self) -> None:
+        """Start an empty observation without reading any process or local file.
+
+        Returns:
+            None: Allocates memory for the fixture's known phases.
+        """
+        self.started: float | None = None
+        self.failed: float | None = None
+        self.failed_utc: str | None = None
+        self.operations: list[dict[str, JsonValue]] = []
+        self.process: dict[str, JsonValue] = {}
+        self.setup: dict[str, JsonValue] = {}
+        self.cleanup_failure: tuple[str, Exception] | None = None
+
+    def mark(self, operation: str) -> None:
+        """Record one static operation label immediately before its attempt.
+
+        Args:
+            operation (str): Fixed label identifying the operation and its owned object.
+        Returns:
+            None: Records monotonic elapsed seconds without emitting output.
+        """
+        now = time.monotonic()
+        if self.started is None:
+            self.started = now
+        self.operations.append({'operation': operation, 'elapsed_seconds': now - self.started})
+
+    def capture_failure_time(self) -> None:
+        """Record both clocks when the first qualification failure reaches its owner.
+
+        Returns:
+            None: Records an elapsed time endpoint and its UTC correlation timestamp.
+        """
+        self.failed = time.monotonic()
+        self.failed_utc = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
 def exercise_frozen_update_helper(
     installed_executable: Path, predecessor_version: str,
     candidate_setup: Path, target_version: str,
-    environment: dict[str, str], work: Path,
+    environment: dict[str, str], work: Path, *,
+    diagnostics: FrozenHelperDiagnostics | None = None,
 ) -> None:
     """Run an installed predecessor's real helper through an isolated update.
 
@@ -606,6 +649,8 @@ def exercise_frozen_update_helper(
             APPDATA and LOCALAPPDATA roots beneath the work directory.
         work (Path): Existing qualification root containing the isolated
             installation and APPDATA/LOCALAPPDATA fixture profiles.
+        diagnostics (FrozenHelperDiagnostics | None): Optional memory-only
+            phase and owned process observations for a failure report.
     Returns:
         None: The exact helper completed Setup, relaunched the verified
             installation and the candidate process closed normally.
@@ -616,6 +661,8 @@ def exercise_frozen_update_helper(
             failed its bounded verification.
         ValueError: Inputs are not confined to the disposable work directory.
     """
+    observed = diagnostics if diagnostics is not None else FrozenHelperDiagnostics()
+    observed.mark('validate-disposable-setup-launcher-and-profile-paths')
     if os.name != 'nt':
         raise RuntimeError('Frozen helper compatibility requires Windows.')
     root = Path(work).resolve()
@@ -635,34 +682,49 @@ def exercise_frozen_update_helper(
     for name in ('APPDATA', 'LOCALAPPDATA'):
         if not Path(environment[name]).resolve().is_relative_to(root):
             raise ValueError('Frozen helper profile escapes the qualification root.')
+    observed.mark('read-installed-predecessor-pe-version')
     if installed_product_version(executable) != predecessor_version:
         raise RuntimeError('The registered predecessor version does not match.')
+    observed.mark('read-candidate-setup-pe-version')
     if installed_product_version(setup) != target_version:
         raise RuntimeError('The candidate setup version does not match.')
-    if _process_image_rows(executable):
+    observed.mark('probe-installed-predecessor-process-absence')
+    existing_pids = _process_image_rows(executable)
+    observed.process['predecessor_process_count'] = len(existing_pids)
+    if existing_pids:
         raise RuntimeError('The disposable predecessor is already running.')
 
     helper_environment = dict(environment)
     helper_environment['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
     session_id = uuid4().hex
     updates = Path(helper_environment['LOCALAPPDATA']) / APP_PROFILE_NAME / 'updates'
+    observed.mark('create-owned-updates-directory')
     updates.mkdir(parents=True, exist_ok=True)
     session = updates / session_id
+    observed.mark('create-owned-update-session-directory')
     session.mkdir()
     setup_copy = session / 'setup.exe'
+    observed.mark('read-source-setup-size-and-hash')
     setup_size = setup.stat().st_size
+    observed.setup['source_bytes'] = setup_size
     if not 0 < setup_size <= FROZEN_HELPER_SETUP_MAX_BYTES:
         raise RuntimeError('The candidate setup exceeds the frozen helper ticket bound.')
     with setup.open('rb') as source:
         digest = hashlib.file_digest(source, 'sha256').hexdigest()
+    observed.mark('copy-setup-to-owned-session')
     shutil.copyfile(setup, setup_copy)
+    observed.mark('verify-owned-staged-setup-bytes')
     with setup_copy.open('rb') as staged:
         staged_digest = hashlib.file_digest(staged, 'sha256').hexdigest()
     if setup_copy.stat().st_size != setup_size or staged_digest != digest:
         raise RuntimeError('The staged candidate setup changed during copying.')
+    observed.setup['staged_copy_verified'] = True
     helper_path = session / 'helper.exe'
+    observed.mark('stage-frozen-predecessor-helper-runtime')
     stage_update_helper_runtime(executable, helper_path)
+    observed.setup['helper_runtime_staged'] = True
     ticket_path = session / 'ticket.json'
+    observed.mark('write-owned-helper-ticket')
     ticket_path.write_text(json.dumps({
         'session_id': session_id,
         'target_version': target_version,
@@ -673,10 +735,12 @@ def exercise_frozen_update_helper(
         'schema': 1,
         'resume_capture': False,
     }), encoding='utf-8')
+    observed.setup['helper_ticket_written'] = True
 
     helper_process: subprocess.Popen[bytes] | None = None
     closed_normally = False
     try:
+        observed.mark('launch-owned-frozen-helper')
         try:
             helper_process = subprocess.Popen(
                 [str(helper_path), '--self-update-helper', str(ticket_path)],
@@ -688,18 +752,26 @@ def exercise_frozen_update_helper(
             raise RuntimeError(
                 'The exact frozen predecessor helper could not be started.'
             ) from error
+        observed.process['helper_pid'] = helper_process.pid
         deadline = time.monotonic() + FROZEN_HELPER_UPDATE_SECONDS
         ready = session / 'ready'
         completed = session / 'completed'
+        observed.mark('wait-for-owned-helper-ready-marker')
         while not ready.is_file() and time.monotonic() < deadline:
-            if helper_process.poll() is not None:
+            exit_code = helper_process.poll()
+            observed.process['helper_last_observed_exit_code'] = exit_code
+            if exit_code is not None:
                 raise RuntimeError('The frozen predecessor helper exited before readiness.')
             time.sleep(FROZEN_HELPER_POLL_SECONDS)
         if not ready.is_file():
             raise RuntimeError('The frozen predecessor helper readiness timed out.')
+        observed.mark('write-owned-helper-proceed-marker')
         (session / 'proceed').write_text('1', encoding='ascii')
+        observed.mark('wait-for-owned-helper-completed-marker')
         while not completed.is_file() and time.monotonic() < deadline:
-            if helper_process.poll() is not None:
+            exit_code = helper_process.poll()
+            observed.process['helper_last_observed_exit_code'] = exit_code
+            if exit_code is not None:
                 raise RuntimeError('The frozen predecessor helper exited before completion.')
             time.sleep(FROZEN_HELPER_POLL_SECONDS)
         if not completed.is_file():
@@ -708,30 +780,40 @@ def exercise_frozen_update_helper(
             FROZEN_HELPER_POLL_SECONDS,
             min(FROZEN_HELPER_DIALOG_GRACE_SECONDS, deadline - time.monotonic()),
         )
+        observed.mark('wait-for-owned-helper-normal-exit')
         try:
             helper_exit = helper_process.wait(timeout=remaining)
         except subprocess.TimeoutExpired:
+            observed.mark('request-owned-helper-dialog-close')
             request_window_close(helper_process.pid)
+            observed.mark('wait-for-owned-helper-exit-after-close')
             helper_exit = helper_process.wait(
                 timeout=max(
                     FROZEN_HELPER_POLL_SECONDS, deadline - time.monotonic(),
                 ),
             )
+        observed.process['helper_last_observed_exit_code'] = helper_exit
         if helper_exit != 0:
+            observed.mark('read-owned-setup-refusal-log')
             refusal = read_setup_refusal(session / 'setup.log')
+            observed.setup['refusal'] = refusal
             if refusal:
                 raise RuntimeError(f'The frozen helper reached a Setup refusal: {refusal}.')
             raise RuntimeError(
                 f'The frozen predecessor helper exited with code {helper_exit}.'
             )
+        observed.mark('read-replaced-launcher-pe-version')
         if installed_product_version(executable) != target_version:
             raise RuntimeError('The frozen helper did not install the candidate version.')
 
         visible_pid: int | None = None
         title_deadline = min(deadline, time.monotonic() + INSTALLED_SMOKE_SECONDS)
+        observed.mark('observe-replaced-launcher-and-owned-qt-window')
         while time.monotonic() < title_deadline:
             candidate_pids = set(_process_image_rows(executable))
+            observed.process['candidate_last_observed_process_count'] = len(candidate_pids)
             for pid in sorted(candidate_pids):
+                observed.process['candidate_last_window_query_pid'] = pid
                 if _window_title(pid) == f'PHP Gallery uploader {target_version}':
                     visible_pid = pid
                     break
@@ -740,37 +822,56 @@ def exercise_frozen_update_helper(
             time.sleep(FROZEN_HELPER_POLL_SECONDS)
         if visible_pid is None:
             raise RuntimeError('The candidate Qt process did not reach its visible window.')
+        observed.process['candidate_visible_window_pid'] = visible_pid
+        observed.mark('request-owned-candidate-window-close')
         if not request_window_close(visible_pid):
             raise RuntimeError('The owned candidate window rejected normal close.')
+        observed.mark('wait-for-owned-candidate-process-exit')
         while time.monotonic() < deadline:
             candidate_pids = set(_process_image_rows(executable))
+            observed.process['candidate_last_observed_process_count'] = len(candidate_pids)
             if not candidate_pids:
                 closed_normally = True
                 break
             time.sleep(FROZEN_HELPER_POLL_SECONDS)
         if not closed_normally:
             raise RuntimeError('The candidate process tree did not close normally.')
+    except Exception:
+        observed.capture_failure_time()
+        raise
     finally:
         if not closed_normally:
-            cleanup_deadline = (
-                time.monotonic() + FROZEN_HELPER_DIALOG_GRACE_SECONDS
-            )
-            while time.monotonic() < cleanup_deadline:
-                try:
-                    current_pids = set(_process_image_rows(executable))
-                except OSError:
-                    break
-                if not current_pids:
-                    break
-                for pid in current_pids:
-                    request_window_close(pid)
-                time.sleep(FROZEN_HELPER_POLL_SECONDS)
-            if helper_process is not None and helper_process.poll() is None:
-                request_window_close(helper_process.pid)
-                try:
-                    helper_process.wait(timeout=FROZEN_HELPER_DIALOG_GRACE_SECONDS)
-                except subprocess.TimeoutExpired:
-                    pass
+            cleanup_operation = 'probe-owned-candidate-processes-for-cleanup'
+            try:
+                cleanup_deadline = (
+                    time.monotonic() + FROZEN_HELPER_DIALOG_GRACE_SECONDS
+                )
+                while time.monotonic() < cleanup_deadline:
+                    cleanup_operation = 'probe-owned-candidate-processes-for-cleanup'
+                    try:
+                        current_pids = set(_process_image_rows(executable))
+                    except OSError as cleanup_error:
+                        observed.cleanup_failure = (cleanup_operation, cleanup_error)
+                        break
+                    if not current_pids:
+                        break
+                    cleanup_operation = 'request-owned-candidate-close-during-cleanup'
+                    for pid in current_pids:
+                        request_window_close(pid)
+                    time.sleep(FROZEN_HELPER_POLL_SECONDS)
+                cleanup_operation = 'probe-owned-helper-exit-during-cleanup'
+                if helper_process is not None and helper_process.poll() is None:
+                    cleanup_operation = 'request-owned-helper-close-during-cleanup'
+                    request_window_close(helper_process.pid)
+                    cleanup_operation = 'wait-for-owned-helper-exit-during-cleanup'
+                    try:
+                        helper_process.wait(timeout=FROZEN_HELPER_DIALOG_GRACE_SECONDS)
+                    except subprocess.TimeoutExpired as cleanup_error:
+                        observed.cleanup_failure = (cleanup_operation, cleanup_error)
+            except Exception as cleanup_error:
+                if observed.failed is None:
+                    raise
+                observed.cleanup_failure = (cleanup_operation, cleanup_error)
 
 
 def observe_qt_start(

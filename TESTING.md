@@ -470,6 +470,12 @@ The installed live-update report records the authenticated candidate Setup's
 fixed PE version through the updater backend. Each journey also records the
 backend's absent and active observations of the fixture-owned launcher before
 launch and when its Qt window is visible.
+For a failed historical 2.2.1 upgrade, follow the installed report's
+`reported_predecessor.failure_diagnostics` link to the last attempted operation,
+failure UTC time, preceding milestones, owned setup and process observations,
+and the native error chain.
+Require separate evidence before attributing an access error to a lock or
+permissions policy.
 
 For native Windows split, require complete canonical `QtBackendTests` ID
 coverage over eight contiguous chunks, exact segment size/subset and whole
