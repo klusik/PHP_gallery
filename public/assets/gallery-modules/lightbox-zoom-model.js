@@ -506,63 +506,6 @@ export function zoomLightboxStateAtPhotoAnchor(state, requestedScale, anchor, me
 }
 
 /**
- * Change scale around an anchor measured against the image rectangle the browser
- * is actually rendering. This avoids drift when the zoom surface has already
- * grown beyond its 100% fitted box or when fullscreen letterboxing is present.
- *
- * @param {{scale?: number, translateX?: number, translateY?: number}} state Current state.
- * @param {number} requestedScale Requested target scale.
- * @param {{x?: number, y?: number}} anchor Stage-relative pointer or pinch midpoint.
- * @param {{viewportWidth?: number, viewportHeight?: number, imageWidth?: number, imageHeight?: number, panViewportWidth?: number, panViewportHeight?: number}} metrics Measured 100% geometry.
- * @param {{left?: number, top?: number, width?: number, height?: number}} renderedImageRect Current image rectangle relative to the stage.
- * @return {{scale: number, translateX: number, translateY: number}} Anchored bounded state.
- */
-export function zoomLightboxStateAtRenderedAnchor(state, requestedScale, anchor, metrics, renderedImageRect) {
-    const current = normalizeLightboxZoomState(state, metrics);
-    const scale = clampLightboxZoomScale(requestedScale);
-    if (scale <= LIGHTBOX_ZOOM_MIN_SCALE) {
-        return createLightboxZoomState();
-    }
-
-    const viewportWidth = Math.max(0, Number(metrics?.viewportWidth) || 0);
-    const viewportHeight = Math.max(0, Number(metrics?.viewportHeight) || 0);
-    const baseImageWidth = Math.max(0, Number(metrics?.imageWidth) || 0);
-    const baseImageHeight = Math.max(0, Number(metrics?.imageHeight) || 0);
-    const anchorX = Number.isFinite(Number(anchor?.x)) ? Number(anchor.x) : viewportWidth / 2;
-    const anchorY = Number.isFinite(Number(anchor?.y)) ? Number(anchor.y) : viewportHeight / 2;
-    const renderedWidth = Math.max(0, Number(renderedImageRect?.width) || 0);
-    const renderedHeight = Math.max(0, Number(renderedImageRect?.height) || 0);
-    const renderedLeft = Number(renderedImageRect?.left);
-    const renderedTop = Number(renderedImageRect?.top);
-
-    if (
-        !viewportWidth
-        || !viewportHeight
-        || !baseImageWidth
-        || !baseImageHeight
-        || !renderedWidth
-        || !renderedHeight
-        || !Number.isFinite(renderedLeft)
-        || !Number.isFinite(renderedTop)
-    ) {
-        return zoomLightboxStateAtAnchor(current, scale, {x: anchorX, y: anchorY}, metrics);
-    }
-
-    const imageFractionX = clampLightboxZoomValue((anchorX - renderedLeft) / renderedWidth, 0, 1);
-    const imageFractionY = clampLightboxZoomValue((anchorY - renderedTop) / renderedHeight, 0, 1);
-    const nextWidth = baseImageWidth * scale;
-    const nextHeight = baseImageHeight * scale;
-    const desiredCenterX = anchorX + (0.5 - imageFractionX) * nextWidth;
-    const desiredCenterY = anchorY + (0.5 - imageFractionY) * nextHeight;
-
-    return normalizeLightboxZoomState({
-        scale,
-        translateX: desiredCenterX - viewportWidth / 2,
-        translateY: desiredCenterY - viewportHeight / 2,
-    }, metrics);
-}
-
-/**
  * Apply a relative pan delta to a zoomed lightbox state.
  *
  * @param {{scale?: number, translateX?: number, translateY?: number}} state Current state.

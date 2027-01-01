@@ -135,7 +135,6 @@ lightbox_zoom_integration_assert(
         )
         && str_contains($lightboxSource, 'lightboxZoomStateForAnchor(')
         && str_contains($zoomModelSource, 'zoomLightboxStateAtPhotoAnchor')
-        && str_contains($lightboxSource, 'currentLightboxRenderedImageRect()')
         && substr_count($lightboxSource, 'currentLightboxZoomPointerAnchor()')
             >= 5,
     'Wheel and discrete zoom must preserve the photo point under the latest meaningful cursor position using canonical fitted-photo geometry.',
@@ -210,15 +209,15 @@ foreach ([
 lightbox_zoom_integration_assert(
     str_contains(
         $publicEntrypointSource,
-        'lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2',
+        'lightbox-deferred.js?v=20270101-photo-anchor-v1',
     )
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2',
+            'lightbox-deferred.js?v=20270101-photo-anchor-v1',
         )
         && str_contains(
             $mountedPanelSource,
-            'lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2',
+            'lightbox-deferred.js?v=20270101-photo-anchor-v1',
         ),
     'Public entrypoints and mounted panel refresh must share the same deferred lightbox module.',
 );

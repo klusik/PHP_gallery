@@ -109,7 +109,7 @@ import { setupVoteForms } from './gallery-modules/votes.js?v=20260512-lightbox-v
 import { setupViewerFavourites } from './gallery-modules/viewer-favourites.js?v=20260818-viewer-favourites-v1-20261203-r1';
 import { setupGalleryDownload } from './gallery-modules/gallery-download.js?v=20261214-ui-download-v1';
 import { setupAdminBulkSelection, setupGalleryBulkDeleteConfirmation, setupImageBulkDeleteConfirmation, setupImageBulkMoveFields, setupThumbnailCacheDeleteConfirmation } from './gallery-modules/admin-bulk-actions.js?v=20261214-stage5-editor-r1';
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20270101-photo-anchor-v1';
 import { setupQuickPhotoTags } from './gallery-modules/quick-photo-tags.js?v=20261220-stage5-adoption-v1';
 import {
     setupAdminGalleryFilters,
@@ -131,7 +131,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20270101-admin-panel-cleanup';
+} from './gallery-modules/admin-operations.js?v=20270101-photo-anchor-v1';
 
 /**
  * Runs a setup callback after the DOM is ready.

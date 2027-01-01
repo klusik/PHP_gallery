@@ -97,10 +97,8 @@ import {
     normalizeLightboxZoomQualityCandidates,
     panLightboxZoomState,
     selectLightboxZoomQualityCandidate,
-    zoomLightboxStateAtAnchor,
     zoomLightboxStateAtPhotoAnchor,
-    zoomLightboxStateAtRenderedAnchor,
-} from './lightbox-zoom-model.js?v=20261029-content-fit-v4-20261203-r1';
+} from './lightbox-zoom-model.js?v=20270101-photo-anchor-v1';
 
 import {
     galleryPresentationOptions, GALLERY_PRESENTATION_SPEEDS,
@@ -5078,59 +5076,6 @@ export function setupGalleryLightbox() {
             lightboxZoomAnimationTimer = 0;
             overlay.classList.remove('is-zoom-animating');
         }, LIGHTBOX_ZOOM_ANIMATION_DURATION_MILLISECONDS);
-    }
-
-    /**
-     * Measure the current rendered image rectangle in stage-relative coordinates.
-     *
-     * The DOM rectangle is authoritative once the zoom frame has grown or moved.
-     * Reusing only the original fitted dimensions would make successive cursor
-     * zoom steps drift toward a corner because the anchor would be resolved in an
-     * outdated coordinate system.
-     *
-     * @return {{left:number,top:number,width:number,height:number}|null} Rendered image rectangle relative to the stage.
-     */
-    function currentLightboxRenderedImageRect() {
-        if (!(stageLink instanceof HTMLElement) || !(image instanceof HTMLImageElement)) {
-            return null;
-        }
-        const stageRect = stageLink.getBoundingClientRect();
-        const imageRect = (zoomSurface || image).getBoundingClientRect();
-        if (!stageRect.width || !stageRect.height || !imageRect.width || !imageRect.height) {
-            return null;
-        }
-        return {
-            left: imageRect.left - stageRect.left,
-            top: imageRect.top - stageRect.top,
-            width: imageRect.width,
-            height: imageRect.height,
-        };
-    }
-
-    /**
-     * Resolve a requested scale against the image rectangle that is visible now.
-     *
-     * @param {number} scale Requested scale.
-     * @param {{x?: number, y?: number}|null} anchor Stage-relative cursor anchor.
-     * @param {{viewportWidth:number,viewportHeight:number,imageWidth:number,imageHeight:number,panViewportWidth?:number,panViewportHeight?:number}} metrics Current 100% zoom metrics.
-     * @return {{scale:number,translateX:number,translateY:number}} Anchored bounded state.
-     */
-    function lightboxZoomStateForRenderedAnchor(scale, anchor, metrics) {
-        const resolvedAnchor = anchor || {
-            x: metrics.viewportWidth / 2,
-            y: metrics.viewportHeight / 2,
-        };
-        const renderedImageRect = currentLightboxRenderedImageRect();
-        if (!renderedImageRect) {
-            return zoomLightboxStateAtAnchor(lightboxZoomState, scale, resolvedAnchor, metrics);
-        }
-        return zoomLightboxStateAtRenderedAnchor(
-            lightboxZoomState,
-            scale,
-            resolvedAnchor,
-            metrics,
-            renderedImageRect,
-        );
     }
 
     /**

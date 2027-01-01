@@ -67,7 +67,7 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
 </div>
 <script type="module">
     import {setupGalleryLightbox, teardownGalleryLightbox}
-        from '../../public/assets/gallery-modules/lightbox.js?v=20261231-adaptive-resource-budget-v2';
+        from '../../public/assets/gallery-modules/lightbox.js?v=20270101-photo-anchor-v1';
 
     // Bound asynchronous fixture checkpoints, independently of slideshow speed.
     // Type: number. Units: milliseconds. Scope: one fixture checkpoint.
@@ -486,6 +486,56 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
     }
 
     /**
+     * Exercise anchored wheel zoom in fullscreen, where pan bounds follow the fitted photo.
+     * @returns {Promise<void>} Checks the same photo point after the animation settles.
+     */
+    async function checkRapidPointerZoom() {
+        const stage = viewer.querySelector('[data-lightbox-stage]');
+        const surface = stage.querySelector('[data-lightbox-zoom-surface]');
+        const control = viewer.querySelector('[data-lightbox-action="zoom-in"]');
+        const initial = surface.getBoundingClientRect();
+        // Type: number. Units: fraction of displayed photo size. Scope: this probe.
+        // Consumers: cursor coordinates. Rationale: exercise an off-center
+        // point on both axes with room for bounded pan at every tested scale.
+        const anchorOffset = 0.125;
+        const clientX = Math.round(initial.left + initial.width * (0.5 + anchorOffset));
+        const clientY = Math.round(initial.top + initial.height * (0.5 - anchorOffset));
+        stage.dispatchEvent(new PointerEvent('pointermove', {clientX, clientY}));
+        control.click();
+        const firstTargetWidth = Number.parseFloat(surface.style.width);
+        const firstTargetHeight = Number.parseFloat(surface.style.height);
+        const animated = surface.getBoundingClientRect();
+        check(animated.width < firstTargetWidth && animated.height < firstTargetHeight,
+            'the next zoom inputs must run while the photo is still resizing on both axes');
+
+        // Type: number. Units: CSS pixels of wheel delta. Scope: this probe.
+        // Consumers: the Ctrl+wheel listener. Rationale: grow the photo without
+        // reaching the maximum scale before the final button step.
+        const wheelDelta = -100;
+        const wheel = new WheelEvent('wheel', {
+            clientX, clientY, ctrlKey: true, deltaY: wheelDelta, cancelable: true,
+        });
+        stage.dispatchEvent(wheel);
+        const wheelTargetWidth = Number.parseFloat(surface.style.width);
+        check(wheel.defaultPrevented && wheelTargetWidth > firstTargetWidth,
+            'Ctrl+wheel must zoom the photo at the stage under the pointer');
+        control.click();
+        check(Number.parseFloat(surface.style.width) > wheelTargetWidth,
+            'the next button step must increase the wheel zoom');
+        await waitFor(() => !viewer.classList.contains('is-zoom-animating'));
+
+        const settled = surface.getBoundingClientRect();
+        // Type: number. Units: CSS pixels. Scope: final anchor comparison.
+        // Consumers: both axis checks. Rationale: admit subpixel layout rounding.
+        const anchorTolerance = 1;
+        const correctedX = settled.left + (clientX - initial.left) / initial.width * settled.width;
+        const correctedY = settled.top + (clientY - initial.top) / initial.height * settled.height;
+        check(Math.abs(correctedX - clientX) <= anchorTolerance
+            && Math.abs(correctedY - clientY) <= anchorTolerance,
+            `rapid wheel/button zoom must retain the photo point under the cursor: ${correctedX - clientX}, ${correctedY - clientY}`);
+    }
+
+    /**
      * Hold a screenshot checkpoint until the browser driver or a person advances it.
      * @param {HTMLButtonElement} advance Visible fixture-only continuation control.
      * @param {string} phase Unique covered/stable checkpoint identity.
@@ -726,6 +776,12 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
             viewer.querySelector('[data-lightbox-action="fullscreen"]').click();
             await waitFor(() => viewer.classList.contains('is-css-fullscreen'));
             checkFit(4 / 3);
+            // Fullscreen bounds are based on the fitted photo. At narrow widths,
+            // the normal stage may still constrain one axis of a partly zoomed crop.
+            viewer.querySelector('[data-lightbox-action="zoom-reset"]').click();
+            await waitFor(() => !viewer.classList.contains('is-zoom-animating'));
+            check(!viewer.classList.contains('is-zoomed'), 'fullscreen zoom probe must start at the fitted scale');
+            await checkRapidPointerZoom();
             check(canvasReads.length === readsBefore, 'toggle/zoom/fullscreen must not resample');
             await openCard(cards[1]);
             checkFit(1280 / 540);

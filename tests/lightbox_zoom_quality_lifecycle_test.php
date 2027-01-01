@@ -370,14 +370,14 @@ lightbox_zoom_quality_lifecycle_assert(
     'Teardown, navigation, and close must invalidate pending quality work.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2')
+    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20270101-photo-anchor-v1')
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261231-adaptive-resource-budget-v2',
+            'lightbox-deferred.js?v=20270101-photo-anchor-v1',
         )
         && str_contains(
             $lightboxSource,
-            'lightbox-zoom-model.js?v=20261029-content-fit-v4-20261203-r1',
+            'lightbox-zoom-model.js?v=20270101-photo-anchor-v1',
         ),
     'All public lightbox module paths must invalidate stale browser caches together.',
 );
