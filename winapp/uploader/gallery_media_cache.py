@@ -13,16 +13,21 @@
 """Quota-managed media cache with optional hashed gallery retention areas."""
 
 import hashlib
-import sqlite3
 import os
 import re
+import sqlite3
 import stat
 import struct
 import tempfile
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
+from traceback import walk_tb
+
+from .models import JsonValue
 from .thumbnail_cache_index import ThumbnailCacheIndex
 
 if os.name == 'nt':
@@ -211,6 +216,114 @@ class PhotoCacheReceipt:
     file_info: os.stat_result
     etag: str
     mime: str
+
+
+# Purpose: Bound the safe exception evidence for one thumbnail write attempt.
+# Type: int. Units: exception links and frames per link, respectively.
+# Scope: one writer result. Consumers: CacheWriteDiagnostic.error.
+# Rationale: Retain the origin and a short wrapped I/O chain without raw output.
+_CACHE_DIAGNOSTIC_LINKS, _CACHE_DIAGNOSTIC_FRAMES = 3, 5
+
+
+class CacheWriteDiagnostic:
+    """Collect opt-in write progress without retaining media or cache identities."""
+
+    def __init__(self) -> None:
+        """Create one attempt record for one caller.
+
+        Returns:
+            None: Initializes bounded, unpublished observations.
+        """
+        self.started_ns = time.monotonic_ns()
+        self.process_lock_ns: int | None = None
+        self.file_lock_ns: int | None = None
+        self.phase = 'validate_input'
+        self.expected_bytes: int | None = None
+        self.destination: Path | None = None
+        self.temporary: Path | None = None
+        self.files: dict[str, JsonValue] = {}
+        self.file_errors: dict[str, OSError] = {}
+        self.primary: BaseException | None = None
+        self.cleanup: dict[str, BaseException] = {}
+        self.finished_ns: int | None = None
+        self.finished_utc: float | None = None
+
+    @staticmethod
+    def error(error: BaseException) -> list[dict[str, JsonValue]]:
+        """Project original error codes and bounded frames without error text.
+
+        Args:
+            error (BaseException): Original raised exception.
+        Returns:
+            list[dict[str, JsonValue]]: Safe primary and linked exception facts.
+        """
+        records: list[dict[str, JsonValue]] = []
+        current: BaseException | None = error
+        relation = 'primary'
+        while current is not None and len(records) < _CACHE_DIAGNOSTIC_LINKS:
+            frames = deque(walk_tb(current.__traceback__), maxlen=_CACHE_DIAGNOSTIC_FRAMES)
+            record: dict[str, JsonValue] = {
+                'type': type(current).__name__, 'relation': relation,
+                'frames': [{'file': Path(frame.f_code.co_filename).name,
+                            'function': frame.f_code.co_name, 'line': line}
+                           for frame, line in frames],
+            }
+            for key in ('errno', 'winerror', 'sqlite_errorcode'):
+                value = getattr(current, key, None)
+                if type(value) is int:
+                    record[key] = value
+            records.append(record)
+            if current.__cause__ is not None:
+                relation, current = 'cause', current.__cause__
+            else:
+                relation = 'suppressed_context' if current.__suppress_context__ else 'context'
+                current = current.__context__
+        return records
+
+    def snapshot_files(self) -> None:
+        """Observe owned file metadata without opening the files or listing paths.
+
+        Returns:
+            None: Records presence, regular-file status and size at failure.
+        """
+        for role, path in (('temporary', self.temporary), ('destination', self.destination)):
+            if path is None:
+                self.files[role] = {'state': 'not_assigned'}
+                continue
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                self.files[role] = {'state': 'absent'}
+            except OSError as error:
+                self.file_errors[role] = error
+            else:
+                self.files[role] = {'state': 'present', 'regular': stat.S_ISREG(info.st_mode),
+                                    'size_bytes': info.st_size}
+
+    def report(self) -> dict[str, JsonValue]:
+        """Render a safe snapshot for the existing unittest failure report.
+
+        Returns:
+            dict[str, JsonValue]: Failed stage, worker, lock, file and error facts.
+        """
+        files = {
+            **self.files,
+            **{role: {'state': 'unavailable', 'error': self.error(error)}
+               for role, error in self.file_errors.items()},
+        }
+        end = self.finished_ns if self.finished_ns is not None else time.monotonic_ns()
+        finished_utc = self.finished_utc if self.finished_utc is not None else time.time()
+        return {
+            'phase': self.phase, 'pid': os.getpid(), 'thread_id': threading.get_native_id(),
+            'utc': datetime.fromtimestamp(finished_utc, timezone.utc).isoformat(),
+            'started_monotonic_ns': self.started_ns,
+            'elapsed_ns': end - self.started_ns,
+            'process_lock_monotonic_ns': self.process_lock_ns,
+            'file_lock_monotonic_ns': self.file_lock_ns,
+            'expected_bytes': self.expected_bytes, 'files': files,
+            'exception': self.error(self.primary) if self.primary is not None else [],
+            'cleanup': {phase: self.error(error) for phase, error in self.cleanup.items()},
+        }
 
 
 class GalleryMediaCache:
@@ -1148,6 +1261,7 @@ class GalleryMediaCache:
         now: int | None = None, *, gallery_key: str | None = None,
         receipts: list[PhotoCacheReceipt] | None = None,
         bypass_on_lock_contention: bool = False,
+        diagnostic: CacheWriteDiagnostic | None = None,
     ) -> bool:
         """Atomically retain one opt-in response using its active cache policy.
 
@@ -1163,6 +1277,8 @@ class GalleryMediaCache:
                 file witnesses captured before releasing the mutation lock.
             bypass_on_lock_contention (bool): Skip optional cache publication
                 rather than wait when a foreground access finds it busy.
+            diagnostic (CacheWriteDiagnostic | None): Optional single-attempt
+                observer for a caller-owned failure report.
 
         Returns:
             bool: True when the entry was atomically stored.
@@ -1183,6 +1299,8 @@ class GalleryMediaCache:
             return False
         if type(bypass_on_lock_contention) is not bool:
             return False
+        if diagnostic is not None:
+            diagnostic.phase = 'process_lock'
         acquired = _CACHE_WRITE_LOCK.acquire(
             blocking=not bypass_on_lock_contention,
         )
@@ -1190,28 +1308,50 @@ class GalleryMediaCache:
             return False
         try:
             with _CACHE_WRITE_LOCK:
+                if diagnostic is not None:
+                    diagnostic.process_lock_ns = time.monotonic_ns()
+                    diagnostic.phase = 'cache_directory'
                 self._ensure_directory()
+                if diagnostic is not None:
+                    diagnostic.phase = 'lock_file_open'
                 lock_path = self._directory / '.media-lock'
                 if self._path_is_reparse(lock_path):
                     return False
                 with lock_path.open('a+b') as lock:
+                    if diagnostic is not None:
+                        diagnostic.phase = 'cross_process_lock'
                     if os.name == 'nt':
                         lock.seek(0)
                         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, _CACHE_LOCK_SPAN)
                     else:
                         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if diagnostic is not None:
+                        diagnostic.file_lock_ns = time.monotonic_ns()
+                        diagnostic.phase = 'retention_policy'
                     # Closing the file releases the lock, including on a failed write.
                     pinned_key = (
                         gallery_key if gallery_key is not None
                         and self._gallery_is_pinned(gallery_key) else None
                     )
-                    return self._write_locked(
+                    stored = self._write_locked(
                         key, body, mime, etag, now, pinned_key, receipts=receipts,
+                        diagnostic=diagnostic,
                     )
-        except (OSError, ValueError, struct.error, sqlite3.Error):
+                    if diagnostic is not None and stored:
+                        diagnostic.phase = 'lock_file_close'
+                    return stored
+        except (OSError, ValueError, struct.error, sqlite3.Error) as error:
+            if diagnostic is not None:
+                if diagnostic.primary is None:
+                    diagnostic.primary = error
+                elif error is not diagnostic.primary and error is not diagnostic.cleanup.get('index_close'):
+                    diagnostic.cleanup['lock_file_close'] = error
             return False
         finally:
             _CACHE_WRITE_LOCK.release()
+            if diagnostic is not None:
+                diagnostic.finished_ns = time.monotonic_ns()
+                diagnostic.finished_utc = time.time()
 
     def _write_locked(
         self, key: str, body: bytes, mime: str, etag: str,
@@ -1219,6 +1359,7 @@ class GalleryMediaCache:
         pool_thumbnail: bool | None = None,
         protected_keys: frozenset[str] = frozenset(),
         receipts: list[PhotoCacheReceipt] | None = None,
+        diagnostic: CacheWriteDiagnostic | None = None,
     ) -> bool:
         """Atomically replace an ordinary or gallery-retained cache object.
 
@@ -1235,6 +1376,7 @@ class GalleryMediaCache:
             protected_keys (frozenset[str]): Pool keys which eviction must keep.
             receipts (list[PhotoCacheReceipt] | None): Optional confirmed file
                 witnesses; receives no receipt after a failed publication.
+            diagnostic (CacheWriteDiagnostic | None): Optional attempt observer.
 
         Returns:
             bool: True when the complete cache object was committed.
@@ -1243,30 +1385,45 @@ class GalleryMediaCache:
         thumbnail_pool = (
             self._thumbnail_pool if pool_thumbnail is None else pool_thumbnail
         )
+        if diagnostic is not None:
+            diagnostic.phase = 'pool_directory'
         if gallery_key is None and thumbnail_pool:
             try:
                 self._ensure_pool_directory(True)
-            except OSError:
+            except OSError as error:
+                if diagnostic is not None:
+                    diagnostic.primary = error
                 return False
+        if diagnostic is not None:
+            diagnostic.phase = 'encode_header'
         header = _CACHE_HEADER.pack(
             _CACHE_MAGIC, current, _MIME_TO_CODE[mime], etag[1:-1].encode('ascii'),
         )
+        if diagnostic is not None:
+            diagnostic.expected_bytes = len(header) + len(body)
+            diagnostic.phase = 'retained_directory'
         if gallery_key is None:
+            if diagnostic is not None:
+                diagnostic.destination = self._pool_entry_path(key, thumbnail_pool)
+                diagnostic.phase = 'quota_admission'
             try:
                 admitted = self._make_room(
                     key, len(header) + len(body),
                     pool_thumbnail=thumbnail_pool,
-                    protected_keys=protected_keys,
+                    protected_keys=protected_keys, diagnostic=diagnostic,
                 )
-            except BaseException:
+            except BaseException as error:
+                if diagnostic is not None:
+                    diagnostic.primary = error
+                    diagnostic.snapshot_files()
                 if self._pending_thumbnail_index is not None:
-                    self._pending_thumbnail_index.close()
-                    self._pending_thumbnail_index = None
+                    self._close_write_index(diagnostic)
                 raise
             if not admitted:
+                if diagnostic is not None:
+                    diagnostic.snapshot_files()
                 if self._pending_thumbnail_index is not None:
-                    self._pending_thumbnail_index.close()
-                    self._pending_thumbnail_index = None
+                    self._close_write_index(diagnostic)
                 return False
             destination = self._pool_entry_path(key, thumbnail_pool)
         else:
@@ -1278,40 +1435,71 @@ class GalleryMediaCache:
             )
             if destination is None:
                 return False
+        if diagnostic is not None:
+            diagnostic.destination = destination
+            diagnostic.phase = 'temporary_create'
         try:
             descriptor, temporary = tempfile.mkstemp(
                 prefix=_CACHE_TEMP_PREFIX, suffix='.tmp', dir=destination.parent,
             )
-        except BaseException:
+        except BaseException as error:
+            if diagnostic is not None:
+                diagnostic.primary = error
+                diagnostic.snapshot_files()
             if self._pending_thumbnail_index is not None:
-                self._pending_thumbnail_index.close()
-                self._pending_thumbnail_index = None
+                self._close_write_index(diagnostic)
             raise
+        if diagnostic is not None:
+            diagnostic.temporary = Path(temporary)
+            diagnostic.phase = 'temporary_stream_open'
         try:
             with os.fdopen(descriptor, 'wb') as stream:
-                write_started = time.perf_counter_ns()
-                stream.write(header)
-                stream.write(body)
-                self._thumbnail_stats['write_ns'] += time.perf_counter_ns() - write_started
-                flush_started = time.perf_counter_ns()
-                stream.flush()
-                os.fsync(stream.fileno())
-                self._thumbnail_stats['flush_ns'] += time.perf_counter_ns() - flush_started
-                self._thumbnail_stats['flushes'] += 1
+                try:
+                    if diagnostic is not None:
+                        diagnostic.phase = 'temporary_write'
+                    write_started = time.perf_counter_ns()
+                    stream.write(header)
+                    stream.write(body)
+                    self._thumbnail_stats['write_ns'] += time.perf_counter_ns() - write_started
+                    flush_started = time.perf_counter_ns()
+                    if diagnostic is not None:
+                        diagnostic.phase = 'temporary_flush'
+                    stream.flush()
+                    if diagnostic is not None:
+                        diagnostic.phase = 'temporary_sync'
+                    os.fsync(stream.fileno())
+                    self._thumbnail_stats['flush_ns'] += time.perf_counter_ns() - flush_started
+                    self._thumbnail_stats['flushes'] += 1
+                except BaseException as error:
+                    if diagnostic is not None:
+                        diagnostic.primary = error
+                    raise
+                if diagnostic is not None:
+                    diagnostic.phase = 'temporary_stream_close'
             # Initialize access and validation times with the same clock.
+            if diagnostic is not None:
+                diagnostic.phase = 'temporary_timestamp'
             os.utime(temporary, (current, current))
             replace_started = time.perf_counter_ns()
+            if diagnostic is not None:
+                diagnostic.phase = 'atomic_replace'
             os.replace(temporary, destination)
             self._thumbnail_stats['replace_ns'] += time.perf_counter_ns() - replace_started
             self._thumbnail_stats['writes'] += 1
             if self._pending_thumbnail_index is not None:
                 index_started = time.perf_counter_ns()
+                if diagnostic is not None:
+                    diagnostic.phase = 'index_publish'
                 self._pending_thumbnail_index.publish(destination)
                 self._thumbnail_stats['index_ns'] += time.perf_counter_ns() - index_started
             if receipts is not None:
+                if diagnostic is not None:
+                    diagnostic.phase = 'receipt_readback'
                 info = destination.lstat()
                 if (not stat.S_ISREG(info.st_mode)
                         or self._path_is_reparse(destination)):
+                    if diagnostic is not None:
+                        diagnostic.snapshot_files()
                     return False
                 # Capture mutation timestamps through the same opened-file API
                 # used by receipt_current. Windows path metadata may expose
@@ -1321,14 +1509,45 @@ class GalleryMediaCache:
                 if (not os.path.samestat(info, opened)
                         or not stat.S_ISREG(opened.st_mode)
                         or opened.st_size != len(header) + len(body)):
+                    if diagnostic is not None:
+                        diagnostic.snapshot_files()
                     return False
                 receipts.append(PhotoCacheReceipt(destination, opened, etag, mime))
+        except BaseException as error:
+            if diagnostic is not None:
+                if diagnostic.primary is None:
+                    diagnostic.primary = error
+                elif error is not diagnostic.primary:
+                    diagnostic.cleanup['temporary_stream_close'] = error
+                diagnostic.snapshot_files()
+            raise
         finally:
-            self._unlink(Path(temporary))
-            if self._pending_thumbnail_index is not None:
-                self._pending_thumbnail_index.close()
-                self._pending_thumbnail_index = None
+            self._unlink(Path(temporary), diagnostic=diagnostic)
+            self._close_write_index(diagnostic)
         return True
+
+    def _close_write_index(self, diagnostic: CacheWriteDiagnostic | None) -> None:
+        """Close the current index while retaining a separate cleanup outcome.
+
+        Args:
+            diagnostic (CacheWriteDiagnostic | None): Optional attempt observer.
+        Returns:
+            None: Releases the accounting connection with its existing semantics.
+        """
+        if self._pending_thumbnail_index is None:
+            return
+        try:
+            self._pending_thumbnail_index.close()
+        except BaseException as error:
+            if diagnostic is not None:
+                if diagnostic.primary is None:
+                    diagnostic.phase = 'index_close'
+                    diagnostic.primary = error
+                    diagnostic.snapshot_files()
+                else:
+                    diagnostic.cleanup['index_close'] = error
+            raise
+        self._pending_thumbnail_index = None
 
     def is_fresh(self, entry: PhotoCacheEntry, now: int | None = None) -> bool:
         """Check the short server-advertised freshness interval.
@@ -2299,6 +2518,7 @@ class GalleryMediaCache:
         self, key: str, new_size: int, *,
         pool_thumbnail: bool | None = None,
         protected_keys: frozenset[str] = frozenset(),
+        diagnostic: CacheWriteDiagnostic | None = None,
     ) -> bool:
         """Evict least recently accessed files before one atomic write.
 
@@ -2307,6 +2527,7 @@ class GalleryMediaCache:
             new_size (int): Complete encoded file size in bytes.
             pool_thumbnail (bool | None): Pool to enforce, or this instance's.
             protected_keys (frozenset[str]): Hash keys excluded from eviction.
+            diagnostic (CacheWriteDiagnostic | None): Optional attempt observer.
 
         Returns:
             bool: True when entry and byte limits admit the replacement.
@@ -2315,8 +2536,12 @@ class GalleryMediaCache:
             self._thumbnail_pool if pool_thumbnail is None else pool_thumbnail
         )
         if thumbnail_pool:
+            if diagnostic is not None:
+                diagnostic.phase = 'index_open'
             index = self._open_thumbnail_index()
             self._pending_thumbnail_index = index
+            if diagnostic is not None:
+                diagnostic.phase = 'quota_admission'
             return index.make_room(
                 key + '.bin', new_size, protected_keys, self._unlink_if_matches,
             )
@@ -2352,17 +2577,20 @@ class GalleryMediaCache:
                 and count + 1 <= max_entries)
 
     @staticmethod
-    def _unlink(path: Path) -> bool:
+    def _unlink(path: Path, *, diagnostic: CacheWriteDiagnostic | None = None) -> bool:
         """Remove one cache entry while ignoring an already absent file.
 
         Args:
             path (Path): Hash-only cache entry or its adjacent temporary file.
+            diagnostic (CacheWriteDiagnostic | None): Optional temporary cleanup observer.
 
         Returns:
             bool: True when the file was removed or already absent.
         """
         try:
             path.unlink(missing_ok=True)
-        except OSError:
+        except OSError as error:
+            if diagnostic is not None:
+                diagnostic.cleanup['temporary_unlink'] = error
             return False
         return True

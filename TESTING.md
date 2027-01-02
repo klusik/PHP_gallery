@@ -643,6 +643,14 @@ transport outcomes. Request bodies, credentials, profile paths and raw child
 output are excluded. The process record leaves the exit code unknown when the
 parent timeout makes it unavailable.
 
+The WinApp thumbnail cache process regression reports a failed writer's phase
+and the last non-lock refusal alongside bounded per-writer timing and
+cross-process lock facts. It distinguishes temporary-file operations, atomic
+replacement and SQLite accounting, with file metadata observed before cleanup
+and separate cleanup errors. The test report excludes cache keys, paths, media
+and raw exception messages. Controlled faults and a synchronized same-entry
+replacement test qualify with the existing ordinary quota regression.
+
 ### Flight recording and report delivery
 
 [Installed acceptance](docs/WINAPP_STABILIZATION.md#installed-flight-and-report-acceptance)

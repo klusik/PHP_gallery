@@ -12,7 +12,9 @@
 """Exercise gallery-detail authorization without network or native APIs."""
 
 import base64
+import errno
 import hashlib
+import io
 import json
 import multiprocessing
 import os
@@ -22,6 +24,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from multiprocessing.synchronize import Barrier
 from multiprocessing.queues import Queue as MultiprocessingQueue
 from unittest.mock import patch
 
@@ -30,6 +33,8 @@ from uploader.linking import transport as linking_transport
 from uploader.linking import session_lifecycle as linking_session_lifecycle
 from uploader import gallery_media_cache as media_cache
 from uploader import offline_linking as offline
+from uploader import state_store
+from uploader.models import JsonValue
 
 
 # Purpose: Bound temporary media accepted by each isolated cache regression.
@@ -94,27 +99,45 @@ TEST_CACHE_CONCURRENT_BODY_BYTES = 24
 TEST_CACHE_CONCURRENT_QUOTA_ENTRIES = 6
 
 
+# Purpose: Bound one child failure record and its parent readback.
+# Type: int. Units: UTF-8 bytes. Scope: one isolated thumbnail fixture worker.
+# Consumers: _thumbnail_cache_concurrent_writer and _concurrent_writers.
+# Rationale: Two short failed-attempt snapshots fit without large queue messages.
+TEST_CACHE_WRITER_EVIDENCE_BYTES = 16 * 1024
+
+
 def _thumbnail_cache_concurrent_writer(
     root: str, writer_id: int, results: MultiprocessingQueue,
+    shared_key: bool = False, ready: Barrier | None = None,
 ) -> None:
-    """Write unique thumbnail keys from one independent cache process.
+    """Write synthetic thumbnails from one independent cache process.
 
     Args:
         root (str): Shared temporary cache root path.
         writer_id (int): Positive process identity used only in synthetic keys.
-        results (MultiprocessingQueue): Queue receiving (writer, writes, status).
+        results (MultiprocessingQueue): Queue receiving writer and result facts.
+        shared_key (bool): Publish all payloads to the same entry when selected.
+        ready (Barrier | None): Optional rendezvous for the shared-entry test.
 
     Returns:
         None: Reports bounded write success or a fixed failure code.
     """
     completed = 0
     failure = ''
+    started = time.monotonic_ns()
+    phase_counts: dict[str, int] = {}
+    last_failure: tuple[int, int, media_cache.CacheWriteDiagnostic] | None = None
+    other_failure: tuple[int, int, media_cache.CacheWriteDiagnostic] | None = None
+    writer_error: Exception | None = None
+    committed_ns: list[int] = []
     try:
         cache = media_cache.GalleryMediaCache(
             Path(root), TEST_CACHE_BODY_LIMIT_BYTES, thumbnails=True,
         )
+        if ready is not None:
+            ready.wait(timeout=TEST_CACHE_CHILD_TIMEOUT_SECONDS)
         for offset in range(TEST_CACHE_CONCURRENT_WRITES_PER_PROCESS):
-            image_id = 300_000 + writer_id * 100 + offset
+            image_id = 300_000 if shared_key else 300_000 + writer_id * 100 + offset
             body = f'{writer_id}:{offset}'.encode('ascii').ljust(
                 TEST_CACHE_CONCURRENT_BODY_BYTES, b'x',
             )
@@ -124,18 +147,45 @@ def _thumbnail_cache_concurrent_writer(
             # Every fixture input is valid and the shared quota is sufficient
             # for normal eviction, so only ordinary lock collisions are retried.
             for _attempt in range(TEST_CACHE_LOCK_RETRY_ATTEMPTS):
-                if cache.write(key, body, 'image/jpeg', etag):
+                diagnostic = media_cache.CacheWriteDiagnostic()
+                if cache.write(key, body, 'image/jpeg', etag, diagnostic=diagnostic):
                     admitted = True
                     completed += 1
+                    committed_ns.append(time.monotonic_ns())
                     break
+                phase = diagnostic.phase
+                phase_counts[phase] = phase_counts.get(phase, 0) + 1
+                last_failure = offset, _attempt + 1, diagnostic
+                if phase != 'cross_process_lock':
+                    other_failure = last_failure
                 time.sleep(TEST_CACHE_LOCK_RETRY_INTERVAL_SECONDS)
             if not admitted:
                 failure = 'write_failed'
                 break
-    except Exception:
+    except Exception as error:
         failure = 'writer_error'
+        writer_error = error
     finally:
-        results.put((writer_id, completed, failure))
+        if failure:
+            try:
+                evidence: dict[str, JsonValue] = {}
+                for label, recorded in (('last_attempt', last_failure), ('last_non_lock_failure', other_failure)):
+                    if recorded is not None:
+                        offset, attempt, diagnostic = recorded
+                        evidence[label] = {'offset': offset, 'attempt': attempt, **diagnostic.report()}
+                if writer_error is not None:
+                    evidence['writer_exception'] = media_cache.CacheWriteDiagnostic.error(writer_error)
+                state_store.atomic_write_json(
+                    Path(root) / f'writer-{writer_id}-failure.json', evidence,
+                    max_bytes=TEST_CACHE_WRITER_EVIDENCE_BYTES,
+                )
+            except Exception as evidence_error:
+                phase_counts['diagnostic_write_failed_' + type(evidence_error).__name__] = 1
+        results.put((writer_id, completed, failure, {
+            'pid': os.getpid(), 'started_monotonic_ns': started,
+            'finished_monotonic_ns': time.monotonic_ns(), 'committed_monotonic_ns': committed_ns,
+            'refusals_by_phase': phase_counts,
+        }))
 
 
 def _token() -> str:
@@ -737,6 +787,237 @@ class ThumbnailCacheIndexTests(ThumbnailCacheFixture):
             self.assertEqual(1, recovered[0])
             self.assertEqual(entry_path.stat().st_size, recovered[1])
 
+    def test_writer_failure_reports_exact_phase_and_cache_state(self) -> None:
+        """Distinguish failures before replacement from a failed index publication.
+
+        Returns:
+            None: Safe production records match actual file and receipt outcomes.
+        """
+        secret = 'fixture-private-media-value'
+        phases = (
+            ('index_open', media_cache.GalleryMediaCache, '_open_thumbnail_index'),
+            ('temporary_create', media_cache.tempfile, 'mkstemp'),
+            ('temporary_sync', media_cache.os, 'fsync'),
+            ('atomic_replace', media_cache.os, 'replace'),
+            ('index_publish', media_cache.ThumbnailCacheIndex, 'publish'),
+        )
+        for expected, owner, member in phases:
+            with self.subTest(phase=expected), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / secret
+                cache = self._cache(root)
+                key = cache.key('https://cache.example/Galerie', 29, 1, True)
+                body = secret.encode('utf-8')
+                etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+                receipts: list[media_cache.PhotoCacheReceipt] = []
+                diagnostic = media_cache.CacheWriteDiagnostic()
+                error = PermissionError(errno.EACCES, secret, str(root))
+                error.winerror = 32
+                with patch.object(owner, member, side_effect=error):
+                    self.assertFalse(cache.write(
+                        key, body, 'image/jpeg', etag, receipts=receipts, diagnostic=diagnostic,
+                    ), f'{expected} must not produce a verified receipt.')
+                encoded = json.dumps(diagnostic.report())
+                self.assertNotIn(secret, encoded, 'The report must not expose paths or error text.')
+                self.assertNotIn(key, encoded, 'The report must not expose the cache identity.')
+                report = json.loads(encoded)
+                self.assertEqual(expected, report['phase'])
+                self.assertLessEqual(report['process_lock_monotonic_ns'], report['file_lock_monotonic_ns'])
+                self.assertEqual(errno.EACCES, report['exception'][0]['errno'])
+                self.assertEqual(32, report['exception'][0]['winerror'])
+                self.assertTrue(report['exception'][0]['frames'])
+                self.assertEqual([], receipts)
+                physical = expected == 'index_publish'
+                self.assertEqual('present' if physical else 'absent',
+                                 report['files']['destination']['state'])
+                if physical:
+                    self.assertEqual(report['expected_bytes'], report['files']['destination']['size_bytes'])
+                self.assertEqual(physical, cache._pool_entry_path(key, True).is_file())
+                recovered = self._cache(root).thumbnail_storage_snapshot()
+                self.assertTrue(recovered[3], recovered[4])
+                self.assertEqual(int(physical), recovered[0])
+
+    def test_writer_diagnostic_distinguishes_stream_operations(self) -> None:
+        """Inject each stream fault at the real descriptor and Python file boundary.
+
+        Returns:
+            None: Open, write, flush and close failures never publish a partial entry.
+        """
+        open_stream = os.fdopen
+        for operation, phase in (
+            ('open', 'temporary_stream_open'), ('write', 'temporary_write'),
+            ('flush', 'temporary_flush'), ('close', 'temporary_stream_close'),
+            ('write_and_close', 'temporary_write'),
+        ):
+            with self.subTest(operation=operation), tempfile.TemporaryDirectory() as temporary:
+                cache = self._cache(Path(temporary) / 'cache')
+                diagnostic = media_cache.CacheWriteDiagnostic()
+                error = OSError(errno.EIO, 'private-stream-error')
+                close_error = OSError(errno.EBADF, 'private-stream-close-error')
+                key = cache.key('https://cache.example/Galerie', 29, 1, True)
+                body = b'stream-failure-media'
+                etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+
+                def open_with_fault(descriptor: int, mode: str) -> io.BufferedWriter:
+                    """Wrap the real temporary stream only for this owned fault.
+
+                    Args:
+                        descriptor (int): Newly opened temporary cache descriptor.
+                        mode (str): Binary output mode selected by the writer.
+                    Returns:
+                        io.BufferedWriter: Real stream with one controlled failure.
+                    """
+                    if operation == 'open':
+                        os.close(descriptor)
+                        raise error
+                    stream = open_stream(descriptor, mode)
+                    original_close = stream.close
+
+                    def close_with_fault() -> None:
+                        """Close the real descriptor before surfacing a close failure.
+
+                        Returns:
+                            None: Raises the injected error after closing the fixture.
+                        """
+                        original_close()
+                        raise close_error if operation == 'write_and_close' else error
+
+                    def fail_operation(chunk: bytes | None = None) -> None:
+                        """Raise the injected failure before the temporary stream changes.
+
+                        Args:
+                            chunk (bytes | None): Unwritten synthetic bytes, or None for flush.
+                        Returns:
+                            None: Raises before completing the operation.
+                        """
+                        del chunk
+                        raise error
+
+                    if operation == 'write_and_close':
+                        stream.write = fail_operation
+                        stream.close = close_with_fault
+                    else:
+                        action = close_with_fault if operation == 'close' else fail_operation
+                        setattr(stream, operation, action)
+                    return stream
+
+                with patch.object(media_cache.os, 'fdopen', side_effect=open_with_fault):
+                    self.assertFalse(cache.write(
+                        key, body, 'image/jpeg', etag, diagnostic=diagnostic,
+                    ), f'Failed {operation} must not publish the temporary stream.')
+                report = json.loads(json.dumps(diagnostic.report()))
+                self.assertEqual(phase, report['phase'])
+                self.assertEqual(errno.EIO, report['exception'][0]['errno'])
+                if operation == 'write_and_close':
+                    self.assertEqual(errno.EBADF, report['cleanup']['temporary_stream_close'][0]['errno'])
+                self.assertEqual('absent', report['files']['destination']['state'])
+                self.assertFalse(cache._pool_entry_path(key, True).exists())
+
+    def test_writer_failure_separates_cleanup_from_primary_error(self) -> None:
+        """Retain the original atomic replacement failure when unlink also fails.
+
+        Returns:
+            None: The canonical writer report keeps both safe errors and the old media.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'private-cache-path'
+            cache = self._cache(root)
+            prior = b'previous verified media'
+            key, stored, _receipts = self._write_thumbnail(cache, 1, prior)
+            self.assertTrue(stored)
+            body = b'private-cache-media'
+            etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+            diagnostic = media_cache.CacheWriteDiagnostic()
+            primary = PermissionError(errno.EACCES, 'private-primary-message', str(root))
+            primary.__cause__ = OSError(errno.EBUSY, 'private-cause-message')
+            cleanup = PermissionError(errno.EPERM, 'private-cleanup-message', str(root))
+            with (
+                patch.object(media_cache.os, 'replace', side_effect=primary),
+                patch.object(Path, 'unlink', side_effect=cleanup),
+            ):
+                self.assertFalse(cache.write(key, body, 'image/jpeg', etag, diagnostic=diagnostic))
+            encoded = json.dumps(diagnostic.report())
+            self.assertNotIn('private-', encoded)
+            self.assertNotIn(etag, encoded)
+            report = json.loads(encoded)
+            self.assertEqual('atomic_replace', report['phase'])
+            self.assertEqual([errno.EACCES, errno.EBUSY],
+                             [error['errno'] for error in report['exception']])
+            self.assertEqual('cause', report['exception'][1]['relation'])
+            self.assertEqual(errno.EPERM, report['cleanup']['temporary_unlink'][0]['errno'])
+            self.assertEqual('present', report['files']['temporary']['state'])
+            self.assertEqual(len(prior) + media_cache._CACHE_HEADER.size,
+                             report['files']['destination']['size_bytes'])
+            self.assertEqual(prior, cache.read(key).body)
+
+    def test_writer_diagnostic_distinguishes_cross_process_lock_refusal(self) -> None:
+        """Produce a real overlapping OS lock refusal using separate file handles.
+
+        Returns:
+            None: Native lock evidence identifies a pre-publication refusal.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'cache'
+            cache = self._cache(root)
+            self.assertTrue(cache.set_thumbnail_limit_bytes(TEST_CACHE_BODY_LIMIT_BYTES))
+            key = cache.key('https://cache.example/Galerie', 29, 1, True)
+            body = b'lock-probe'
+            etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+            diagnostic = media_cache.CacheWriteDiagnostic()
+            with (root / '.media-lock').open('a+b') as handle:
+                if os.name == 'nt':
+                    handle.seek(0)
+                    media_cache.msvcrt.locking(
+                        handle.fileno(), media_cache.msvcrt.LK_NBLCK, media_cache._CACHE_LOCK_SPAN,
+                    )
+                else:
+                    media_cache.fcntl.flock(
+                        handle.fileno(), media_cache.fcntl.LOCK_EX | media_cache.fcntl.LOCK_NB,
+                    )
+                self.assertFalse(cache.write(
+                    key, body, 'image/jpeg', etag, diagnostic=diagnostic,
+                ), 'An overlapping media lock must refuse before file publication.')
+            report = json.loads(json.dumps(diagnostic.report()))
+            self.assertEqual('cross_process_lock', report['phase'])
+            self.assertIsNotNone(report['process_lock_monotonic_ns'])
+            self.assertIsNone(report['file_lock_monotonic_ns'])
+            self.assertIn('errno', report['exception'][0])
+            self.assertEqual({}, report['files'])
+            self.assertTrue(cache.write(key, body, 'image/jpeg', etag))
+
+    def test_failed_worker_publishes_bounded_redacted_attempt(self) -> None:
+        """Read the real worker's failure record and verify its queue outcome.
+
+        Returns:
+            None: One injected index error survives the worker reporting boundary.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'private-worker-root'
+            results = multiprocessing.get_context('spawn').Queue()
+            error = OSError(errno.ENOSPC, 'private-worker-message', str(root))
+            try:
+                with (
+                    patch.object(media_cache.ThumbnailCacheIndex, 'publish', side_effect=error),
+                    patch(__name__ + '.TEST_CACHE_LOCK_RETRY_ATTEMPTS', 1),
+                ):
+                    _thumbnail_cache_concurrent_writer(str(root), 1, results)
+                writer, completed, failure, summary = results.get(timeout=TEST_CACHE_CHILD_TIMEOUT_SECONDS)
+            finally:
+                results.close()
+                results.join_thread()
+            self.assertEqual((1, 0, 'write_failed'), (writer, completed, failure))
+            self.assertEqual({'index_publish': 1}, summary['refusals_by_phase'])
+            body = (root / 'writer-1-failure.json').read_bytes()
+            self.assertLessEqual(len(body), TEST_CACHE_WRITER_EVIDENCE_BYTES)
+            self.assertNotIn(b'private-worker-', body)
+            record = json.loads(body)
+            attempt = record['last_non_lock_failure']
+            self.assertEqual(attempt, record['last_attempt'])
+            self.assertEqual((0, 1), (attempt['offset'], attempt['attempt']))
+            self.assertEqual('index_publish', attempt['phase'])
+            self.assertEqual('absent', attempt['files']['temporary']['state'])
+            self.assertEqual('present', attempt['files']['destination']['state'])
+            self.assertEqual(errno.ENOSPC, attempt['exception'][0]['errno'])
+
     def test_concurrent_writers_share_quota_across_processes(self) -> None:
         """Serialize independent cache writers under one durable shared quota.
 
@@ -752,60 +1033,114 @@ class ThumbnailCacheIndexTests(ThumbnailCacheFixture):
             )
             quota = physical_entry_bytes * TEST_CACHE_CONCURRENT_QUOTA_ENTRIES
             self.assertTrue(cache.set_thumbnail_limit_bytes(quota))
-            context = multiprocessing.get_context('spawn')
-            result_queue = context.Queue()
-            processes = [
-                context.Process(
-                    target=_thumbnail_cache_concurrent_writer,
-                    args=(str(root), writer_id, result_queue),
+            self._concurrent_writers(root)
+            snapshot = self._cache(root).thumbnail_storage_snapshot()
+            self.assertTrue(snapshot[3], snapshot[4])
+            files = tuple((root / 'thumbnails').glob('*.bin'))
+            physical_bytes = sum(path.stat().st_size for path in files)
+            self.assertEqual(len(files), snapshot[0])
+            self.assertEqual(physical_bytes, snapshot[1])
+            self.assertEqual(TEST_CACHE_CONCURRENT_QUOTA_ENTRIES, snapshot[0])
+            self.assertLessEqual(snapshot[1], quota)
+
+    def test_concurrent_writers_publish_one_complete_shared_entry(self) -> None:
+        """Serialize simultaneous replacements of the same thumbnail entry.
+
+        Returns:
+            None: One complete submitted body survives and agrees with the index.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'cache'
+            self._concurrent_writers(root, shared_key=True)
+            cache = self._cache(root)
+            key = cache.key('https://cache.example/Galerie', 29, 300_000, True)
+            entry = cache.read(key)
+            self.assertIsNotNone(entry, 'A complete same-key winner must remain readable.')
+            bodies = {
+                f'{writer_id}:{offset}'.encode('ascii').ljust(
+                    TEST_CACHE_CONCURRENT_BODY_BYTES, b'x',
                 )
                 for writer_id in range(1, TEST_CACHE_CONCURRENT_WRITERS + 1)
-            ]
-            try:
-                for process in processes:
-                    process.start()
-                deadline = time.monotonic() + TEST_CACHE_CHILD_TIMEOUT_SECONDS
-                for process in processes:
-                    process.join(max(0.0, deadline - time.monotonic()))
-                self.assertTrue(all(not process.is_alive() for process in processes))
-                self.assertTrue(all(process.exitcode == 0 for process in processes))
-                results: list[tuple[int, int, str]] = []
-                for _process in processes:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
+                for offset in range(TEST_CACHE_CONCURRENT_WRITES_PER_PROCESS)
+            }
+            self.assertIn(entry.body, bodies, 'The same-key winner must contain one complete body.')
+            snapshot = cache.thumbnail_storage_snapshot()
+            self.assertTrue(snapshot[3], snapshot[4])
+            self.assertEqual((1, len(entry.body) + media_cache._CACHE_HEADER.size), snapshot[:2])
+            self.assertEqual([cache._pool_entry_path(key, True)], list((root / 'thumbnails').iterdir()))
+
+    def _concurrent_writers(self, root: Path, *, shared_key: bool = False) -> None:
+        """Run the bounded process owner and surface safe diagnostics on failure.
+
+        Args:
+            root (Path): Owned cache shared by the child writers.
+            shared_key (bool): Rendezvous before concurrent same-entry replacements.
+        Returns:
+            None: Every child exits and completes the original required write count.
+        """
+        context = multiprocessing.get_context('spawn')
+        result_queue = context.Queue()
+        ready = context.Barrier(TEST_CACHE_CONCURRENT_WRITERS) if shared_key else None
+        processes = [
+            context.Process(
+                target=_thumbnail_cache_concurrent_writer,
+                args=(str(root), writer_id, result_queue, shared_key, ready),
+            )
+            for writer_id in range(1, TEST_CACHE_CONCURRENT_WRITERS + 1)
+        ]
+        try:
+            for process in processes:
+                process.start()
+            deadline = time.monotonic() + TEST_CACHE_CHILD_TIMEOUT_SECONDS
+            for process in processes:
+                process.join(max(0.0, deadline - time.monotonic()))
+            process_states = [(process.pid, process.exitcode) for process in processes]
+            self.assertTrue(all(not process.is_alive() for process in processes),
+                            f'Concurrent writers exceeded the shared deadline: {process_states}')
+            self.assertTrue(all(process.exitcode == 0 for process in processes),
+                            f'Concurrent child exits: {process_states}')
+            results: list[tuple[int, int, str, dict[str, JsonValue]]] = []
+            for _process in processes:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    results.append(result_queue.get(timeout=remaining))
+                except queue.Empty:
+                    break
+            self.assertEqual(len(processes), len(results))
+            self.assertEqual(
+                list(range(1, TEST_CACHE_CONCURRENT_WRITERS + 1)),
+                sorted(writer for writer, _completed, _failure, _summary in results),
+            )
+            evidence = {}
+            for writer, _completed, failure, _summary in results:
+                if failure:
                     try:
-                        results.append(result_queue.get(timeout=remaining))
-                    except queue.Empty:
-                        break
-                self.assertEqual(len(processes), len(results))
-                self.assertEqual(
-                    list(range(1, TEST_CACHE_CONCURRENT_WRITERS + 1)),
-                    sorted(writer for writer, _completed, _failure in results),
-                )
-                self.assertEqual(
-                    TEST_CACHE_CONCURRENT_WRITERS
-                    * TEST_CACHE_CONCURRENT_WRITES_PER_PROCESS,
-                    sum(completed for _writer, completed, _failure in results),
-                    f"Concurrent writer results: {results}",
-                )
-                self.assertTrue(all(not failure for _writer, _completed, failure in results))
-                snapshot = self._cache(root).thumbnail_storage_snapshot()
-                self.assertTrue(snapshot[3], snapshot[4])
-                files = tuple((root / 'thumbnails').glob('*.bin'))
-                physical_bytes = sum(path.stat().st_size for path in files)
-                self.assertEqual(len(files), snapshot[0])
-                self.assertEqual(physical_bytes, snapshot[1])
-                self.assertEqual(TEST_CACHE_CONCURRENT_QUOTA_ENTRIES, snapshot[0])
-                self.assertLessEqual(snapshot[1], quota)
-            finally:
-                for process in processes:
-                    if process.pid is not None:
-                        if process.is_alive():
-                            process.terminate()
-                        process.join()
-                result_queue.close()
-                result_queue.join_thread()
+                        with (root / f'writer-{writer}-failure.json').open('rb') as stream:
+                            encoded = stream.read(TEST_CACHE_WRITER_EVIDENCE_BYTES + 1)
+                        if len(encoded) > TEST_CACHE_WRITER_EVIDENCE_BYTES:
+                            raise ValueError('Writer evidence exceeds its bound.')
+                        evidence[writer] = json.loads(encoded)
+                    except (OSError, ValueError) as error:
+                        evidence[writer] = {'unavailable': type(error).__name__}
+            message = f'Expected complete cache publications. Writers: {results}; failures: {evidence}'
+            self.assertEqual(
+                TEST_CACHE_CONCURRENT_WRITERS
+                * TEST_CACHE_CONCURRENT_WRITES_PER_PROCESS,
+                sum(completed for _writer, completed, _failure, _summary in results),
+                message,
+            )
+            self.assertTrue(all(not failure for _writer, _completed, failure, _summary in results),
+                            message)
+        finally:
+            for process in processes:
+                if process.pid is not None:
+                    if process.is_alive():
+                        process.terminate()
+                    process.join()
+            result_queue.close()
+            result_queue.join_thread()
 
     def test_pin_unpin_updates_ordinary_thumbnail_accounting(self) -> None:
         """Exclude retained entries from ordinary thumbnail accounting.
