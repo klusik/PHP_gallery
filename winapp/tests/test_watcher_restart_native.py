@@ -10,7 +10,9 @@
 # License: MIT License (see LICENSE file in repository)
 """Exercise durable Watcher restart through the Qt desktop."""
 
+from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPConnection, RemoteDisconnected
 import importlib.util
 import io
 import json
@@ -22,6 +24,7 @@ import tempfile
 from threading import Thread
 import time
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -29,8 +32,10 @@ from uploader import state_store
 from uploader.flight_jobs import SessionPlan
 from uploader.models import JsonValue
 from watcher_restart_fixture import (
-    FOLLOWING_SOURCE, PHASE_SECONDS, PROJECTION_SOURCE_NAMES, RETRY_AFTER_SECONDS,
-    SOURCE_NAMES, LoopbackGallery, RestartScene, prepare_scene,
+    ACCESS_TOKEN, FOLLOWING_SOURCE, GALLERY_ID, PHASE_SECONDS, PROJECTION_SOURCE_NAMES,
+    RESTART_DIAGNOSTIC_BYTES, RESTART_EVENT_LIMIT,
+    RESTART_DIAGNOSTICS_ENV, RETRY_AFTER_SECONDS, SOURCE_NAMES, LoopbackGallery,
+    RestartDiagnostics, RestartScene, prepare_scene, restart_error, wait_until,
 )
 
 
@@ -51,6 +56,7 @@ class WatcherRestartNativeTests(unittest.TestCase):
 
     def run_stage(
         self, stage: str, profile: Path, issuer: str, expect_review: bool,
+        *, process: dict[str, JsonValue] | None = None,
     ) -> dict[str, JsonValue]:
         """Run one child and read its completed redacted evidence.
 
@@ -59,6 +65,7 @@ class WatcherRestartNativeTests(unittest.TestCase):
             profile (Path): Temporary profile shared only by this scenario.
             issuer (str): Exact parent-owned loopback Gallery issuer.
             expect_review (bool): Whether first upload leaves unresolved work.
+            process (dict[str, JsonValue] | None): Owned stage outcome for failure evidence.
         Returns:
             dict[str, JsonValue]: Child PID, actions and relevant durable facts.
         Raises:
@@ -71,6 +78,10 @@ class WatcherRestartNativeTests(unittest.TestCase):
         environment['PYTHONPATH'] = os.pathsep.join(map(str, (
             winapp, winapp.parent, test_directory,
         )))
+        if process is not None:
+            environment[RESTART_DIAGNOSTICS_ENV] = '1'
+            process.update(outcome='launching', started_monotonic=time.monotonic(),
+                           timeout_seconds=RESTART_CHILD_SECONDS)
         try:
             child = subprocess.run(
                 [
@@ -83,18 +94,76 @@ class WatcherRestartNativeTests(unittest.TestCase):
                 check=False,
             )
         except subprocess.TimeoutExpired as failure:
+            if process is not None:
+                process.update(outcome='timeout', exit_code=None, timeout_seconds=failure.timeout)
+                failure.cmd = [stage]
+                failure.output = failure.stderr = None
+                self.fail(f'{stage} restart child timed out')
             diagnostic = failure.stderr or ''
             if isinstance(diagnostic, bytes):
                 diagnostic = diagnostic.decode('utf-8', errors='replace')
             self.fail(f'{stage} restart child timed out\n{diagnostic[-CHILD_DIAGNOSTIC_LIMIT:]}')
-        self.assertEqual(
-            0, child.returncode,
-            f'{stage} restart child failed\n{child.stderr[-CHILD_DIAGNOSTIC_LIMIT:]}',
-        )
+        finally:
+            if process is not None:
+                observed_end = time.monotonic()
+                process.update(finished_monotonic=observed_end)
+        if process is not None:
+            process.update(outcome='exited', exit_code=child.returncode)
+        diagnostic = child.stderr[-CHILD_DIAGNOSTIC_LIMIT:] if process is None else ''
+        self.assertEqual(0, child.returncode, f'{stage} restart child failed\n{diagnostic}')
         self.assertTrue(report_path.is_file(), f'{stage} report is missing.')
         report = json.loads(report_path.read_text(encoding='utf-8'))
         self.assertIsInstance(report, dict)
         return report
+
+    def retain_failure(
+        self, profile: Path, server: LoopbackGallery, processes: dict[str, dict[str, JsonValue]],
+        failure: BaseException, cleanup: Exception | None,
+    ) -> None:
+        """Publish the latest child checkpoints and loopback ledger beside recovery evidence.
+
+        Args:
+            profile (Path): Owned profile holding bounded child checkpoints.
+            server (LoopbackGallery): Parent-owned synthetic endpoint.
+            processes (dict[str, dict[str, JsonValue]]): Per-stage launch and exit observations.
+            failure (BaseException): Primary scenario failure.
+            cleanup (Exception | None): Secondary owned shutdown failure.
+        Returns:
+            None: Adds a safe evidence reference to the original failure.
+        """
+        try:
+            checkpoints: dict[str, JsonValue] = {}
+            for stage in processes:
+                path = profile / f'{stage}-evidence.checkpoint.json'
+                try:
+                    with path.open('rb') as checkpoint:
+                        raw = checkpoint.read(RESTART_DIAGNOSTIC_BYTES + 1)
+                    if len(raw) > RESTART_DIAGNOSTIC_BYTES:
+                        raise ValueError('Child checkpoint exceeds its bound.')
+                    checkpoints[stage] = json.loads(raw)
+                except (OSError, ValueError) as error:
+                    checkpoints[stage] = {'unavailable': type(error).__name__}
+            payload: dict[str, JsonValue] = {
+                'schema_version': 1, 'scenario': 'qt-late',
+                'utc': datetime.now(timezone.utc).isoformat(),
+                'processes': processes, 'checkpoints': checkpoints,
+                'loopback': server.request_snapshot(), 'exception': restart_error(failure),
+                'cleanup_exception': restart_error(cleanup) if cleanup is not None else [],
+            }
+            artifacts = os.environ.get('PHP_GALLERY_WATCH_RECOVERY_QA_DIR')
+            if artifacts:
+                directory = Path(artifacts)
+                directory.mkdir(parents=True, exist_ok=True)
+                name = 'watcher-restart-qt-late-failure.json'
+                state_store.atomic_write_json(directory / name, payload, max_bytes=RESTART_DIAGNOSTIC_BYTES)
+                failure.add_note(f'Restart failure evidence: {name}')
+            else:
+                encoded = json.dumps(payload)
+                if len(encoded.encode('utf-8')) > RESTART_DIAGNOSTIC_BYTES:
+                    raise ValueError('Restart failure evidence exceeds its bound.')
+                failure.add_note('Restart failure evidence: ' + encoded)
+        except Exception as error:
+            failure.add_note(f'Restart failure evidence unavailable: {type(error).__name__}')
 
     def damage_pending_order(self, scene: RestartScene) -> tuple[str, str]:
         """Reorder two saved pending paths after the predecessor has exited.
@@ -156,7 +225,7 @@ class WatcherRestartNativeTests(unittest.TestCase):
                 originals[name] = body.getvalue()
             with LoopbackGallery(
                 remote, originals, expect_review,
-                held_upload_name=None,
+                held_upload_name=None, record_events=late_recovery,
             ) as server:
                 issuer = f'http://localhost:{server.server_port}/Galerie'
                 scene = prepare_scene(profile, issuer, expect_review)
@@ -167,8 +236,12 @@ class WatcherRestartNativeTests(unittest.TestCase):
                     target=server.serve_forever, name='WatcherRestartGallery', daemon=True,
                 )
                 serving.start()
+                processes: dict[str, dict[str, JsonValue]] = {}
                 try:
-                    prior = self.run_stage('capture', profile, issuer, expect_review)
+                    prior = self.run_stage(
+                        'capture', profile, issuer, expect_review,
+                        process=processes.setdefault('capture', {}) if late_recovery else None,
+                    )
                     self.assertEqual(1, prior['finish_calls'])
                     self.assertEqual(scene.target.binding(), prior['binding'])
                     self.assertEqual(scene.directory.name, prior['session_id'])
@@ -199,7 +272,10 @@ class WatcherRestartNativeTests(unittest.TestCase):
                             original_digest, damaged_digest = self.damage_pending_order(scene)
                     self.assertFalse((remote / SOURCE_NAMES[1]).exists())
 
-                    restarted = self.run_stage(toolkit, profile, issuer, expect_review)
+                    restarted = self.run_stage(
+                        toolkit, profile, issuer, expect_review,
+                        process=processes.setdefault(toolkit, {}) if late_recovery else None,
+                    )
                     final = scene.read_queue()
                     self.assertNotEqual(prior['process_id'], restarted['process_id'])
                     self.assertEqual(prior['binding'], final['binding'])
@@ -372,9 +448,19 @@ class WatcherRestartNativeTests(unittest.TestCase):
                             }, indent=2), encoding='utf-8',
                         )
                 finally:
-                    server.shutdown()
-                    serving.join(PHASE_SECONDS)
-                    self.assertFalse(serving.is_alive())
+                    primary = sys.exception()
+                    if late_recovery and primary is not None:
+                        self.retain_failure(profile, server, processes, primary, None)
+                    try:
+                        server.shutdown()
+                        serving.join(PHASE_SECONDS)
+                        self.assertFalse(serving.is_alive())
+                    except Exception as cleanup:
+                        if late_recovery:
+                            self.retain_failure(profile, server, processes, primary or cleanup,
+                                                cleanup if primary is not None else None)
+                        if not late_recovery or primary is None:
+                            raise
 
     def test_qt_lost_reply_retains_exact_head_after_restart(self) -> None:
         """Exercise the real Qt Review decision and continuation after loss.
@@ -400,3 +486,99 @@ class WatcherRestartNativeTests(unittest.TestCase):
                 original journal is restored and completed without a prompt.
         """
         self.verify_scenario('qt-late', expect_review=False, late_recovery=True)
+
+
+class WatcherRestartDiagnosticsTests(unittest.TestCase):
+    """Verify bounded failure evidence through the registered portable owner."""
+
+    def test_timeout_retains_private_partial_restart_evidence(self) -> None:
+        """Retain a timeout, child blocker and real loopback outcomes without private data.
+
+        Returns:
+            None: A confined controlled failure preserves its original exception and evidence.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            profile, artifacts = root / 'profile', root / 'artifacts'
+            profile.mkdir()
+            stage = 'qt-late'
+            child = RestartDiagnostics(profile / f'{stage}-evidence.checkpoint.json', stage)
+            child.mark('qt_ready_callback', 'restricted_window_visible')
+            child.mark('exact_finish_attached', 'finish_owner_stopped')
+            child.observed.update(owner_alive=True, owner_phase='draining')
+            child.save()
+            private = 'private-fixture-sentinel'
+            payload = json.dumps({
+                'gallery_id': GALLERY_ID, 'files': [{'filename': FOLLOWING_SOURCE, 'private': private}],
+            })
+            owner = WatcherRestartNativeTests()
+            process: dict[str, JsonValue] = {}
+            with LoopbackGallery(root, {FOLLOWING_SOURCE: b'fixture'}, False, record_events=True) as server:
+                serving = Thread(target=server.serve_forever, daemon=True)
+                serving.start()
+                try:
+                    for dropped in (True, False):
+                        connection = HTTPConnection('127.0.0.1', server.server_port, timeout=PHASE_SECONDS)
+                        try:
+                            connection.request('POST', '/?page=app_linking_inventory',
+                                               body=payload, headers={'Authorization': 'Bearer ' + ACCESS_TOKEN})
+                            if dropped:
+                                with self.assertRaises(RemoteDisconnected):
+                                    connection.getresponse()
+                            else:
+                                response = connection.getresponse()
+                                self.assertEqual(200, response.status)
+                                response.read()
+                        finally:
+                            connection.close()
+                    wait_until(
+                        lambda: any(event['event'] == 'response_written_200'
+                                    for event in server.request_snapshot()['events']),
+                        'The completed inventory request did not reach the diagnostic ledger.',
+                    )
+                    original = subprocess.TimeoutExpired(
+                        [private, str(profile)], RESTART_CHILD_SECONDS, stderr=private,
+                    )
+                    cleanup = PermissionError(13, private, str(profile))
+                    with patch.object(subprocess, 'run', side_effect=original), patch.dict(
+                        os.environ, {'PHP_GALLERY_WATCH_RECOVERY_QA_DIR': str(artifacts)},
+                    ):
+                        try:
+                            owner.run_stage(stage, profile, private, False, process=process)
+                        except AssertionError as failure:
+                            self.assertIs(failure.__context__, original)
+                            self.assertIn('restart child timed out', str(failure))
+                            owner.retain_failure(profile, server, {stage: process}, failure, cleanup)
+                            self.assertIn('watcher-restart-qt-late-failure.json', failure.__notes__[0])
+                        else:
+                            self.fail('Controlled timeout did not preserve the failure outcome.')
+                    report_path = artifacts / 'watcher-restart-qt-late-failure.json'
+                    data = report_path.read_bytes()
+                    self.assertLessEqual(len(data), RESTART_DIAGNOSTIC_BYTES)
+                    for secret in (private, str(profile), json.dumps(str(profile))[1:-1], ACCESS_TOKEN):
+                        self.assertNotIn(secret.encode(), data)
+                        self.assertNotIn(secret, str(original))
+                    report = json.loads(data)
+                    self.assertEqual('timeout', report['processes'][stage]['outcome'])
+                    self.assertEqual(RESTART_CHILD_SECONDS, report['processes'][stage]['timeout_seconds'])
+                    self.assertIsNone(report['processes'][stage]['exit_code'])
+                    self.assertEqual('finish_owner_stopped', report['checkpoints'][stage]['expected'])
+                    self.assertTrue(report['checkpoints'][stage]['observed']['owner_alive'])
+                    self.assertEqual('exact_finish_attached', report['checkpoints'][stage]['last_completed'])
+                    self.assertEqual('TimeoutExpired', report['exception'][1]['type'])
+                    self.assertEqual('context', report['exception'][1]['relation'])
+                    self.assertEqual(13, report['cleanup_exception'][0]['errno'])
+                    events = report['loopback']['events']
+                    self.assertEqual(2, report['loopback']['requests'])
+                    self.assertLessEqual(len(events), RESTART_EVENT_LIMIT)
+                    self.assertEqual(
+                        [(1, 'inventory_reply_dropped'), (2, 'response_written_200')],
+                        [(event['request'], event['event']) for event in events
+                         if event['event'] in ('inventory_reply_dropped', 'response_written_200')],
+                    )
+                    self.assertEqual(sorted(event['monotonic'] for event in events),
+                                     [event['monotonic'] for event in events])
+                finally:
+                    server.shutdown()
+                    serving.join(PHASE_SECONDS)
+                    self.assertFalse(serving.is_alive())

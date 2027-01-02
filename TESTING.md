@@ -635,6 +635,14 @@ PYTHONPATH=winapp python -m unittest discover -s winapp/tests -p 'test_qt_overla
 php scripts/audit.php --suite=browser-map
 ```
 
+The native Watcher `restart-qt` partition retains
+`watcher-restart-qt-late-failure.json` in its existing liveness artifact when the
+late saved Finish scenario fails. Use its last child checkpoint, wait condition,
+and loopback request ordinals to align Qt readiness, saved-state recovery, and
+transport outcomes. Request bodies, credentials, profile paths and raw child
+output are excluded. The process record leaves the exit code unknown when the
+parent timeout makes it unavailable.
+
 ### Flight recording and report delivery
 
 [Installed acceptance](docs/WINAPP_STABILIZATION.md#installed-flight-and-report-acceptance)

@@ -19,8 +19,16 @@ import sys
 
 from uploader.models import JsonValue
 from watcher_restart_fixture import (
-    SOURCE_NAMES, RestartScene, capture_before_restart, child_owners, held_restart_faults,
+    RESTART_DIAGNOSTICS_ENV, SOURCE_NAMES, RestartDiagnostics, RestartScene,
+    capture_before_restart, child_owners, held_restart_faults, restart_error,
 )
+
+_checkpoint = None
+if (__name__ == '__main__' and os.environ.get(RESTART_DIAGNOSTICS_ENV) == '1'
+        and len(sys.argv) == 6 and sys.argv[1] in ('capture', 'qt-late')):
+    _checkpoint = RestartDiagnostics(Path(sys.argv[-1]).with_suffix('.checkpoint.json'), sys.argv[1])
+    _checkpoint.mark('child_bootstrapped', 'qt_imports' if sys.argv[1] == 'qt-late' else 'profile_loaded')
+    _checkpoint.save()
 
 # Each native Qt stage imports Qt only in its child process.
 if sys.argv[1:2] == ['qt'] and importlib.util.find_spec('PySide6') is not None:
@@ -28,10 +36,16 @@ if sys.argv[1:2] == ['qt'] and importlib.util.find_spec('PySide6') is not None:
 else:
     run_qt_restart = None
 
-if sys.argv[1:2] == ['qt-late'] and importlib.util.find_spec('PySide6') is not None:
-    from watcher_restart_qt_fixture import run_qt_late_restart
-else:
-    run_qt_late_restart = None
+try:
+    if sys.argv[1:2] == ['qt-late'] and importlib.util.find_spec('PySide6') is not None:
+        from watcher_restart_qt_fixture import run_qt_late_restart
+    else:
+        run_qt_late_restart = None
+except Exception as failure:
+    if _checkpoint is not None:
+        _checkpoint.failure = restart_error(failure)
+        _checkpoint.save()
+    raise
 
 
 
@@ -70,32 +84,48 @@ def main(argv: list[str]) -> int:
         raise ValueError('Unknown hosted restart fixture case.')
     if stage in ('qt-late',) and case != 'retry':
         raise ValueError('Late startup recovery requires the unattended retry case.')
-    scene = RestartScene.load(Path(profile), issuer, expect_review=case == 'lost')
-    with child_owners(scene), held_restart_faults(
-        scene, restarted=stage != 'capture',
-        damage_retry_projection=stage not in ('qt-late',),
-    ) as faults:
-        if stage == 'capture':
-            evidence = capture_before_restart(scene)
-        else:
-            observed = stored_candidate_observation(scene) if scene.expect_review else False
-            if stage == 'qt':
-                if run_qt_restart is None:
-                    raise RuntimeError('Required native Qt restart driver is unavailable.')
-                evidence = run_qt_restart(scene)
-            elif stage == 'qt-late':
-                if run_qt_late_restart is None:
-                    raise RuntimeError('Required native Qt late-recovery driver is unavailable.')
-                evidence = run_qt_late_restart(scene)
+    diagnostics = _checkpoint
+    if diagnostics is not None:
+        diagnostics.mark('child_imports_finished', 'profile_loaded')
+        diagnostics.save()
+    try:
+        scene = RestartScene.load(Path(profile), issuer, expect_review=case == 'lost')
+        if diagnostics is not None:
+            diagnostics.mark('profile_loaded', 'capture_report' if stage == 'capture' else 'qt_readiness')
+            diagnostics.save()
+        with child_owners(scene), held_restart_faults(
+            scene, restarted=stage != 'capture',
+            damage_retry_projection=stage not in ('qt-late',),
+        ) as faults:
+            if stage == 'capture':
+                evidence = capture_before_restart(scene)
             else:
-                if run_qt_restart is None:
-                    raise RuntimeError('Required native Qt restart driver is unavailable.')
-                evidence = run_qt_restart(scene)
-            evidence['observed_stored_hash'] = observed
-    result: dict[str, JsonValue] = {
-        **evidence, 'faults': faults, 'process_id': os.getpid(),
-    }
-    Path(report_path).write_text(json.dumps(result), encoding='utf-8')
+                observed = stored_candidate_observation(scene) if scene.expect_review else False
+                if stage == 'qt':
+                    if run_qt_restart is None:
+                        raise RuntimeError('Required native Qt restart driver is unavailable.')
+                    evidence = run_qt_restart(scene)
+                elif stage == 'qt-late':
+                    if run_qt_late_restart is None:
+                        raise RuntimeError('Required native Qt late-recovery driver is unavailable.')
+                    evidence = run_qt_late_restart(scene, diagnostics=diagnostics)
+                else:
+                    if run_qt_restart is None:
+                        raise RuntimeError('Required native Qt restart driver is unavailable.')
+                    evidence = run_qt_restart(scene)
+                evidence['observed_stored_hash'] = observed
+        result: dict[str, JsonValue] = {
+            **evidence, 'faults': faults, 'process_id': os.getpid(),
+        }
+        Path(report_path).write_text(json.dumps(result), encoding='utf-8')
+        if diagnostics is not None:
+            diagnostics.mark('child_report_written', 'process_exit')
+            diagnostics.save()
+    except Exception as failure:
+        if diagnostics is not None:
+            diagnostics.failure = restart_error(failure)
+            diagnostics.save()
+        raise
     return 0
 
 

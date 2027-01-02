@@ -11,8 +11,10 @@
 """Provide exact, private Watcher state for a hosted native restart scene."""
 
 import base64
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
 import hashlib
@@ -24,6 +26,7 @@ from queue import Queue
 import socket
 from threading import Event, Lock, Thread, current_thread
 import time
+from traceback import walk_tb
 from typing import Callable, Iterator, cast
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -77,6 +80,117 @@ ACCESS_TOKEN = app_linking.TOKEN_PREFIX + base64.urlsafe_b64encode(
     bytes.fromhex('43' * 32),
 ).rstrip(b'=').decode('ascii')
 SESSION_NAME = '20261130-123456-000001'
+
+
+# Purpose: Bound the retained timeline and exception evidence for one restart.
+# Type: int. Units: event records. Scope: one restart fixture.
+# Consumers: RestartDiagnostics and LoopbackGallery.
+# Rationale: Keep recent lifecycle decisions and loopback request outcomes.
+RESTART_EVENT_LIMIT = 40
+# Purpose: Bound diagnostic exception chains and preserve their failing statements.
+# Type: int. Units: exceptions and frames per exception respectively.
+# Scope: one restart failure. Consumers: restart_error.
+# Rationale: Keep primary and nested native errors within the shared byte cap.
+RESTART_EXCEPTION_DEPTH, RESTART_EXCEPTION_FRAMES = 4, 6
+# Purpose: Bound each diagnostic sidecar and the combined failure artifact.
+# Type: int. Units: UTF-8 bytes. Scope: one restart fixture report.
+# Consumers: RestartDiagnostics and WatcherRestartNativeTests.
+# Rationale: Fit process, Qt and loopback evidence without keeping request data.
+RESTART_DIAGNOSTIC_BYTES = 32 * 1024
+RESTART_DIAGNOSTICS_ENV = 'PHP_GALLERY_RESTART_FIXTURE_DIAGNOSTICS'
+
+
+def restart_error(error: BaseException) -> list[dict[str, JsonValue]]:
+    """Project exception chains without messages, arguments or machine paths.
+
+    Args:
+        error (BaseException): Original observed failure.
+    Returns:
+        list[dict[str, JsonValue]]: Exception types, codes and source frames.
+    """
+    rows: list[dict[str, JsonValue]] = []
+    remaining: BaseException | None = error
+    relation = 'primary'
+    visited: set[int] = set()
+    while remaining is not None and id(remaining) not in visited and len(rows) < RESTART_EXCEPTION_DEPTH:
+        visited.add(id(remaining))
+        frames = deque(walk_tb(remaining.__traceback__), maxlen=RESTART_EXCEPTION_FRAMES)
+        row: dict[str, JsonValue] = {
+            'type': type(remaining).__name__, 'relation': relation,
+            'frames': [{'file': Path(frame.f_code.co_filename).name,
+                        'function': frame.f_code.co_name, 'line': line}
+                       for frame, line in frames],
+        }
+        for field in ('errno', 'winerror', 'returncode'):
+            value = getattr(remaining, field, None)
+            if type(value) is int:
+                row[field] = value
+        rows.append(row)
+        if remaining.__cause__ is not None:
+            relation, remaining = 'cause', remaining.__cause__
+        else:
+            relation = 'suppressed_context' if remaining.__suppress_context__ else 'context'
+            remaining = remaining.__context__
+    return rows
+
+
+class RestartDiagnostics:
+    """Retain the child's last milestone even if its parent must kill it."""
+
+    def __init__(self, path: Path, stage: str) -> None:
+        """Create a recorder for the private child stage.
+
+        Args:
+            path (Path): Owned sidecar beside the ordinary child report.
+            stage (str): Fixed child role selected by the parent.
+        Returns:
+            None: Allocates the bounded in-memory timeline.
+        """
+        self.path = path
+        self.stage = stage
+        self.started = time.monotonic()
+        self.events: deque[dict[str, JsonValue]] = deque(maxlen=RESTART_EVENT_LIMIT)
+        self.observed: dict[str, JsonValue] = {}
+        self.last_completed: str | None = None
+        self.condition = 'child_initialization'
+        self.primary_failure: list[dict[str, JsonValue]] = []
+        self.failure: list[dict[str, JsonValue]] = []
+        self.secondary: list[dict[str, JsonValue]] = []
+
+    def mark(self, operation: str, expected: str) -> None:
+        """Record a milestone while retaining the next expected condition.
+
+        Args:
+            operation (str): Fixed completed lifecycle operation.
+            expected (str): Fixed condition awaited next.
+        Returns:
+            None: Updates the in-memory timeline.
+        """
+        self.last_completed = operation
+        self.condition = expected
+        self.events.append({'operation': operation, 'monotonic': time.monotonic()})
+
+    def save(self) -> None:
+        """Publish the latest bounded checkpoint without masking a fixture error.
+
+        Returns:
+            None: Retains the latest available state in the existing report directory.
+        """
+        try:
+            now = time.monotonic()
+            state_store.atomic_write_json(self.path, {
+                'stage': self.stage, 'pid': os.getpid(),
+                'utc': datetime.now(timezone.utc).isoformat(),
+                'monotonic': now, 'elapsed_seconds': now - self.started,
+                'events': list(self.events),
+                'last_completed': self.last_completed, 'expected': self.condition,
+                'observed': self.observed, 'primary_failure': self.primary_failure,
+                'failure': self.failure, 'secondary': self.secondary,
+            }, max_bytes=RESTART_DIAGNOSTIC_BYTES)
+        except (OSError, ValueError) as error:
+            if len(self.secondary) < RESTART_EVENT_LIMIT:
+                self.secondary.append({'operation': 'retain_child_checkpoint',
+                                       'type': type(error).__name__})
 
 
 @dataclass(frozen=True)
@@ -452,7 +566,7 @@ class LoopbackGallery(http.server.ThreadingHTTPServer):
 
     def __init__(
         self, storage: Path, originals: dict[str, bytes], expect_review: bool,
-        *, held_upload_name: str | None = None,
+        *, held_upload_name: str | None = None, record_events: bool = False,
     ) -> None:
         """Create one isolated test endpoint and its receipt observations.
 
@@ -462,6 +576,7 @@ class LoopbackGallery(http.server.ThreadingHTTPServer):
             expect_review (bool): Drop the first reply after its file is stored.
             held_upload_name (str | None): Optional exact source whose stored
                 receipt waits for the native shell's observation.
+            record_events (bool): Retain bounded, safe request lifecycle events.
         Returns:
             None: Binds a private IPv4 listener with a locked mutation ledger.
         """
@@ -478,6 +593,38 @@ class LoopbackGallery(http.server.ThreadingHTTPServer):
         self.attempts: list[tuple[str, str, float, str]] = []
         self.following_inventory: list[tuple[str, float]] = []
         self.failures: list[str] = []
+        self.record_events = record_events
+        self.event_lock = Lock()
+        self.request_count = 0
+        self.events: deque[dict[str, JsonValue]] = deque(maxlen=RESTART_EVENT_LIMIT)
+
+    def record_request(self, request_id: int | None, event: str) -> int | None:
+        """Append a safe server observation without acquiring the mutation lock.
+
+        Args:
+            request_id (int | None): Existing request ordinal, or None at arrival.
+            event (str): Fixed route, source-role or response event.
+        Returns:
+            int | None: Request ordinal, or None for a disabled recorder.
+        """
+        if not self.record_events:
+            return None
+        with self.event_lock:
+            if request_id is None:
+                self.request_count += 1
+                request_id = self.request_count
+            self.events.append({'request': request_id, 'event': event,
+                                'monotonic': time.monotonic()})
+        return request_id
+
+    def request_snapshot(self) -> dict[str, JsonValue]:
+        """Copy the safe ledger even while a request owns the mutation lock.
+
+        Returns:
+            dict[str, JsonValue]: Request count and recent lifecycle events.
+        """
+        with self.event_lock:
+            return {'requests': self.request_count, 'events': list(self.events)}
 
     def upload(self, name: str, content: bytes) -> str:
         """Classify and record one upload request after reading its full body.
@@ -524,6 +671,8 @@ class LoopbackGallery(http.server.ThreadingHTTPServer):
 class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
     """Accept only authenticated loopback traffic for the exact fixture gallery."""
 
+    request_id: int | None = None
+
     def do_POST(self) -> None:
         """Handle the two negotiated inventory and multipart upload routes.
 
@@ -531,11 +680,17 @@ class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
             None: Emits the normal response or closes for a planned lost reply.
         """
         gallery = cast(LoopbackGallery, self.server)
+        self.request_id = gallery.record_request(None, 'post_received')
         if self.headers.get('Authorization') != 'Bearer ' + ACCESS_TOKEN:
+            gallery.record_request(self.request_id, 'authority_rejected')
             gallery.failures.append('wrong_authority')
             self.send_error(401)
             return
         route = parse_qs(urlsplit(self.path).query).get('page')
+        gallery.record_request(self.request_id, {
+            'app_linking_inventory': 'inventory',
+            'app_linking_upload': 'upload',
+        }.get(route[0] if route and len(route) == 1 else '', 'unknown_route'))
         try:
             body = self.rfile.read(int(self.headers['Content-Length']))
             if route == ['app_linking_inventory']:
@@ -557,7 +712,10 @@ class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
                 name, content = photo.get_filename(), photo.get_payload(decode=True)
                 if not isinstance(name, str) or not isinstance(content, bytes):
                     raise ValueError('Multipart bytes unavailable.')
+                role = IMAGE_IDS.get(name)
+                gallery.record_request(self.request_id, f'upload_role_{role}')
                 outcome = gallery.upload(name, content)
+                gallery.record_request(self.request_id, f'upload_{outcome}')
                 if outcome == 'lost':
                     self.close_connection = True
                 elif outcome == 'retry':
@@ -570,7 +728,8 @@ class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
                     })
             else:
                 raise ValueError('Unexpected Gallery POST route.')
-        except (KeyError, OSError, TypeError, ValueError):
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            gallery.record_request(self.request_id, f'request_error_{type(error).__name__}')
             gallery.failures.append('invalid_request_shape')
             self.send_error(400)
 
@@ -580,6 +739,7 @@ class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
         Returns:
             None: Sends an explicit non-authoritative unavailable response.
         """
+        self.request_id = cast(LoopbackGallery, self.server).record_request(None, 'preview_received')
         self.reply(404, {'error': 'target_unavailable'})
 
     def inventory(
@@ -604,12 +764,15 @@ class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
                 if not isinstance(entry, dict):
                     raise ValueError('Invalid inventory candidate.')
                 name = entry.get('filename')
+                if isinstance(name, str) and name in IMAGE_IDS:
+                    gallery.record_request(self.request_id, f'inventory_role_{IMAGE_IDS[name]}')
                 if name == FOLLOWING_SOURCE and not gallery.expect_review:
                     interrupted = not gallery.following_inventory
                     gallery.following_inventory.append((
                         'dropped' if interrupted else 'replied', time.monotonic(),
                     ))
                     if interrupted:
+                        gallery.record_request(self.request_id, 'inventory_reply_dropped')
                         # The peer receives a closed connection with no response.
                         self.close_connection = True
                         return
@@ -640,6 +803,8 @@ class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
         Returns:
             None: Sends complete headers and the exact declared body.
         """
+        gallery = cast(LoopbackGallery, self.server)
+        gallery.record_request(self.request_id, f'response_started_{status}')
         body = json.dumps(payload).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
@@ -649,6 +814,7 @@ class GalleryRequestHandler(http.server.BaseHTTPRequestHandler):
             self.send_header('Retry-After', str(RETRY_AFTER_SECONDS))
         self.end_headers()
         self.wfile.write(body)
+        gallery.record_request(self.request_id, f'response_written_{status}')
 
     def log_message(self, _format: str, *_args: str | int | float | None) -> None:
         """Keep fixture request metadata out of the selected audit report.

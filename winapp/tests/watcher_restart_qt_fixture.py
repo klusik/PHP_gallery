@@ -40,7 +40,7 @@ from uploader.watcher.configuration import DesktopConfiguration
 from uploader.watcher.capture_session import (
     StartupFinishAttempt, StartupFinishIntent,
 )
-from watcher_restart_fixture import PROJECTION_SOURCE_NAMES
+from watcher_restart_fixture import PROJECTION_SOURCE_NAMES, RestartDiagnostics, restart_error
 
 if TYPE_CHECKING:
     from watcher_restart_fixture import RestartScene
@@ -467,11 +467,14 @@ def run_qt_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
     return report
 
 
-def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
+def run_qt_late_restart(
+    scene: 'RestartScene', *, diagnostics: RestartDiagnostics | None = None,
+) -> dict[str, JsonValue]:
     """Restore an exact journal only after restricted Qt pages respond.
 
     Args:
         scene (RestartScene): Fresh profile and exact loopback-backed session.
+        diagnostics (RestartDiagnostics | None): Optional owned lifecycle recorder.
     Returns:
         dict[str, JsonValue]: Page probes, exact Finish identity, and durable
             terminal queue evidence from one unchanged Qt window.
@@ -511,6 +514,8 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
         held_path.replace(journal_path)
         raise RuntimeError('The missing journal did not produce its exact retry target.')
 
+    if diagnostics is not None:
+        diagnostics.mark('missing_journal_retry_target_verified', 'qt_readiness')
     desktop = DesktopConfiguration(scene.store, scene.config, scene.mode)
     desktop.target = scene.target
     startup_owner: list[DesktopCapture] = []
@@ -600,8 +605,11 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
     queue_future: Future[tuple[dict[str, JsonValue], bool]] | None = None
     stage = {'name': 'waiting_for_window'}
     phase_ticks = 0
+    observation_error: Exception | None = None
     finalizer: FinalizationWorker | None = None
     deadline = time.monotonic() + RESTART_QT_LIFETIME_SECONDS
+    if diagnostics is not None:
+        diagnostics.observed['qt_deadline_monotonic'] = deadline
 
     def reject_question(
         parent: QWidget | None, title: str, text: str,
@@ -684,17 +692,47 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
         application = QApplication.instance()
         if application is not None:
             application.quit()
+            if diagnostics is not None:
+                diagnostics.observed['quit_requested'] = True
 
-    def fail_child(reason: str) -> None:
+    def fail_child(reason: str, error: Exception | None = None) -> None:
         """Stop promptly after retaining one redacted fixture failure.
 
         Args:
             reason (str): Fixed local diagnostic without profile paths or tokens.
+            error (Exception | None): Original observation error when available.
         Returns:
             None: Records the failure and quits the native event loop.
         """
+        nonlocal observation_error
+        observation_error = error
         print(reason, file=sys.stderr, flush=True)
         failures.append(reason)
+        if diagnostics is not None:
+            diagnostics.observed.update({
+                'phase': stage['name'], 'failure_reason': reason,
+                'window_published': bool(window_holder),
+                'qt_ready_callback': bool(timer_holder),
+                'journal_restored': report['restored_exact_bytes'],
+                'exact_finish_attached': report['finish_candidate_exact'],
+                'quit_next': True,
+            })
+            if error is not None:
+                diagnostics.primary_failure = restart_error(error)
+            diagnostics.save()
+            if startup_owner:
+                try:
+                    health = startup_owner[0].watcher_health()
+                    diagnostics.observed['worker_health'] = None if health is None else {
+                        'reason': health.reason_id, 'phase': health.lifecycle_phase,
+                        'pending_count': health.pending_count, 'retry_at_wall': health.retry_at_wall,
+                        'transport_state': health.transport_state, 'transport_phase': health.transport_phase,
+                        'transport_phase_age_seconds': health.transport_phase_age_seconds,
+                        'physical_transport_active': health.physical_transport_active,
+                    }
+                except Exception as diagnostic_error:
+                    diagnostics.observed['worker_health_error'] = type(diagnostic_error).__name__
+                diagnostics.save()
         finish_child()
 
     def observe() -> None:
@@ -721,7 +759,12 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
                 window_holder.append(windows[0])
             window = window_holder[0]
             if not window.isVisible():
+                if diagnostics is not None:
+                    diagnostics.condition = 'qt_window_visible'
+                    diagnostics.observed['window_visible'] = False
                 return
+            if diagnostics is not None:
+                diagnostics.observed['window_visible'] = True
             live_windows = tuple(
                 widget for widget in QApplication.topLevelWidgets()
                 if isinstance(widget, QtWindow) and widget.isVisible()
@@ -742,6 +785,8 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
                 button.click()
                 report['probe_actions'].append('photos')
                 stage['name'] = 'probing_photos'
+                if diagnostics is not None:
+                    diagnostics.mark('restricted_shell_opened_photos', 'photos_responsive')
                 phase_ticks = 0
                 return
             if stage['name'] == 'probing_photos':
@@ -761,6 +806,8 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
                 button.click()
                 report['probe_actions'].append('activity')
                 stage['name'] = 'probing_activity'
+                if diagnostics is not None:
+                    diagnostics.mark('photos_responsive_and_activity_opened', 'activity_responsive')
                 phase_ticks = 0
                 return
             if stage['name'] == 'probing_activity':
@@ -784,6 +831,8 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
                     return
                 report['restored_from_gui_after_responsive_pages'] = True
                 stage['name'] = 'waiting_for_late_finish'
+                if diagnostics is not None:
+                    diagnostics.mark('activity_responsive_and_journal_restored', 'exact_finish_attachment')
                 return
             if stage['name'] == 'waiting_for_late_finish':
                 if window.capture is None:
@@ -800,17 +849,47 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
                 report['finish_call_count'] = len(startup_finish_calls)
                 report['finish_candidate_exact'] = True
                 stage['name'] = 'waiting_for_terminal'
+                if diagnostics is not None:
+                    diagnostics.mark('exact_finish_attached', 'capture_present_idle_and_owner_stopped')
             if stage['name'] == 'waiting_for_terminal':
                 capture = window.capture
                 owner = startup_owner[0]
-                if capture is None or capture.busy() or owner.snapshot().alive:
+                if capture is None:
+                    if diagnostics is not None:
+                        diagnostics.condition = 'capture_present'
+                        diagnostics.observed['capture_present'] = False
+                    return
+                busy = capture.busy()
+                if diagnostics is not None:
+                    diagnostics.observed.update(capture_present=True, capture_busy=busy)
+                if busy:
+                    if diagnostics is not None:
+                        diagnostics.condition = 'capture_command_idle'
+                    return
+                state = owner.snapshot()
+                if diagnostics is not None:
+                    diagnostics.observed.update(owner_alive=state.alive, owner_phase=state.phase,
+                                                watcher_worker_active=state.watcher_worker_active)
+                    diagnostics.condition = (
+                        'finish_owner_stopped' if state.alive else 'queue_and_plan_read_completed'
+                    )
+                if state.alive:
                     return
                 if queue_future is None:
                     queue_future = queue_reader.submit(read_saved_state)
+                    if diagnostics is not None:
+                        diagnostics.observed['queue_read'] = 'pending'
+                        diagnostics.mark('finish_owner_stopped', 'queue_and_plan_read_completed')
                     return
                 if not queue_future.done():
                     return
+                if diagnostics is not None:
+                    diagnostics.observed['queue_read'] = 'finished'
                 queue, plan_completed = queue_future.result()
+                if diagnostics is not None:
+                    diagnostics.condition = 'queue_and_plan_complete'
+                    diagnostics.observed.update(queue_completed=queue.get('completed') is True,
+                                                plan_completed=plan_completed)
                 if queue.get('completed') is not True or not plan_completed:
                     fail_child('Late Qt Finish left an incomplete saved queue or plan.')
                     return
@@ -837,9 +916,11 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
                 if any(item.get('state') != 'acknowledged' for item in items):
                     fail_child('Late Qt Finish did not preserve the exact acknowledged FIFO.')
                     return
+                if diagnostics is not None:
+                    diagnostics.mark('terminal_fifo_verified', 'qt_exit')
                 finish_child()
         except Exception as error:
-            fail_child(f'Late Qt recovery observation failed: {type(error).__name__}.')
+            fail_child(f'Late Qt recovery observation failed: {type(error).__name__}.', error)
 
     def ready() -> None:
         """Start real page probes only after Qt published its first frame.
@@ -847,6 +928,9 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
         Returns:
             None: Adds one bounded observation timer to this same application.
         """
+        if diagnostics is not None:
+            diagnostics.mark('qt_ready_callback', 'restricted_window_visible')
+            diagnostics.save()
         timer = QTimer()
         timer.setInterval(RESTART_QT_OBSERVATION_INTERVAL_MS)
         timer.timeout.connect(observe)
@@ -878,13 +962,28 @@ def run_qt_late_restart(scene: 'RestartScene') -> dict[str, JsonValue]:
                 retry_startup_work=verify,
             )
     finally:
-        queue_reader.shutdown(wait=True, cancel_futures=True)
-        if timer_holder and timer_holder[0].isActive():
-            timer_holder[0].stop()
-        if held_path.exists():
-            held_path.replace(journal_path)
+        primary = sys.exception()
+        if diagnostics is not None:
+            diagnostics.observed['qt_runner_exited'] = primary is None
+            if primary is not None and not diagnostics.primary_failure:
+                diagnostics.primary_failure = restart_error(primary)
+            if failures or primary is not None:
+                diagnostics.save()
+        try:
+            queue_reader.shutdown(wait=True, cancel_futures=True)
+            if timer_holder and timer_holder[0].isActive():
+                timer_holder[0].stop()
+            if held_path.exists():
+                held_path.replace(journal_path)
+        except Exception as cleanup_error:
+            if diagnostics is None:
+                raise
+            diagnostics.secondary.extend(restart_error(cleanup_error))
+            diagnostics.save()
+            if primary is None and not failures:
+                raise
     if failures:
-        raise RuntimeError('; '.join(failures))
+        raise RuntimeError('; '.join(failures)) from observation_error
     if not window_holder or not startup_owner:
         raise RuntimeError('Qt did not adopt the late startup profile.')
     if report['prompt_count'] != 0 or report['actions'] != []:
