@@ -39,33 +39,10 @@ namespace Gallery\Core {
     function render_footer(): void {}
 }
 
-namespace Gallery\Controllers {
-    /** Prepare canonical visibility choices without controller or storage access.
-     * @param string $selected Current submitted visibility.
-     * @return string Safe native option markup.
-     */
-    function visibility_options(string $selected): string
-    {
-        $html = '';
-        foreach ([
-            'public' => 'Public',
-            'unpublished' => 'Unpublished',
-            'private' => 'Private',
-        ] as $value => $label)
-            $html .=
-                '<option value="'
-                . $value
-                . '"'
-                . ($selected === $value ? ' selected' : '')
-                . '>'
-                . $label
-                . '</option>';
-        return $html;
-    }
-}
-
 namespace {
     require_once __DIR__ . '/theme_appearance_fixture.php';
+    require_once dirname(__DIR__, 2) . '/app/services/gallery_access.php';
+    require_once dirname(__DIR__, 2) . '/app/controllers/admin_gallery_renderers.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_gallery_forms.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_gallery_discovery.php';
     /** Prepare full create-gallery controls and the actual parent picker without storage.
@@ -114,6 +91,9 @@ namespace {
         return array_replace([
             'operation_key' => str_repeat('a', 64),
             'submitted' => [],
+            'visibility_options' => \Gallery\Controllers\gallery_visibility_option_rows(
+                (string) ($overrides['submitted']['visibility'] ?? 'unpublished'),
+            ),
             'title_completion' => [
                 'url' => '/fixture-title-completion',
                 'candidates' => [[

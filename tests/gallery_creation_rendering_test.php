@@ -81,7 +81,7 @@ creation_require(
     creation_count($page, '//select[@name="visibility"]/option') === 3
         && creation_count(
             $page,
-            '//select[@name="visibility"]/option[@value="public" and text()="Public"]',
+            '//select[@name="visibility"]/option[@value="public" and text()="public"]',
         ) === 1
         && creation_count(
             $page,
@@ -215,6 +215,48 @@ creation_require(
     ) === 1,
     'controller-normalized remembered pilot name survives a validation retry',
 );
+
+$visibilityValues = ['public', 'unpublished', 'private'];
+foreach (['en', 'cs', 'de', 'sv'] as $language) {
+    $dictionary = json_decode(
+        (string) file_get_contents(__DIR__ . '/../app/lang/' . $language . '.json'),
+        true,
+        flags: JSON_THROW_ON_ERROR,
+    );
+    $GLOBALS['themeFixtureDictionary'] = $dictionary;
+    foreach ([
+        ['create', false, null, 'unpublished'],
+        ['create', false, 'public', 'public'],
+        ['create', false, 'private', 'private'],
+        ['create', false, 'draft', 'unpublished'],
+        ['create', false, 'unlisted', 'unpublished'],
+        ['upload', false, null, 'unpublished'],
+        ['upload', true, null, 'unpublished'],
+    ] as [$workflow, $panelMode, $submittedVisibility, $selected]) {
+        $overrides = $submittedVisibility === null
+            ? [] : ['submitted' => ['visibility' => $submittedVisibility]];
+        ob_start();
+        \Gallery\Views\view_render_admin_new_gallery_fields(
+            7, $panelMode, $workflow, creation_fixture_model($overrides),
+        );
+        $options = creation_xpath((string) ob_get_clean())
+            ->query('//select[@name="visibility"]/option');
+        creation_require($options->length === count($visibilityValues),
+            'Each visibility select must render the three canonical options');
+        foreach ($visibilityValues as $index => $value) {
+            $option = $options->item($index);
+            creation_require(
+                $option->getAttribute('value') === $value
+                    && $option->textContent === $dictionary['gallery.visibility.' . $value]
+                    && $option->hasAttribute('selected') === ($value === $selected)
+                    && !$option->hasAttribute('disabled'),
+                'Option markup changed for ' . $language . ' ' . $workflow . ' ' . $value,
+            );
+        }
+    }
+}
+unset($GLOBALS['themeFixtureDictionary']);
+
 foreach ([0, 7] as $parent) {
     $panel = creation_xpath(creation_fixture_panel($parent));
     $names = [];

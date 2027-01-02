@@ -946,7 +946,7 @@ function render_gallery_description_formatting_hint(): void
  * @param int $prefillParentId Selected parent gallery ID, or zero for root creation.
  * @param bool $panelMode Whether the fields belong to the in-place side panel.
  * @param string $workflow Create/upload presentation workflow selected by the controller.
- * @return void Emit prepared fields with a bounded parent picker and replay key.
+ * @return void Emit prepared fields with a bounded parent picker, replay key and visibility choices where displayed.
  */
 function render_admin_new_gallery_fields(
     int $prefillParentId,
@@ -974,6 +974,9 @@ function render_admin_new_gallery_fields(
     $visibility = (string) (
         ($formModel['submitted'] ?? [])['visibility'] ?? 'unpublished'
     );
+    if (!$panelMode || $workflow !== 'create') {
+        $formModel['visibility_options'] = gallery_visibility_option_rows($visibility);
+    }
     $formModel['visibility_summary'] = function_exists(
         'Gallery\\Services\\gallery_visibility_label',
     )

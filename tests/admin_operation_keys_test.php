@@ -415,14 +415,14 @@ namespace Gallery\Controllers {
     }
 
     /**
-     * Minimal fixture option markup.
+     * Minimal fixture option rows for the create fields.
      *
      * @param string $value Selected visibility.
-     * @return string Minimal fixture option markup.
+     * @return list<array{value:string,label:string,selected:bool}> Minimal fixture options.
      */
-    function visibility_options(string $value): string
+    function gallery_visibility_option_rows(string $value): array
     {
-        return '<option value="public">Public</option>';
+        return [['value' => 'public', 'label' => 'Public', 'selected' => $value === 'public']];
     }
 
     /**
@@ -474,6 +474,7 @@ namespace {
     require_once __DIR__ . '/../app/controllers/admin_galleries_discovery.php';
     require_once __DIR__ . '/../app/controllers/admin_uploads.php';
     require_once __DIR__ . '/../app/views/admin_gallery_forms.php';
+    require_once __DIR__ . '/../app/views/admin_gallery_renderers.php';
     require_once __DIR__ . '/../app/views/admin_gallery_discovery.php';
 
     /**

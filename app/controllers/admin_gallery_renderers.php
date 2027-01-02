@@ -57,12 +57,12 @@ use function Gallery\Views\view_render_weighted_tag_suggestions_attribute;
 use const Gallery\Core\GALLERY_PICKER_HTML_MAX_BYTES;
 
 /**
- * Render select options for the supported gallery visibility values.
+ * Prepare localized select options for the supported gallery visibility values.
  *
  * @param string $selected Current gallery visibility, normalized before comparison.
- * @return string HTML option elements with the selected visibility marked.
+ * @return list<array{value:string,label:string,selected:bool}> Visibility options in canonical order.
  */
-function visibility_options(string $selected): string
+function gallery_visibility_option_rows(string $selected): array
 {
     $selected = normalize_gallery_visibility($selected);
     $rows = [];
@@ -73,7 +73,18 @@ function visibility_options(string $selected): string
             'selected' => $visibility === $selected,
         ];
     }
-    return view_render_admin_select_options($rows);
+    return $rows;
+}
+
+/**
+ * Render select options for the supported gallery visibility values.
+ *
+ * @param string $selected Current gallery visibility, normalized before comparison.
+ * @return string HTML option elements for the existing gallery Access editor.
+ */
+function visibility_options(string $selected): string
+{
+    return view_render_admin_select_options(gallery_visibility_option_rows($selected));
 }
 
 /**

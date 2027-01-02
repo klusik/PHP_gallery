@@ -36,7 +36,6 @@ declare(strict_types=1);
 
 namespace Gallery\Views;
 
-use function Gallery\Controllers\visibility_options;
 use function Gallery\Core\asset_url;
 use function Gallery\Core\csrf_field;
 use function Gallery\Core\csrf_token;
@@ -893,7 +892,7 @@ function view_render_admin_new_gallery_title_input(array $formModel = []): void
  * @param int $prefillParentId Prefill parent id identifier.
  * @param bool $panelMode Panel mode value.
  * @param string $workflow Workflow value.
- * @param array{operation_key?:string,parent_picker_html?:string,count_badge?:array{schema_ready?:bool,options?:list<array{value:string,label:string}>},...} $formModel Prepared replay identity, picker markup and optional editor presentation models passed to field renderers.
+ * @param array{operation_key?:string,parent_picker_html?:string,visibility_options?:list<array{value:string,label:string,selected:bool}>,count_badge?:array{schema_ready?:bool,options?:list<array{value:string,label:string}>},...} $formModel Prepared replay identity, picker markup, visibility choices and optional editor presentation models passed to field renderers.
  * @return void Emit creation fields without looking up galleries or generating operation keys.
  */
 function view_render_admin_new_gallery_fields(
@@ -988,7 +987,7 @@ function view_render_admin_new_gallery_fields(
             '<label class="admin-side-panel-field ui-field"><span class="ui-field__label">'
                 . e(t('admin.gallery_editor.metric_visibility'))
                 . '</span><select class="ui-field__control" name="visibility">'
-                . visibility_options('unpublished')
+                . view_render_admin_select_options($formModel['visibility_options'] ?? [])
                 . '</select></label>';
         view_render_admin_gallery_date_range_fields([], true, $formModel);
         echo (string) ($formModel['parent_picker_html'] ?? '');
@@ -1063,7 +1062,7 @@ function view_render_admin_new_gallery_fields(
         '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.visibility', 'Visibility'))
             . '</span><select class="ui-field__control" name="visibility">'
-            . visibility_options('unpublished')
+            . view_render_admin_select_options($formModel['visibility_options'] ?? [])
             . '</select></label>';
     view_render_admin_gallery_date_range_fields([], false, $formModel);
     echo
@@ -1266,6 +1265,7 @@ function view_render_admin_new_gallery_quick_fields(
  *
  * @param array{create_submission?:array<string, string|int|bool|null>,
  *     submitted?:array<string, string|int|bool|null>,
+ *     visibility_options?:list<array{value:string,label:string,selected:bool}>,
  *     parent_picker_html?:string, count_badge?:array{schema_ready?:bool,
  *     options?:list<array{value:string, label:string}>},
  *     localization?:array{enabled?:bool, languages?:list<string>,
@@ -1287,12 +1287,11 @@ function view_render_admin_new_gallery_advanced_fields(
         '<div class="gallery-create-location">'
             . (string) ($formModel['parent_picker_html'] ?? '')
             . '</div>';
-    $visibility = (string) ($submitted['visibility'] ?? 'unpublished');
     echo
         '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.visibility', 'Visibility'))
             . '</span><select class="ui-field__control" name="visibility">'
-            . visibility_options($visibility)
+            . view_render_admin_select_options($formModel['visibility_options'] ?? [])
             . '</select></label>';
     view_render_admin_gallery_date_range_fields([], $panelMode, $formModel);
     echo
