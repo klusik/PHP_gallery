@@ -312,9 +312,11 @@ jobs:
             echo "changed=false" >> "${GITHUB_OUTPUT}"
             echo "All generated artifacts already match their authored inputs."
           else
-            git -c user.name='github-actions[bot]' \
+            source_author="$(git show -s --format='%an <%ae>' "${SOURCE_SHA}")"
+            source_author_date="$(git show -s --format='%aI' "${SOURCE_SHA}")"
+            GIT_AUTHOR_DATE="${source_author_date}" git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m 'chore(candidate): refresh reviewed generated artifacts'
+              commit --author="${source_author}" -m 'chore(candidate): refresh reviewed generated artifacts'
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
           candidate_sha="$(git rev-parse HEAD)"

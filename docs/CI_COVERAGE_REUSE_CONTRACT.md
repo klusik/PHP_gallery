@@ -176,6 +176,24 @@ The owner-selected feature dispatcher may publish the protected non-force FF
 after that complete qualification. A feature push or an unselected pull request
 does not authorize the write. GitHub branch protections remain enforced.
 
+## Commit authorship
+
+Follow [project authorship](../AGENTS.md#branch-authorization-and-repository-safety).
+Default to including generated outputs in the final authored feature commit.
+Use [candidate preparation](../TESTING.md#generated-candidate-preparation) and
+commit the generated outputs with their source changes. The workflow retains
+that commit when preparation confirms the exact tree. The publisher still
+authenticates BASIC, FULL, the seal and live ref leases.
+
+Git CLI maintenance preparation copies the original author's name, email and
+date. Release preparation and its history link use the project author while Git
+records the Actions committer. Keep the GitHub-generated identity for the signed
+Commits API paths (automatic integration preparation and immutable release origin)
+and the server-created release merge. [GitHub bot verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots)
+requires the App request to omit custom author, committer and signature metadata.
+These paths would need a separate approved signing mechanism to change authorship
+and preserve verification.
+
 ## Prepared candidate checkpoint
 
 After maintainer-controlled installation of the automatic mode, the integration

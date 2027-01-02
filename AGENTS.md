@@ -60,27 +60,26 @@ changes, including PHP-only markup.
 
 ## Branch authorization and repository safety
 
-- An in-scope development request authorizes implementation decisions, branch
-  and PR work, independent review, testing, qualification, leased feature
-  squash and protected integration into `develop`. Run these autonomously,
-  using an independent reviewer or review agent where required. Reuse an
-  explicitly selected suitable branch.
-- Contact the user only for a material scope change or an unresolved blocker.
-  Required access, evidence and protected gates remain mandatory.
-- Run Git outside the sandbox. Verify scope, heads and access. Preserve
-  concurrent work and reconcile bot changes before fixes. Use fast-forward
-  feature pushes and exact leases for rewrites. Follow the
-  [push procedure](TESTING.md#remote-work-checkpoints) and
-  [squash checkpoint](.github/AGENTS.md#squash-checkpoint-after-preparation).
-- Use installed workflows for `develop` and `main`. Prohibit direct
-  Git/API mutations and bypass. Preserve checks and authenticated dispatch.
+- In-scope work authorizes branch/PR work, review, testing, qualification,
+  leased feature squash and protected develop integration. Arrange required
+  independent review. Reuse a suitable selected branch.
+- Escalate material scope changes or blockers. Require access, evidence and gates.
+- Run Git outside the sandbox. Verify scope, heads and access. Preserve concurrent
+  work and reconcile bot changes before fixes. Use [fast-forward pushes](TESTING.md#remote-work-checkpoints)
+  and [exact leases](.github/AGENTS.md#squash-checkpoint-after-preparation).
+- Use Rudolf Klusal <klusik@klusik.cz> (GitHub `klusik`) as author for
+  owner-authorized project work. Preserve existing authors and actual committer,
+  signatures and publish authority. Set authorship before qualification.
+  Follow [signed automation limits](docs/CI_COVERAGE_REUSE_CONTRACT.md#commit-authorship).
+- Use installed workflows and authenticated dispatch for `develop` and `main`.
+  Prohibit direct writes and bypass.
 - The [exact release PR](docs/RELEASE_LIFECYCLE.md#approval-and-automatic-completion)
   is the sole standard human approval before `main` integration and publication
   of the approved version. Ordinary development grants no release authority.
-- Exclude credentials, `config.php`, uploads, caches, deploy archives and local
-  agent state from Git. Use `config.example.php`, existing access services and
-  the [local state policy](docs/PRODUCTION_FILES.md#local-development-state).
-  Revalidate saved paths before retrying missing tools.
+- Exclude credentials, `config.php`, uploads, caches, deploy archives and agent
+  state. Use `config.example.php`, existing access services and the
+  [local state policy](docs/PRODUCTION_FILES.md#local-development-state).
+  Recheck saved paths before retrying missing tools.
 
 ## Code and declaration essentials
 

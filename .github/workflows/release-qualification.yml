@@ -593,6 +593,8 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          GIT_AUTHOR_NAME: Rudolf Klusal
+          GIT_AUTHOR_EMAIL: klusik@klusik.cz
           ORIGINAL_SHA: ${{ steps.initialize.outputs.candidate_sha }}
           INITIAL_MAIN_SHA: ${{ steps.origin.outputs.initial_main_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
