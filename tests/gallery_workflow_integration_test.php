@@ -2179,6 +2179,123 @@ try {
     echo
         "PASS gallery workflow direct photo-tag scope, typed isolation and legacy behavior\n";
 
+    $stage = 'submitted Smart Gallery ranges and stored v1 compatibility';
+    $rangeAdmin = '/index.php?page=admin_smart_galleries&lang=en';
+    $rangeJson = static fn(string $field, array $bounds): string => json_encode([
+        'version' => 1,
+        'root' => [
+            'type' => 'condition',
+            'field' => $field,
+            'operator' => 'between',
+            'value' => $bounds,
+        ],
+    ], JSON_THROW_ON_ERROR);
+    $validRange = $rangeJson('width', ['100', '200']);
+    $legacyRange = $rangeJson('width', ['100', '']);
+    $rangeFields = [
+        'csrf_token' => $csrf,
+        'action' => 'save',
+        'title' => 'Smart range workflow',
+        'slug' => 'smart-range-workflow',
+        'enabled' => '1',
+        'visibility' => 'public',
+        'placement_mode' => 'unlisted',
+        'rules_json' => $validRange,
+    ];
+    $rangeId = (int) envelope(
+        $admin->request($rangeAdmin, $rangeFields, true), 'Save valid Smart range',
+    )['smart_gallery_id'];
+    $rangeEditor = $rangeAdmin . '&id=' . $rangeId;
+    $rangeDuplicate = static fn(int $smartId): int => (int) envelope(
+        $admin->request($rangeAdmin, [
+            'csrf_token' => $csrf, 'action' => 'duplicate', 'id' => $smartId,
+            'rules_json' => $rangeJson('width', ['999', '']),
+        ], true),
+        'Duplicate a stored Smart rule',
+    )['mutation']['entity_ids'][0];
+    $validCopy = $rangeDuplicate($rangeId);
+    $setFixtureRange = $pdo->prepare('UPDATE smart_galleries SET rules_json = ? WHERE id = ?');
+    $setFixtureRange->execute([$legacyRange, $rangeId]);
+    $readRangeDefinition = static fn(int $smartId): array => row(
+        $pdo, 'SELECT * FROM smart_galleries WHERE id = ?', [$smartId],
+    );
+    $storedLegacyRange = $readRangeDefinition($rangeId)['rules_json'];
+    $legacyRangeForm = array_replace($rangeFields, [
+        'rules_json' => $legacyRange,
+        'description' => 'Metadata edit of the same stored range',
+    ]);
+    $historicIdRoute = '/index.php?page=smart_gallery&slug=smart-range-workflow';
+    $legacyPublic = $anonymous->request($historicIdRoute);
+    $legacyPreview = $admin->request($rangeEditor, array_replace($legacyRangeForm, ['action' => 'preview']));
+    $legacyEdit = $admin->request($rangeEditor, $legacyRangeForm, true);
+    $historicCopy = $rangeDuplicate($rangeId);
+    $legacyRow = $readRangeDefinition($rangeId);
+    $legacyCopyRow = $readRangeDefinition($historicCopy);
+    check(
+        $legacyPublic['status'] === 200 && $legacyPreview['status'] === 200
+            && str_contains($legacyPreview['body'], 'This Smart Gallery currently matches')
+            && ($legacyEdit['json']['ok'] ?? null) === true
+            && $legacyRow['description'] === $legacyRangeForm['description']
+            && $legacyRow['rules_json'] === $storedLegacyRange
+            && $legacyCopyRow['rules_json'] === $storedLegacyRange
+            && $legacyCopyRow['visibility'] === 'private' && (int) $legacyCopyRow['enabled'] === 0
+            && json_decode($readRangeDefinition($validCopy)['rules_json'], true) === json_decode($validRange, true),
+        'Stored v1 behavior changed. Public status ' . $legacyPublic['status']
+            . ' preview status ' . $legacyPreview['status']
+            . ' preview count ' . (str_contains($legacyPreview['body'], 'This Smart Gallery currently matches') ? 'present' : 'absent')
+            . ' edit status ' . $legacyEdit['status']
+            . ' edited rules ' . ($legacyRow['rules_json'] === $storedLegacyRange ? 'same' : 'changed')
+            . ' copied rules ' . ($legacyCopyRow['rules_json'] === $storedLegacyRange ? 'same' : 'changed'),
+    );
+
+    $rangeSnapshot = static function () use ($pdo, $rangeId, $readRangeDefinition): array {
+        return [
+            'definition' => $readRangeDefinition($rangeId),
+            'count' => (int) $pdo->query('SELECT COUNT(*) FROM smart_galleries')->fetchColumn(),
+            'placements' => $pdo->query('SELECT * FROM smart_gallery_placements ORDER BY smart_gallery_id, gallery_id')->fetchAll(),
+            'members' => $pdo->query('SELECT * FROM gallery_visit_content_members ORDER BY node_key, item_key, lane_key')->fetchAll(),
+            'pending' => $pdo->query('SELECT scope_key FROM gallery_visit_content_pending ORDER BY scope_key')->fetchAll(),
+            'state' => row($pdo, 'SELECT generation, revision, dirty FROM gallery_visit_content_state WHERE id = 1'),
+        ];
+    };
+    $rangeFailures = [];
+    foreach ([
+        'new blank bound' => [$rangeAdmin, $legacyRange, 'Enter a valid numeric value.'],
+        'changed blank bound' => [$rangeEditor, $rangeJson('width', ['200', '']), 'Enter a valid numeric value.'],
+        'impossible calendar date' => [$rangeEditor, $rangeJson('capture_date', ['2026-02-30', '2026-03-01']), 'Enter a valid capture date.'],
+    ] as $case => [$route, $json, $error]) {
+        $beforeRangeRejection = $rangeSnapshot();
+        $submission = array_replace($rangeFields, [
+            'title' => 'Refused Smart range',
+            'rules_json' => $json,
+            'id' => $rangeId,
+            'preserve_stored_rules' => '1',
+        ]);
+        $preview = $admin->request($route, array_replace($submission, ['action' => 'preview']));
+        $save = $admin->request($route, $submission, true);
+        if ($preview['status'] !== 200 || !str_contains($preview['body'], $error)
+            || str_contains($preview['body'], 'This Smart Gallery currently matches')
+            || $save['status'] !== 422 || ($save['json']['error'] ?? null) !== $error
+            || ($save['json']['error_code'] ?? null) !== 'smart_gallery_validation_failed'
+            || $rangeSnapshot() !== $beforeRangeRejection) {
+            $rangeFailures[] = $case . ' preview ' . $preview['status'] . ' save ' . $save['status'];
+        }
+    }
+    check($rangeFailures === [], 'Range preview or save accepted unsafe input. ' . implode(' and ', $rangeFailures));
+    envelope($admin->request($rangeEditor, $rangeFields, true), 'Repair the historical range');
+    $repairedRange = $rangeSnapshot();
+    $staleRange = $admin->request($rangeEditor, $legacyRangeForm, true);
+    check(
+        $staleRange['status'] === 422 && $rangeSnapshot() === $repairedRange,
+        'A stale legacy submission must not restore an invalid range after repair.',
+    );
+    foreach ([$rangeId, $validCopy, $historicCopy] as $rangeFixtureId) {
+        envelope($admin->request($rangeAdmin, [
+            'csrf_token' => $csrf, 'action' => 'delete', 'id' => $rangeFixtureId,
+        ], true), 'Remove the Smart range fixture');
+    }
+    echo "PASS gallery workflow submitted Smart range validation and stored v1 compatibility\n";
+
     $stage = 'real Smart Gallery source music union';
     // PCM header/sample dimensions and IDs are exact audio-format vectors.
     $audioSamples = str_repeat("\x80", 8);

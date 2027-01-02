@@ -1,6 +1,6 @@
 {
     "version": "1.17.5",
-    "generated_at": "2027-01-02T13:35:28+00:00",
+    "generated_at": "2027-01-02T14:07:07+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -130,7 +130,7 @@
         "app/controllers/setup.php": "sha256:dcff0a72db9e245d5c0b744d8d78b90c19ee0803e77774fc360b8e037eeb9f9e",
         "app/controllers/shared_layout.php": "sha256:1098bedd3a44ec5d503f78ae4d4c89ddb0cdd67fbe1951521b3605eaedaea68d",
         "app/controllers/site_maintenance.php": "sha256:bb32c64f31b3cc9c41653930e6237a24fd5a6efad37e19d07ede62eaa0047b5f",
-        "app/controllers/smart_galleries.php": "sha256:c9848ddb37944e35627f6a0df01a3616fae8925716e7e731b90af8a8bdf9c11f",
+        "app/controllers/smart_galleries.php": "sha256:80234aa87abf45771d2963172e8d5522694046f99ba48d11a89b2300eb6fdbc6",
         "app/controllers/tags.php": "sha256:5f06d7f02f9aef7593d79cadd5ce6b649152e99164eebba6ec042f2df2de1a49",
         "app/controllers/telemetry.php": "sha256:7a8271daf5d69cc08852736cd7ff2a79c98a14f6554efebc6aaa89da69869f4a",
         "app/controllers/theme_assets.php": "sha256:34dc84ee0995f077ce0cb123c4b364167b3a52fa49a929d850518650f07460b6",
@@ -554,7 +554,7 @@
         "app/services/simbrief_ofp_conversion.php": "sha256:1c823547770b079356d0987aa4b09ebf197c38080df46042581429a2269cbbe7",
         "app/services/site_maintenance.php": "sha256:66ac9effa59a9d3fcf1bdfa7e2d6322bcfaf67f841a22ad2386f410a52b06fd8",
         "app/services/site_url.php": "sha256:06112db70f499a86a8cf22a95dd39684c048208a7b2f526410d5e89b5a259ad8",
-        "app/services/smart_galleries.php": "sha256:2ba30278a5ecc6962afcc7dfffd713ac132627f163c5be6ac31208b304c23470",
+        "app/services/smart_galleries.php": "sha256:1b4f977bf97990bc0c156037c3e4ac063883cd501fd7804d5611f78e23a8d185",
         "app/services/tag_metadata.php": "sha256:81912a7eba54b02c514952f9932fc127ba46a415e79450e6744d7a77049cc8ec",
         "app/services/tags.php": "sha256:aedc83c7d1404adea69aed3f82a5f3455c4ff0b0ba8cd0466a10ed5a0a8698f0",
         "app/services/telemetry.php": "sha256:a7e8670d955358f00eb4966c5b77694887738111eeb135a42b0a2bf0a58a38c3",

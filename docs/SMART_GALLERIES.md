@@ -415,6 +415,15 @@ Smart image rules, public tag searches and image facets explicitly consume only
 category and never contribute to image/gallery tags, counts or cards. Existing
 tag IDs, URLs and globally unique slugs remain stable; `pdf` stays reserved.
 
+## Submitted rule ranges
+
+Preview and Save check both endpoints of each newly submitted `between` rule.
+Numeric bounds must be finite numbers and capture dates must be valid calendar
+dates in `Y-m-d` format. Valid endpoints keep their submitted types and order.
+Stored v1 rules remain readable. Preview and a metadata edit can retain the
+same normalized rule document already saved on that definition. Duplicate
+copies the stored rules into a disabled private draft.
+
 ## Photo-tag rule scope
 
 The existing `tag` rule deliberately matches a selected tag assigned directly

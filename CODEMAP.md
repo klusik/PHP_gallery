@@ -100,6 +100,8 @@ Windows install evidence and portable fixtures have separate scopes.
   validation, request-cached mixed relationship graph, cycle
   validation, attachment persistence, access intersection, pagination queries,
   search conversion, and rating writer.
+- `smart_gallery_validate_submitted_rules()` checks ranges for preview and save.
+  Stored reads and database-backed duplication preserve [v1 compatibility](docs/SMART_GALLERIES.md#submitted-rule-ranges).
 - `smart_gallery_read_public_page()` in the same service owns the synchronous
   public summary, count proof and photo window. It projects one authorized
   semantic scope into the full source summary and the selected photo source.

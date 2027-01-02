@@ -1633,6 +1633,82 @@ function smart_gallery_rules_from_json(string $json): array
     return smart_gallery_validate_rules($decoded);
 }
 
+/**
+ * Validate a submitted v1 document before preview or persistence.
+ * @param array<string,mixed>|string $document Submitted rules or encoded JSON.
+ * @param ?string $storedRulesJson Authoritative rules from the same existing definition, if any.
+ * @return array{version:int,root:array<string,mixed>} Normalized v1 rules with original range values and ordering.
+ * @throws InvalidArgumentException When a submitted document or a changed range is invalid.
+ */
+function smart_gallery_validate_submitted_rules(
+    array|string $document,
+    ?string $storedRulesJson = null,
+): array {
+    $rules = is_array($document)
+        ? smart_gallery_validate_rules($document)
+        : smart_gallery_rules_from_json($document);
+    try {
+        smart_gallery_assert_submitted_ranges($rules['root']);
+    } catch (InvalidArgumentException $exception) {
+        // Only the same definition's current document can retain an unchanged
+        // legacy range. An ID or request flag cannot admit new invalid rules.
+        if ($storedRulesJson === null) {
+            throw $exception;
+        }
+        try {
+            $storedRules = smart_gallery_rules_from_json($storedRulesJson);
+        } catch (InvalidArgumentException) {
+            throw $exception;
+        }
+        if ($rules !== $storedRules) {
+            throw $exception;
+        }
+    }
+    return $rules;
+}
+
+/**
+ * Check each endpoint of a between condition in an already bounded rule tree.
+ * @param array<string,mixed> $node Normalized condition or group.
+ * @return void Returns normally when all submitted range endpoints validate.
+ * @throws InvalidArgumentException When an endpoint is not a valid number or date.
+ */
+function smart_gallery_assert_submitted_ranges(array $node): void
+{
+    if ($node['type'] === 'group') {
+        foreach ($node['children'] as $child) {
+            smart_gallery_assert_submitted_ranges($child);
+        }
+        return;
+    }
+    if ($node['operator'] !== 'between') {
+        return;
+    }
+    foreach ($node['value'] as $bound) {
+        if ($node['field'] === 'capture_date') {
+            if (!is_string($bound) || !smart_gallery_capture_date_is_valid($bound)) {
+                throw new InvalidArgumentException('Enter a valid capture date.');
+            }
+        } elseif (!is_numeric($bound) || !is_finite((float) $bound)) {
+            throw new InvalidArgumentException('Enter a valid numeric value.');
+        }
+    }
+}
+
+/**
+ * Validate a capture date by parsing and round-tripping the calendar value.
+ * @param string $date Candidate canonical date.
+ * @return bool Whether the value is a valid date in the existing Y-m-d format.
+ */
+function smart_gallery_capture_date_is_valid(string $date): bool
+{
+    if (str_contains($date, "\0")) {
+        return false;
+    }
+    $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+    return $parsed !== false && $parsed->format('Y-m-d') === $date;
+}
+
 /** Validate and normalize a complete versioned rule document.
  *
  * @param array<string,scalar|null|array<array-key,scalar|null>> $rules Submitted versioned rule document.
@@ -1921,11 +1997,7 @@ function smart_gallery_validate_rule_node(
             } else {
                 foreach ($dateValues as $dateValue) {
                     $date = (string) $dateValue;
-                    $parsed = \DateTimeImmutable::createFromFormat(
-                        '!Y-m-d',
-                        $date,
-                    );
-                    if (!$parsed || $parsed->format('Y-m-d') !== $date) {
+                    if (!smart_gallery_capture_date_is_valid($date)) {
                         throw new InvalidArgumentException(
                             'Enter a valid capture date.',
                         );
@@ -2091,15 +2163,34 @@ function smart_gallery_find_public_by_id(int $id): ?array
  */
 function smart_gallery_save(array $input, int $id = 0): array
 {
+    return smart_gallery_store_definition($input, $id);
+}
+
+/**
+ * Persist one definition using submission validation or a stored rule copy.
+ * @param array<string,scalar|null|array<array-key,scalar|null>> $input Definition fields.
+ * @param int $id Existing Smart Gallery identifier, or zero to create.
+ * @param ?string $copiedRulesJson Original database rules supplied only by the duplicate operation.
+ * @return array<string,scalar|null|array<array-key,scalar|null>> Saved definition with placement metadata.
+ * @throws InvalidArgumentException If a required field is invalid or persistence cannot be verified.
+ */
+function smart_gallery_store_definition(
+    array $input,
+    int $id,
+    ?string $copiedRulesJson = null,
+): array {
     smart_gallery_assert_mutation_ready(
         $id > 0 ? 'smart_gallery.update' : 'smart_gallery.create',
     );
     $title = trim((string) ($input['title'] ?? ''));
     if ($title === '')
         throw new InvalidArgumentException('Enter a Smart Gallery title.');
-    $rules = is_array($input['rules'] ?? null)
-        ? smart_gallery_validate_rules($input['rules'])
-        : smart_gallery_rules_from_json((string) ($input['rules_json'] ?? ''));
+    $existing = $id > 0 ? \Gallery\Models\smart_gallery_model_find($id) : null;
+    $document = is_array($input['rules'] ?? null)
+        ? $input['rules'] : (string) ($input['rules_json'] ?? '');
+    $rules = $copiedRulesJson === null
+        ? smart_gallery_validate_submitted_rules($document, $existing['rules_json'] ?? null)
+        : smart_gallery_rules_from_json($copiedRulesJson);
     if ($id > 0)
         smart_gallery_validate_definition_graph($id, $rules);
     $submittedSlug = trim((string) ($input['slug'] ?? ''));
@@ -2148,7 +2239,6 @@ function smart_gallery_save(array $input, int $id = 0): array
     $preservedOverlay = null;
     $preserveStoredOverlay = false;
     if ($id > 0 && !array_key_exists('description_overlay', $presentationInput)) {
-        $existing = \Gallery\Models\smart_gallery_model_find($id);
         $storedPresentation = $existing['presentation_json'] ?? null;
         if (is_string($storedPresentation)) {
             $storedPresentation = json_decode($storedPresentation, true);
@@ -2249,17 +2339,16 @@ function smart_gallery_duplicate(int $id): array
     $source = smart_gallery_find($id) ?? throw new InvalidArgumentException(
         'Smart Gallery not found.',
     );
-    return smart_gallery_save([
+    return smart_gallery_store_definition([
         'title' => $source['title'] . ' copy',
         'description' => $source['description'],
-        'rules_json' => $source['rules_json'],
         'enabled' => 0,
         'visibility' => 'private',
         'placement_mode' => 'unlisted',
         'sort_mode' => $source['sort_mode'],
         'sort_direction' => $source['sort_direction'],
         'presentation_json' => $source['presentation_json'] ?? '',
-    ]);
+    ], 0, (string) $source['rules_json']);
 }
 
 /** Return all attachment rows for one physical gallery, including Admin-only definitions.

@@ -95,9 +95,9 @@ use function Gallery\Services\smart_gallery_placement_galleries;
 use function Gallery\Services\smart_gallery_remove_from_gallery;
 use function Gallery\Services\smart_gallery_update_placement;
 use function Gallery\Services\smart_gallery_rule_catalog;
-use function Gallery\Services\smart_gallery_rules_from_json;
 use function Gallery\Services\smart_gallery_rules_from_search;
 use function Gallery\Services\smart_gallery_save;
+use function Gallery\Services\smart_gallery_validate_submitted_rules;
 use function Gallery\Services\t;
 use function Gallery\Services\breadcrumb_style_picker_options;
 use function Gallery\Services\theme_breadcrumb_style;
@@ -383,7 +383,10 @@ function cms_admin_smart_galleries(): void
             }
             $input = smart_gallery_admin_input();
             if ($action === 'preview') {
-                $rules = smart_gallery_rules_from_json($input['rules_json']);
+                $rules = smart_gallery_validate_submitted_rules(
+                    $input['rules_json'],
+                    $selected['rules_json'] ?? null,
+                );
                 $preview = $selected ?: ['rules_json' => ''];
                 $preview = array_merge(
                     $preview,

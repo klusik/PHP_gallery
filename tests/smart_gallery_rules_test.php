@@ -416,6 +416,66 @@ namespace Gallery\Services {
         'root' => ['type' => 'group', 'operator' => 'NOT', 'children' => []],
     ]), 'NOT must contain exactly one child.');
 
+    $rangeRule = static fn(string $field, array $bounds): array => [
+        'version' => 1,
+        'root' => [
+            'type' => 'condition',
+            'field' => $field,
+            'operator' => 'between',
+            'value' => $bounds,
+        ],
+    ];
+    foreach ([
+        ['width', ['100', '']],
+        ['width', ['', '200']],
+        ['width', ['100', null]],
+        ['width', [[100], '200']],
+        ['width', ['non-numeric', '200']],
+        ['width', ['100', '1e999']],
+        ['width', ['100']],
+        ['width', ['100', '200', '300']],
+        ['capture_date', ['2026-02-30', '2026-03-01']],
+        ['capture_date', ['2026-03-01', '2026-02-30']],
+        ['capture_date', ["2026-03-01\0", '2026-03-02']],
+        ['capture_date', ['2026-03-01', null]],
+        ['rating', [1, 3]],
+    ] as [$field, $bounds]) {
+        smart_gallery_test_rejected(
+            static fn(): array => smart_gallery_validate_submitted_rules($rangeRule($field, $bounds)),
+            'Invalid range cardinality, endpoint or operator must fail submission.',
+        );
+    }
+    foreach ([
+        ['width', ['100', '200'], 'i.width'],
+        ['width', ['200.5', '100.25'], 'i.width'],
+        ['width', [100, 200.25], 'i.width'],
+        ['capture_date', ['2024-02-29', '2024-02-01'], 'i.exif_taken_at'],
+    ] as [$field, $bounds, $column]) {
+        $range = $rangeRule($field, $bounds);
+        $range['root'] = ['type' => 'group', 'operator' => 'NOT', 'children' => [$range['root']]];
+        $json = json_encode($range, JSON_THROW_ON_ERROR);
+        $normalized = smart_gallery_validate_submitted_rules($json);
+        $compiledRange = \Gallery\Models\smart_gallery_model_compile_rules($normalized);
+        smart_gallery_test_assert(
+            $normalized === smart_gallery_validate_submitted_rules($range)
+                && json_encode($normalized, JSON_THROW_ON_ERROR) === $json
+                && str_contains($compiledRange['sql'], $column . ' BETWEEN ? AND ?')
+                && $compiledRange['params'] === $bounds,
+            'Valid ranges must retain input types, serialized values and binding order.',
+        );
+    }
+    $legacy = $rangeRule('width', ['100', '']);
+    $stored = json_encode($legacy, JSON_THROW_ON_ERROR);
+    smart_gallery_test_assert(
+        smart_gallery_rules_from_json($stored) === $legacy
+            && smart_gallery_validate_submitted_rules($legacy, $stored) === $legacy,
+        'Historical ranges remain readable and unchanged edits use the same normalized rules.',
+    );
+    smart_gallery_test_rejected(
+        static fn(): array => smart_gallery_validate_submitted_rules($rangeRule('width', ['200', '']), $stored),
+        'An existing invalid range cannot admit new invalid values for that definition.',
+    );
+
     $deep = ['type' => 'condition', 'field' => 'gps', 'operator' => 'exists'];
     for ($index = 0; $index < 7; $index++)
         $deep = ['type' => 'group', 'operator' => 'AND', 'children' => [$deep]];
