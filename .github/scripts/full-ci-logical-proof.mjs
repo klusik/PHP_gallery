@@ -65,12 +65,12 @@ function findArtifactFile(root,filename) {
     return matches[0];
 }
 
-/** Parse one exact JSON file using fatal UTF-8 decoding.
- * @param {string} path Retained artifact path.
+/** Parse exact JSON bytes using fatal UTF-8 decoding.
+ * @param {Buffer} bytes Retained artifact bytes.
  * @returns {Record<string,unknown>} Parsed JSON object.
  */
-function readObject(path) {
-    const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(path)));
+function readObject(bytes) {
+    const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     requireEvidence(value!==null && typeof value==='object' && !Array.isArray(value),
         'database evidence JSON must be an object.');
     return value;
@@ -255,7 +255,7 @@ function databaseSkipGapsMatch(actual,allowedSkips) {
 }
 
 /** Validate one database owner's unchanged central audit report and logical checklists.
- * @param {{report:Record<string,unknown>,proof:Record<string,unknown>,reportBytes:Buffer}} evidence Raw central report and its derived evidence file.
+ * @param {{proof:Record<string,unknown>,reportBytes:Buffer}} evidence Raw central report and independently derived shard membership.
  * @param {string} candidate Exact prepared application SHA A.
  * @param {string} base Exact comparison parent SHA P.
  * @param {string} workflow Exact selected workflow SHA W.
@@ -265,19 +265,22 @@ function databaseSkipGapsMatch(actual,allowedSkips) {
  * @returns {{rows:Array<{owner:string,result:'success',evidence:'derived from one complete central report',database:string,selected_tests:number}>,routeEvidence:ReturnType<typeof verifyRuntimeRouteEvidence>}} Validated logical owners and paired resource evidence.
  */
 function verifyDatabaseEvidence(evidence,candidate,base,workflow,expectedPhysical,expectedLogical,registry) {
-    const {report,proof,reportBytes}=evidence;
+    const {proof,reportBytes}=evidence;
     const database=proof.database;
     const physicalOwner=proof.physical_owner;
     const expectedOwnerPattern=/^PHP 8\.5 workflows \((mysql:8\.4|mariadb:10\.11|mariadb:11\.4), Unicode, shared fixture\)$/;
     const ownerMatch=expectedOwnerPattern.exec(physicalOwner ?? '');
     requireEvidence(ownerMatch && ownerMatch[1]===database,'database owner label does not match its service engine.');
     requireEvidence(expectedPhysical.includes(physicalOwner),'database owner label is outside contract 5.');
-    requireEvidence(proof.schema==='hosted-full-database-logical-proof-v1'
-        && proof.A===candidate && proof.P===base && proof.W===workflow,
-    'database logical proof A/P/W identities differ from the selected run.');
+    requireEvidence(proof.schema==='hosted-full-database-logical-proof-v2'
+        && !Object.hasOwn(proof,'logical_shards'),
+    'database assignment schema is unsupported or mixed.');
+    requireEvidence(proof.A===candidate && proof.P===base && proof.W===workflow,
+        'database logical proof A/P/W identities differ from the selected run.');
     requireEvidence('sha256:'+createHash('sha256').update(reportBytes).digest('hex')
         === 'sha256:'+proof.raw_report_sha256,
     'database logical proof does not bind the raw central report bytes.');
+    const report=readObject(reportBytes);
     requireEvidence(report.status==='PASS' && report.profile==='hosted-full-db',
         'database central audit did not pass the complete shared profile.');
 
@@ -342,53 +345,28 @@ function verifyDatabaseEvidence(evidence,candidate,base,workflow,expectedPhysica
     const routeEvidence=verifyRuntimeRouteEvidence(runtime.details?.route_evidence,
         {candidate,base,database,registry});
 
-    const logicalRows=proof.logical_shards;
+    const assignments=proof.assigned_names;
     const expectedRows=expectedLogical.filter(name=>name.startsWith(
         'PHP 8.5 workflows ('+database+', Unicode, shard ',
     ));
-    requireEvidence(Array.isArray(logicalRows) && logicalRows.length===expectedRows.length,
+    requireEvidence(Array.isArray(assignments) && assignments.length===expectedRows.length
+        && expectedRows.length===FULL_CI_DATABASE_LOGICAL_SHARD_COUNT,
         'database derived shard proof is incomplete.');
-    const rawByName=new Map(rawTests.map(test=>[test.name,test]));
-    const sortedRawNames=rawNames.slice().sort();
-    const observedUnion=[];
-    const output=[];
-    for (const row of logicalRows) {
-        requireEvidence(expectedRows.includes(row.owner) && row.result==='success'
-            && Number.isSafeInteger(row.shard_index) && row.shard_index>=1
-            && row.shard_index<=FULL_CI_DATABASE_LOGICAL_SHARD_COUNT
-            && row.shard_total===FULL_CI_DATABASE_LOGICAL_SHARD_COUNT,
-        'database derived shard identity or result is invalid.');
-        const index=Number(new RegExp(
-            'shard ([1-9]\\d*)/'+FULL_CI_DATABASE_LOGICAL_SHARD_COUNT+'\\)$',
-        ).exec(row.owner)?.[1] ?? 0);
-        requireEvidence(index===row.shard_index,'database derived shard label differs from its index.');
-        const tests=row.tests;
-        const expectedShardNames=sortedRawNames.filter((name,offset)=>
-            offset%FULL_CI_DATABASE_LOGICAL_SHARD_COUNT===index-1);
-        requireEvidence(Array.isArray(tests) && tests.length===row.selected_tests
-            && JSON.stringify(tests.map(test=>test.name))===JSON.stringify(expectedShardNames),
+    const rows=expectedRows.map((owner,index)=>{
+        const tests=rawTests.filter((_,offset)=>offset%FULL_CI_DATABASE_LOGICAL_SHARD_COUNT===index);
+        requireEvidence(JSON.stringify(assignments[index])===JSON.stringify(tests.map(test=>test.name)),
             'database derived shard membership differs from the central modulo assignment.');
-        requireEvidence(tests.every(test=>{
-            const raw=rawByName.get(test.name);
-            return raw && raw.status===test.status && raw.exit_code===test.exit_code
-                && raw.timed_out===test.timed_out;
-        }),'database derived shard child outcome differs from the raw report.');
-        observedUnion.push(...tests.map(test=>test.name));
-        output.push({owner:row.owner,result:'success',
+        return {owner,result:'success',
             evidence:'derived from one complete central report',database,
             raw_report_sha256:proof.raw_report_sha256,
             selected_tests:tests.length,
-            tests:tests.map(test=>({name:test.name,status:test.status,
-                exit_code:test.exit_code,timed_out:test.timed_out}))});
-    }
-    requireEvidence(new Set(logicalRows.map(row=>row.owner)).size===expectedRows.length,
-        'database derived shard rows are duplicated.');
-    requireStringSet(observedUnion,rawNames,'database derived child union');
-    return {rows:output,routeEvidence};
+            tests:tests.map(({name,status,exit_code,timed_out})=>({name,status,exit_code,timed_out}))};
+    });
+    return {rows,routeEvidence};
 }
 
 /** Build the complete logical owner proof from successful required groups and downloaded DB reports.
- * @param {{results:Record<string,{result?:string}>,databaseEvidence:Array<{report:Record<string,unknown>,proof:Record<string,unknown>,reportBytes:Buffer}>,candidate:string,base:string,workflow:string,profile:string,registry:Record<string,{expected_outcome:string,auth_mode:string,max_peak_memory_bytes:number}>}} input Inputs retained by the required matrix gate and trusted probe definitions.
+ * @param {{results:Record<string,{result?:string}>,databaseEvidence:Array<{proof:Record<string,unknown>,reportBytes:Buffer}>,candidate:string,base:string,workflow:string,profile:string,registry:Record<string,{expected_outcome:string,auth_mode:string,max_peak_memory_bytes:number}>}} input Inputs retained by the required matrix gate and trusted probe definitions.
  * @returns {{schema:string,A:string,P:string,W:string,logical_owners:Array<Record<string,unknown>>,runtime_route_evidence:Array<ReturnType<typeof verifyRuntimeRouteEvidence>>}} Exact 27-row logical proof and paired route qualification by native DB owner.
  */
 export function createFullOwnerLogicalProof(input) {
@@ -484,7 +462,7 @@ function runFullOwnerLogicalProof() {
     const databaseEvidence=artifactDirectories.map(directory=>{
         const reportPath=findArtifactFile(directory,'latest.json');
         const proofPath=findArtifactFile(directory,'hosted-full-db-logical-outcomes.json');
-        return {report:readObject(reportPath),proof:readObject(proofPath),
+        return {proof:readObject(readFileSync(proofPath)),
             reportBytes:readFileSync(reportPath)};
     });
     const registry=trustedRouteRegistry(base);

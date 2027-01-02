@@ -115,19 +115,14 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
                     details:{metrics:runtimeNames.map(probe=>({probe})),route_evidence:routeEvidence}},
             ]};
         const reportBytes=Buffer.from(JSON.stringify(report));
-        const logicalShards=Array.from({length:4},(_,offset)=>{
-            const shard=offset+1;
-            const assigned=tests.filter((test,index)=>index%4===offset);
-            return {owner:`PHP 8.5 workflows (${database}, Unicode, shard ${shard}/4)`,
-                result:'success',shard_index:shard,shard_total:4,
-                selected_tests:assigned.length,tests:assigned};
-        });
-        return {report,reportBytes,proof:{schema:'hosted-full-database-logical-proof-v1',
+        const assignedNames=Array.from({length:4},(_,offset)=>
+            testNames.filter((_,index)=>index%4===offset));
+        return {report,reportBytes,proof:{schema:'hosted-full-database-logical-proof-v2',
             A:candidate,P:base,W:workflowSha,database,
             physical_owner:`PHP 8.5 workflows (${database}, Unicode, shared fixture)`,
             allowed_skips:allowedSkips,raw_report_sha256:createHash('sha256').update(reportBytes).digest('hex'),
             php_test_names:testNames,runtime_probes:{result:'success',names:runtimeNames},
-            logical_shards:logicalShards}};
+            assigned_names:assignedNames}};
     });
     const ownerResults={preflight:{result:'success'},'source-contracts':{result:'success'},
         portable:{result:'success'},'production-package':{result:'success'},
@@ -144,18 +139,29 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         ['case_01_test.php','case_05_test.php','cli_http_boundary_test.php'],
         'Derived logical rows retain actual per-test outcome evidence.');
     const swappedEvidence=structuredClone(databaseEvidence);
-    const first=swappedEvidence[0].proof.logical_shards[0].tests[0];
-    const second=swappedEvidence[0].proof.logical_shards[1].tests[0];
-    swappedEvidence[0].proof.logical_shards[0].tests[0]=second;
-    swappedEvidence[0].proof.logical_shards[1].tests[0]=first;
+    const [first,second]=swappedEvidence[0].proof.assigned_names;
+    [first[0],second[0]]=[second[0],first[0]];
     assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:swappedEvidence}),
         /derived shard membership differs/,
         'A complete union with tests assigned to the wrong modulo shard is rejected.');
     const refreshReportDigest=evidence=>{
+        // structuredClone turns Buffer into Uint8Array, which the decoder and digest both accept.
         evidence.reportBytes=Buffer.from(JSON.stringify(evidence.report));
         evidence.proof.raw_report_sha256=createHash('sha256')
             .update(evidence.reportBytes).digest('hex');
     };
+    for (const change of [{schema:'hosted-full-database-logical-proof-v1'},{logical_shards:[]}]) {
+        const mixed=structuredClone(databaseEvidence);
+        Object.assign(mixed[0].proof,change);
+        assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:mixed}),/unsupported or mixed/);
+    }
+    const tampered=structuredClone(databaseEvidence);
+    tampered[0].reportBytes=Buffer.concat([tampered[0].reportBytes,Buffer.from('\n')]);
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:tampered}),/bind the raw/);
+    const failedChild=structuredClone(databaseEvidence);
+    failedChild[0].report.tasks.find(task=>task.id==='php-regression').details.tests[0].exit_code=1;
+    refreshReportDigest(failedChild[0]);
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:failedChild}),/failure, block or timeout/);
     assert.equal(logicalProof.runtime_route_evidence.length,3,
         'Each database owner must retain its paired, source-bound runtime measurements.');
     const noisyTiming=structuredClone(databaseEvidence);
