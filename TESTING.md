@@ -45,12 +45,9 @@ deletes, renames, file type changes, shared locale/scheduler/frontend/fixture/
 policy or unknown paths require complete local integration. Shared inputs and authorization in a leased ref-delete step after
 protected publication both require the complete local-integration profile. Verify generated state, locale and runtime modules.
 Retain source-bound plan, authoring and selected results. Missing selected
-coverage blocks. Use `--reuse-local-focused=cache/test-audit/RUN/report.json`
-only for the reviewed Node case with two clean checkouts and identical tree,
-source, index, runtime and fixture. Historical report preserves original SHA/time.
-Missing/changed/incomplete inputs force execution. Hosted never uses this
-option. Complete local integration executes Node. PHP DB, complete Node and
-native WinApp coverage admit no replay.
+coverage blocks. Selected local tests always run fresh. A reporting
+`local-focused` invocation still accepts `--reuse-local-focused=FILE` for CLI
+compatibility and proceeds without reading the file.
 
 ```bash
 php scripts/gallery_workflow_run.php --audit-local-integration

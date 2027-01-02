@@ -1,6 +1,6 @@
 {
     "version": "1.17.5",
-    "generated_at": "2027-01-02T08:57:29+00:00",
+    "generated_at": "2027-01-02T09:05:15+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -1032,13 +1032,13 @@
         "scripts/AGENTS.md": "sha256:d3d698afe63ae106d5d6e9c103b2c1485905bae7571606cb0ab4692f290df83c",
         "scripts/admin_import_contracts.php": "sha256:ed0cb8b3e3b929641afe9db8a16b0adeb8e8927b68cdcac652f267a9e5b27393",
         "scripts/application_update.php": "sha256:f25b8bee1823cdf213eb695824b89292ec968c85a273f424820c2002e8dadea3",
-        "scripts/audit.php": "sha256:510483d48c9e3ae8ef7ef27a80e3e8e1518b8e3e9412f4f3f4095488e8b8b1d7",
+        "scripts/audit.php": "sha256:e6a94ad45c421c83f97b562b8e81caa85b27bf4ec2b59e48427774639809124f",
         "scripts/audit_authoring_environment.php": "sha256:d7cc1e3d69956582a8846f711dc1802cad925480b65149e591847b7912ce6ec9",
         "scripts/audit_failure_inventory.php": "sha256:fd10c473121e90313666127182b075d6ca627d9edacff199012629828fe7d0e9",
         "scripts/audit_lib.php": "sha256:4356daac4fd2d061ab21a4326b16bd79c238264aa669b1f51362671661f2a616",
         "scripts/audit_loader_benchmark.php": "sha256:b9426cf2ef06837958dcbff07192b9799c9ceedf5c4f06c7b1df844712fe5514",
         "scripts/audit_local_integration.php": "sha256:239d47c65f3b547304135e0a1e04507ea0750f83994c48bf6b05e33768be24e5",
-        "scripts/audit_local_plan.php": "sha256:a150fecbf29004cabeb482b40e2789c527ceadb730cc28a55bb0199ffefa01bc",
+        "scripts/audit_local_plan.php": "sha256:2790b65bfc05a3439b8d3fdb8e71c70dfc62c2c18af487bc49920026f480376f",
         "scripts/audit_local_progress.php": "sha256:fe15f715c9ec1d79f07a2bf40886dd699da62797e2f2f2a613a290fb90aa85e9",
         "scripts/audit_performance.php": "sha256:f300ae6d1ad8a3fc96050d4f3a4b12213784f32328ee3ac7e9c1e7c8dd1641cc",
         "scripts/audit_performance_registry.php": "sha256:7e7b1403f048f0a9e355d812c17e4bbaa232e68205c081cdac6286a2934ea6ac",

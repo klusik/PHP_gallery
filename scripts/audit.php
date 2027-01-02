@@ -317,7 +317,7 @@ if ($options['help']) {
       --diagnostic-inventory FILE  Select a diagnostic batch in the local fixture.
       --diagnostic-extra SUITES    Add comma-separated ordinary local suite IDs.
       --profile=local-focused  Qualify reviewed changed-path consumers or request the complete local fixture.
-      --reuse-local-focused FILE  Try one completed focused report for the reviewed content-only Node case.
+      --reuse-local-focused FILE  Compatibility option. Selected local tests always run fresh.
       --local-preflight  Run only the local-integration prerequisites inside the disposable fixture.
       --local-winapp      Use the canonical Linux display and isolation for --suite=winapp-partitioned.
       --local-status <progress.json>  Read one local audit's compact progress and liveness.
@@ -646,8 +646,6 @@ $sourceIdentity = $tracksWorktree
         $requestedSourceBase !== '' ? $requestedSourceBase : 'HEAD',
     );
 $authoringIdentityDuration = microtime(true) - $authoringIdentityStarted;
-$focusedNodeInputs = null;
-$focusedNodeEvidence = null;
 if ($isLocalFocusedProfile) {
     require_once __DIR__ . '/audit_local_plan.php';
     require_once __DIR__ . '/audit_local_integration.php';
@@ -703,14 +701,8 @@ if ($isLocalFocusedProfile) {
         }
         $diagnosticSelection = $plan['owners'];
         $suiteIds = [...$suiteIds, ...array_keys($diagnosticSelection)];
-        if ($persistReports) {
-            $focusedNodeInputs = PhpGallery\Audit\audit_focused_node_inputs($root, $node, $git, $sourceIdentity, $diagnosticSelection);
-        }
         if ($reuseFocused !== null) {
-            $focusedNodeEvidence = PhpGallery\Audit\audit_reuse_focused_node($root, $reuseFocused, $focusedNodeInputs);
-            if ($focusedNodeEvidence === null) {
-                fwrite(STDOUT, "No matching focused Node evidence. Selected cases will run fresh.\n");
-            }
+            fwrite(STDOUT, "Selected local tests will run fresh. The prior report will not be read.\n");
         }
         if (isset($diagnosticSelection['browser-map'])) {
             putenv('PHP_GALLERY_BROWSER_REQUIRED=1');
@@ -4827,14 +4819,13 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     $position = $suiteIndex + 1;
     $consoleLabel = audit_suite_console_label($suiteId);
     $localProgress?->start($suiteId);
-    $usingPriorNodeEvidence = $suiteId === 'node-full' && $focusedNodeEvidence !== null;
     fwrite(
         STDOUT,
         '['
             . $position
             . '/'
             . $suiteCount
-            . ($usingPriorNodeEvidence ? '] REUSE   ' : '] RUN     ')
+            . '] RUN     '
             . $consoleLabel
             . "\n",
     );
@@ -4851,12 +4842,6 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     $task = null;
     if ($focusedBrowserProblem !== null) {
         $task = task_result($suiteId, $consoleLabel, STATUS_BLOCKED, 0.0, [], $focusedBrowserProblem);
-    } elseif ($usingPriorNodeEvidence) {
-        $task = task_result(
-            $suiteId, $consoleLabel, STATUS_PASS, 0.0, [],
-            'Reused prior local Node execution at ' . $focusedNodeEvidence['head_sha'] . '.',
-            $focusedNodeEvidence['report'], ['reused' => $focusedNodeEvidence],
-        );
     }
     $task ??= match ($suiteId) {
         'winapp-qt-interactions' => audit_run_winapp_qt_interactions($python),
@@ -5079,10 +5064,6 @@ if ($tracksWorktree) {
         if ($currentDevelop['exit_code'] !== 0 || trim($currentDevelop['stdout']) !== $plan['develop']
             || $currentBranch['exit_code'] !== 0 || trim($currentBranch['stdout']) !== $plan['branch']) {
             $identityProblem ??= 'The develop comparison ref or working branch changed during focused qualification.';
-        }
-        if ($focusedNodeEvidence !== null
-            && PhpGallery\Audit\audit_focused_node_inputs($root, $node, $git, $sourceIdentity, $diagnosticSelection) !== $focusedNodeInputs) {
-            $identityProblem ??= 'The reused Node inputs changed during focused qualification.';
         }
     }
     $sourceTask = task_result(
@@ -5331,10 +5312,6 @@ if ($isAuthoringProfile) {
 }
 if ($isLocalFocusedProfile) {
     $report['local_plan'] = $plan;
-    if ($focusedNodeInputs !== null && $focusedNodeEvidence === null
-        && PhpGallery\Audit\audit_focused_node_inputs($root, $node, $git, $sourceIdentity, $diagnosticSelection) === $focusedNodeInputs) {
-        $report['focused_node_inputs'] = $focusedNodeInputs;
-    }
 }
 if ($localPreflight !== null) {
     $report['local_preflight'] = $localPreflight;
