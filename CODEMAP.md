@@ -77,7 +77,8 @@ Windows install evidence and portable fixtures have separate scopes.
    access in `app/models/public_search*`, ranking/orchestration in
    `app/services/public_search*`, HTTP handling in
    `app/controllers/public_search.php`, and markup in
-   `app/views/public_search.php`.
+   `app/views/public_search.php`. See [Public Search](ARCHITECTURE.md#public-search)
+   for query admission and the search-bar model.
 5. Avoid modifying original source files unless explicitly required.
 
 ### Add theme UI

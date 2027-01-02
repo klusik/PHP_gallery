@@ -33,11 +33,14 @@ const phpExecutable = process.argv[3] || process.env.PHP_BINARY || 'php';
 const fixtureDocument = await readFile(fixturePath);
 const productionPages = new Map();
 for (const page of ['home', 'home-page-3', 'gallery']) {
-    productionPages.set(page, execFileSync(phpExecutable, [phpFixturePath, page], {
+    const markup = execFileSync(phpExecutable, [phpFixturePath, page], {
         encoding: 'utf8',
         windowsHide: true,
         maxBuffer: 2 * 1024 * 1024,
-    }));
+    });
+    productionPages.set(page, page === 'home-page-3'
+        ? markup.replace(/\sdata-(?:min-length|(?:media-|descriptive-|deep-)?delay-ms)="[^"]*"/g, '')
+        : markup);
 }
 const productionPageRoutes = new Map([
     ['/home', 'home'],
@@ -192,13 +195,14 @@ try {
     assert.equal(exitCode, 0, 'Owned Chromium must close successfully after the public layout check.');
     assert.match(result, /^BROWSER PASS [0-9]+ production Home\/Gallery Theme-width layout assertions$/,
         'Actual production Home and Gallery documents must pass their responsive composition checks.');
-    assert(searchRequests.length >= 4, 'The real Home search must issue every staged request to its loopback endpoint.');
-    assert.deepEqual(
-        [...new Set(searchRequests.map(({phase}) => phase))].sort(),
-        ['deep', 'descriptive', 'media', 'primary'],
-        'The actual public Home search must request all four progressive phases.'
-    );
-    assert(searchRequests.every(({query}) => query === 'public widget search'),
+    for (const query of ['public widget search', 'ab']) {
+        assert.deepEqual(
+            searchRequests.filter(request => request.query === query).map(({phase}) => phase).sort(),
+            ['deep', 'descriptive', 'media', 'primary'],
+            'The actual public Home search must request all four progressive phases for ' + query
+        );
+    }
+    assert(searchRequests.every(({query}) => query === 'public widget search' || query === 'ab'),
         'Every staged Home search request must preserve the exact typed query.');
     console.log(result);
 } finally {

@@ -93,7 +93,7 @@ function public_search_descriptive_gallery_candidates(
     ?array $contextGallery = null,
 ): array {
     $query = public_search_normalize_query($query);
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         return [];
     }
 
@@ -278,7 +278,7 @@ function public_search_deep_results(
     ?array $contextGallery = null,
 ): array {
     $query = public_search_normalize_query($query);
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         return [];
     }
 

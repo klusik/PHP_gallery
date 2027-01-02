@@ -333,6 +333,9 @@ namespace {
                 'search_bar' => [
                     'enabled' => true,
                     'search_id' => 'fixture-public-home-search',
+                    'context_id' => '',
+                    'gallery_id' => null,
+                    'context_label' => '',
                     'search_url' => '/fixture-search',
                     'min_length' => 2,
                     'delay_ms' => 10,

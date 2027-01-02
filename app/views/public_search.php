@@ -41,12 +41,11 @@ use function Gallery\Core\e;
 /**
  * Render the optional thin public search bar above public gallery content.
  *
- * @param array{enabled?:bool,search_id?:string,context_id?:string,
- *     gallery_id?:int,aria_label?:string,placeholder?:string,search_url?:string,
- *     min_length?:int,delay_ms?:int,media_delay_ms?:int,
- *     descriptive_delay_ms?:int,deep_delay_ms?:int,loading_label?:string,
- *     empty_label?:string,error_label?:string,context_label?:string,
- *     clear_label?:string} $viewModel Prepared search controls and labels.
+ * @param array{enabled?:false}|array{enabled:bool,search_url:string,search_id:string,context_id:string,
+ *     gallery_id:int|null,aria_label:string,placeholder:string,context_label:string,
+ *     clear_label:string,loading_label:string,empty_label:string,error_label:string,
+ *     min_length:int,delay_ms:int,media_delay_ms:int,descriptive_delay_ms:int,
+ *     deep_delay_ms:int} $viewModel Prepared controls and labels.
  * @return void Emit the search bar when enabled; otherwise emit nothing.
  */
 function view_render_public_search_bar(array $viewModel): void
@@ -55,45 +54,52 @@ function view_render_public_search_bar(array $viewModel): void
         return;
     }
 
-    $searchId = (string) (
-        $viewModel['search_id'] ?? 'public-home-search-input'
-    );
-    $contextId = (string) ($viewModel['context_id'] ?? '');
-    $galleryId = isset($viewModel['gallery_id'])
-        ? (int) $viewModel['gallery_id']
-        : 0;
-    $ariaLabel = (string) ($viewModel['aria_label'] ?? '');
-    $placeholder = (string) ($viewModel['placeholder'] ?? '');
+    foreach ([
+        'search_id', 'context_id', 'search_url', 'aria_label', 'placeholder',
+        'loading_label', 'empty_label', 'error_label', 'context_label',
+        'clear_label', 'gallery_id', 'min_length', 'delay_ms', 'media_delay_ms',
+        'descriptive_delay_ms', 'deep_delay_ms',
+    ] as $field) {
+        if (!array_key_exists($field, $viewModel)) {
+            throw new \InvalidArgumentException('Incomplete enabled public search bar.');
+        }
+    }
+
+    $searchId = (string) $viewModel['search_id'];
+    $contextId = (string) $viewModel['context_id'];
+    $galleryId = (int) $viewModel['gallery_id'];
+    $ariaLabel = (string) $viewModel['aria_label'];
+    $placeholder = (string) $viewModel['placeholder'];
 
     echo
         "\n\n            <!-- Gallery search -->\n"
             . '            <section class="public-home-search"'
             . "\n                " . 'data-public-home-search data-search-url="'
-            . e((string) ($viewModel['search_url'] ?? ''))
+            . e((string) $viewModel['search_url'])
             . '"'
                 . "\n                " . 'data-min-length="'
-            . (int) ($viewModel['min_length'] ?? 2)
+            . (int) $viewModel['min_length']
             . '"'
                 . "\n                " . 'data-delay-ms="'
-            . (int) ($viewModel['delay_ms'] ?? 200)
+            . (int) $viewModel['delay_ms']
             . '"'
                 . "\n                " . 'data-media-delay-ms="'
-            . (int) ($viewModel['media_delay_ms'] ?? 100)
+            . (int) $viewModel['media_delay_ms']
             . '"'
                 . "\n                " . 'data-descriptive-delay-ms="'
-            . (int) ($viewModel['descriptive_delay_ms'] ?? 300)
+            . (int) $viewModel['descriptive_delay_ms']
             . '"'
                 . "\n                " . 'data-deep-delay-ms="'
-            . (int) ($viewModel['deep_delay_ms'] ?? 550)
+            . (int) $viewModel['deep_delay_ms']
             . '"'
                 . "\n                " . 'data-loading-label="'
-            . e((string) ($viewModel['loading_label'] ?? ''))
+            . e((string) $viewModel['loading_label'])
             . '"'
                 . "\n                " . 'data-empty-label="'
-            . e((string) ($viewModel['empty_label'] ?? ''))
+            . e((string) $viewModel['empty_label'])
             . '"'
                 . "\n                " . 'data-error-label="'
-            . e((string) ($viewModel['error_label'] ?? ''))
+            . e((string) $viewModel['error_label'])
             . '"'
             . ($galleryId > 0 ? "\n                " . 'data-gallery-id="' . $galleryId . '"' : '')
             . "\n                " . 'aria-label="'
@@ -125,7 +131,7 @@ function view_render_public_search_bar(array $viewModel): void
                 . '"><input id="'
                 . e($contextId)
                 . '" class="ui-switch" type="checkbox" checked data-public-home-search-context> <span>'
-                . e((string) ($viewModel['context_label'] ?? ''))
+                . e((string) $viewModel['context_label'])
                 . '</span></label>';
     }
     echo
@@ -133,7 +139,7 @@ function view_render_public_search_bar(array $viewModel): void
             . "\n                        " . 'class="public-home-search-clear ui-button ui-button--quiet ui-button--icon"'
             . "\n                        data-public-home-search-clear"
             . "\n                        " . 'aria-label="'
-            . e((string) ($viewModel['clear_label'] ?? ''))
+            . e((string) $viewModel['clear_label'])
             . '" hidden><span aria-hidden="true">&times;</span></button>';
     echo "\n                </div>";
     echo

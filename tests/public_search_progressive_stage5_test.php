@@ -268,7 +268,7 @@ public_search_progressive_stage5_assert(
 public_search_progressive_stage5_assert(
     php_source_contains($controllerSource, "'descriptive_delay_ms' => 300")
         && preg_match(
-            '/data-descriptive-delay-ms="\'\s*\.\s*\(int\)\s*\(\$viewModel\[\'descriptive_delay_ms\'\]\s*\?\?\s*300\)/s',
+            '/data-descriptive-delay-ms="\'\s*\.\s*\(int\)\s*\$viewModel\[\'descriptive_delay_ms\'\]/s',
             $viewSource,
         ) === 1,
     'Controller view model and view must expose an explicit descriptive delay.',
@@ -276,7 +276,7 @@ public_search_progressive_stage5_assert(
 public_search_progressive_stage5_assert(
     php_source_contains($controllerSource, "'deep_delay_ms' => 550")
         && preg_match(
-            '/data-deep-delay-ms="\'\s*\.\s*\(int\)\s*\(\$viewModel\[\'deep_delay_ms\'\]\s*\?\?\s*550\)/s',
+            '/data-deep-delay-ms="\'\s*\.\s*\(int\)\s*\$viewModel\[\'deep_delay_ms\'\]/s',
             $viewSource,
         ) === 1,
     'Controller view model and view must expose an explicit deep delay.',

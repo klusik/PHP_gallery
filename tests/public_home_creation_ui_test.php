@@ -141,8 +141,22 @@ namespace Gallery\Tests\HomeCreation {
             'show_first_gallery' => $onboarding,
             'search_bar' => [
                 'enabled' => $search,
+                'search_id' => 'public-home-search-input',
+                'context_id' => '',
+                'gallery_id' => null,
                 'search_url' => '/search',
                 'aria_label' => 'Search',
+                'placeholder' => '',
+                'context_label' => '',
+                'clear_label' => '',
+                'loading_label' => '',
+                'empty_label' => '',
+                'error_label' => '',
+                'min_length' => 2,
+                'delay_ms' => 200,
+                'media_delay_ms' => 100,
+                'descriptive_delay_ms' => 300,
+                'deep_delay_ms' => 550,
             ],
         ]);
         return (string) ob_get_clean();

@@ -237,7 +237,7 @@ public_search_mvc_assert(
             "'search_url' => url_for('public_search', admin_anonymous_preview_active()",
         )
         && str_contains($controllerSource, "? ['view_as' => 'anonymous'] : [])")
-        && str_contains($controllerSource, "'deep_delay_ms' => 550"),
+        && str_contains($controllerSource, '] + PUBLIC_SEARCH_BAR_DELAYS_MS;'),
     'Search-bar view model must contain enablement, an audience-aware URL, and progressive phase data.',
 );
 public_search_mvc_assert(

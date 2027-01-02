@@ -1985,9 +1985,14 @@ counts, request `EXPLAIN FORMAT=JSON` with classic `EXPLAIN` fallback, inspect
 search-table sizes/indexes, and export one portable JSON report. The diagnostics
 service/controller/view do not own SQL.
 
-Search supports minimum query length handling, context-limited search inside the
-current gallery branch, gallery matches, image matches, tags and compact text.
-AI-generated searchable text can participate through the metadata tables where
+The compatibility service owns the minimum query length for HTTP, progressive
+and diagnostic search. The controller supplies that threshold, browser delays
+in milliseconds, localized labels and route/context fields in the complete
+17-field bar model. The view renders enabled models and accepts an absent or
+disabled bar. The browser retains its fallbacks for legacy markup.
+
+Search supports gallery-branch scoping, gallery and image matches, tags and
+compact text. AI-generated text can participate through metadata tables where
 available.
 
 Admin setting routes:

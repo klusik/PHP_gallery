@@ -217,7 +217,7 @@ function public_search_phase_results(
     }
 
     $query = public_search_normalize_query($query);
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         return [];
     }
 
@@ -229,7 +229,7 @@ function public_search_phase_results(
     if (count($groups) === 1 && count($groups[0]) === 1) {
         // An ordinary one-term or explicitly quoted phrase stays on the fast path.
         $query = $groups[0][0];
-        if (public_search_query_length($query) < 2) {
+        if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
             return [];
         }
     } else {
@@ -304,7 +304,7 @@ function public_search_primary_gallery_candidates(
     ?array $contextGallery = null,
 ): array {
     $query = public_search_normalize_query($query);
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         return [];
     }
 
@@ -599,7 +599,7 @@ function public_search_media_image_candidates(
     ?array $contextGallery = null,
 ): array {
     $query = public_search_normalize_query($query);
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         return [];
     }
 

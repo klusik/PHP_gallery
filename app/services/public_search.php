@@ -62,6 +62,15 @@ const PUBLIC_HOME_SEARCH_SETTING = 'public_home_search_enabled';
 const PUBLIC_HOME_SEARCH_RESULT_LIMIT = 12;
 
 /**
+ * Require enough query text to admit a public search.
+ * Type: int. Units: query characters, or bytes in the legacy length fallback.
+ * Scope: public search admission, parsed terms, phase discovery and diagnostics.
+ * Consumers: search controllers, services and the prepared search bar.
+ * Rationale: preserve the two-character boundary before any search work.
+ */
+const PUBLIC_SEARCH_MIN_QUERY_LENGTH = 2;
+
+/**
  * Bound alternatives in a Boolean search expression.
  * Type: int. Units: OR groups. Scope: public and native gallery search.
  * Consumers: public_search_parse_groups.
@@ -276,7 +285,7 @@ function public_search_results(
     ?array $contextGallery = null,
 ): array {
     $query = public_search_normalize_query($query);
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         return [];
     }
     $groups = public_search_parse_groups($query);
@@ -286,7 +295,7 @@ function public_search_results(
     if (count($groups) === 1 && count($groups[0]) === 1) {
         // Keep the optimized historic path for one word or one exact phrase.
         $query = $groups[0][0];
-        if (public_search_query_length($query) < 2) {
+        if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
             return [];
         }
     } else {

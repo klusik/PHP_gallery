@@ -38,6 +38,7 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use Throwable;
+use const Gallery\Services\PUBLIC_SEARCH_MIN_QUERY_LENGTH;
 use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\current_user;
 use function Gallery\Core\url_for;
@@ -55,10 +56,28 @@ use function Gallery\Services\t;
 use function Gallery\Services\visitor_can_access_gallery_without_admin_bypass;
 
 /**
+ * Schedule successive browser search work after input settles.
+ * Type: array{delay_ms:int,media_delay_ms:int,descriptive_delay_ms:int,deep_delay_ms:int}.
+ * Units: milliseconds. Scope: one enabled public search bar.
+ * Consumers: public_search_bar_view_model and the browser's progressive search.
+ * Rationale: retain the input debounce and progressively defer heavier phases.
+ */
+const PUBLIC_SEARCH_BAR_DELAYS_MS = [
+    'delay_ms' => 200,
+    'media_delay_ms' => 100,
+    'descriptive_delay_ms' => 300,
+    'deep_delay_ms' => 550,
+];
+
+/**
  * Prepare the public-search bar presentation model for one public page.
  *
- * @param ?array $gallery Optional gallery context.
- * @return array<string, mixed> View-model data consumed by the public-search view.
+ * @param array{id:int}|null $gallery Optional gallery context.
+ * @return array{enabled:bool,search_url:string,search_id:string,context_id:string,
+ *     gallery_id:int|null,aria_label:string,placeholder:string,context_label:string,
+ *     clear_label:string,loading_label:string,empty_label:string,error_label:string,
+ *     min_length:int,delay_ms:int,media_delay_ms:int,descriptive_delay_ms:int,
+ *     deep_delay_ms:int} Complete presentation data for Home or one gallery, including disabled bars.
  */
 function public_search_bar_view_model(?array $gallery = null): array
 {
@@ -98,12 +117,8 @@ function public_search_bar_view_model(?array $gallery = null): array
             'search.error',
             'Search is temporarily unavailable.',
         ),
-        'min_length' => 2,
-        'delay_ms' => 200,
-        'media_delay_ms' => 100,
-        'descriptive_delay_ms' => 300,
-        'deep_delay_ms' => 550,
-    ];
+        'min_length' => PUBLIC_SEARCH_MIN_QUERY_LENGTH,
+    ] + PUBLIC_SEARCH_BAR_DELAYS_MS;
 }
 
 /**
@@ -121,7 +136,7 @@ function cms_public_search(): void
     }
 
     $query = public_search_normalize_query((string) ($_GET['q'] ?? ''));
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         echo json_encode(['ok' => true, 'query' => $query, 'results' => []]);
         return;
     }

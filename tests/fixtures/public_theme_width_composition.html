@@ -575,6 +575,24 @@ License: MIT License (see LICENSE file in repository)
                 check(homePageThree.querySelectorAll('[data-public-gallery-index-grid] .gallery-card').length === 6,
                     'Listing refresh preserves all server-rendered gallery cards.');
             }
+            homeFrame.style.width = widths.at(-1) + 'px';
+            await settleDocument(homePageThree);
+            const legacyRoot = homePageThree.querySelector('[data-public-home-search]');
+            const legacyInput = legacyRoot.querySelector('[data-public-home-search-input]');
+            check(!legacyRoot.hasAttribute('data-min-length')
+                && !legacyRoot.hasAttribute('data-deep-delay-ms'),
+            'The narrow Home fixture receives legacy search markup without scheduling attributes.');
+            legacyInput.focus();
+            legacyInput.value = 'ab';
+            legacyInput.dispatchEvent(new homePageThree.defaultView.Event('input', {bubbles: true}));
+            await waitForCondition(homePageThree,
+                () => legacyRoot.getAttribute('aria-busy') === 'false'
+                    && Boolean(legacyRoot.querySelector('[data-public-home-search-result-key]')),
+                'the narrow legacy Home search to complete all stages for a two-character query');
+            check(legacyRoot.querySelector('[data-public-home-search-result-key]').textContent.includes('Fixture match for ab')
+                && homePageThree.activeElement === legacyInput
+                && legacyInput.hasAttribute('aria-activedescendant'),
+            'Legacy scheduling defaults preserve results, focus and active descendant at the narrow viewport.');
             document.getElementById('results').textContent = 'BROWSER PASS ' + assertions + ' production Home/Gallery Theme-width layout assertions';
         } catch (error) {
             document.getElementById('results').textContent = 'BROWSER FAIL ' + (error instanceof Error ? error.message : String(error));

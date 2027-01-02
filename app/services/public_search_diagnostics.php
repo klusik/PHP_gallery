@@ -99,7 +99,7 @@ function public_search_diagnostics_run(
     bool $includeExplain = true,
 ): array {
     $query = public_search_normalize_query($query);
-    if (public_search_query_length($query) < 2) {
+    if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
         throw new \InvalidArgumentException(
             'Search diagnostics require at least two query characters.',
         );
