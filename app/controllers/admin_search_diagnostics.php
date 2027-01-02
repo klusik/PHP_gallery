@@ -38,6 +38,8 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use Throwable;
+use const Gallery\Services\PUBLIC_SEARCH_MIN_QUERY_LENGTH;
+use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\flash_message;
 use function Gallery\Core\redirect_to;
 use function Gallery\Core\request_method;
@@ -48,6 +50,8 @@ use function Gallery\Services\admin_log_event;
 use function Gallery\Services\public_search_diagnostics_encode_report;
 use function Gallery\Services\public_search_diagnostics_normalize_runs;
 use function Gallery\Services\public_search_diagnostics_run;
+use function Gallery\Services\public_search_normalize_query;
+use function Gallery\Services\public_search_query_length;
 use function Gallery\Services\t;
 use function Gallery\Views\view_render_admin_search_diagnostics_page;
 
@@ -95,10 +99,15 @@ function cms_admin_search_diagnostics(): void
             && (string) $_POST['include_explain'] === '1';
 
         try {
+            $normalizedQuery = public_search_normalize_query($query);
+            $anonymousPreview = public_search_query_length($normalizedQuery) >= PUBLIC_SEARCH_MIN_QUERY_LENGTH
+                ? admin_anonymous_preview_active()
+                : null;
             $report = public_search_diagnostics_run(
                 $query,
                 $runs,
                 $includeExplain,
+                $anonymousPreview,
             );
             $json = public_search_diagnostics_encode_report($report);
             $_SESSION[ADMIN_SEARCH_DIAGNOSTICS_SESSION_KEY] = [

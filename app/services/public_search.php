@@ -38,6 +38,7 @@ declare(strict_types=1);
 namespace Gallery\Services;
 
 use function Gallery\Core\admin_anonymous_preview_active;
+use function Gallery\Core\current_user;
 use function Gallery\Core\gallery_public_url;
 use function Gallery\Core\image_public_url;
 use function Gallery\Models\public_search_model_compatibility_gallery_rows;
@@ -277,12 +278,14 @@ function public_search_parse_groups(string $query, ?array &$quoted = null): arra
  * @param int $limit Maximum number of gallery and photo result cards; defaults
  *     to the public home search result policy and is capped at 30.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery branch that limits matches to its subtree.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'gallery'|'photo',label:string,title:string,subtitle:string,url:string,score:int}> Ranked public gallery and photo result cards, or an empty list when the query is invalid.
  */
 function public_search_results(
     string $query,
     int $limit = PUBLIC_HOME_SEARCH_RESULT_LIMIT,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $query = public_search_normalize_query($query);
     if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
@@ -299,7 +302,7 @@ function public_search_results(
             return [];
         }
     } else {
-        return public_search_compound_results($groups, $limit, $contextGallery);
+        return public_search_compound_results($groups, $limit, $contextGallery, $anonymousPreview);
     }
 
     $limit = max(1, min(30, $limit));
@@ -309,11 +312,13 @@ function public_search_results(
         $query,
         $galleryLimit,
         $contextGallery,
+        $anonymousPreview,
     );
     $imageResults = public_search_image_results(
         $query,
         $imageLimit,
         $contextGallery,
+        $anonymousPreview,
     );
 
     $merged = [];
@@ -373,6 +378,25 @@ function public_search_listing_requires_listed(): bool
 }
 
 /**
+ * Retain live identity revalidation at the existing search authorization point.
+ *
+ * Only callers using the legacy PHP contract resolve the request audience here.
+ * An explicit restrictive audience survives subsequent identity changes, and
+ * the ordinary authorization operation still determines current resource access.
+ *
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy caller.
+ * @return bool Whether access must exclude administrator bypass.
+ */
+function public_search_live_preview_mode(?bool $anonymousPreview): bool
+{
+    if ($anonymousPreview === null) {
+        return admin_anonymous_preview_active();
+    }
+    current_user();
+    return $anonymousPreview;
+}
+
+/**
  * Return whether one gallery may be exposed by public search to this visitor.
  *
  * Search is a discovery surface, so direct-URL reachability is not sufficient:
@@ -381,13 +405,16 @@ function public_search_listing_requires_listed(): bool
  * Anonymous preview uses the existing visitor-only authorization boundary.
  *
  * @param array<string,mixed> $gallery Canonical gallery row checked against public listing and visitor access policy.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return bool True when the gallery may appear in public search results.
  */
-function public_search_gallery_visible_to_current_visitor(array $gallery): bool
-{
+function public_search_gallery_visible_to_current_visitor(
+    array $gallery,
+    ?bool $anonymousPreview = null,
+): bool {
     return (
         gallery_is_public_listed($gallery)
-            && (admin_anonymous_preview_active()
+            && (public_search_live_preview_mode($anonymousPreview)
                 ? visitor_can_access_gallery_without_admin_bypass($gallery)
                 : visitor_can_access_gallery($gallery))
     );
@@ -403,15 +430,17 @@ function public_search_gallery_visible_to_current_visitor(array $gallery): bool
  *
  * @param array<string,mixed> $image Search image row checked against public visibility policy.
  * @param array<string,mixed> $gallery Canonical owning gallery row used for inherited access checks.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return bool True when the image may appear in public search results.
  */
 function public_search_image_visible_to_current_visitor(
     array $image,
     array $gallery,
+    ?bool $anonymousPreview = null,
 ): bool {
     return (
         gallery_is_public_listed($gallery)
-            && (admin_anonymous_preview_active()
+            && (public_search_live_preview_mode($anonymousPreview)
                 ? public_image_visible_to_current_visitor_without_admin_bypass(
                     $image, $gallery,
                 )
@@ -448,12 +477,14 @@ function public_search_ai_metadata_ready(): bool
  * @param string $query Query value.
  * @param int $limit Maximum number of items.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery scope for the search.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:string,label:string,title:string,subtitle:string,url:string,score:int}> Ranked gallery result cards visible to this visitor.
  */
 function public_search_gallery_results(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $listedOnly = public_search_listing_requires_listed();
     $aiSearchReady = public_search_ai_metadata_ready();
@@ -465,7 +496,7 @@ function public_search_gallery_results(
 
     nsfw_guard_assert_public_policy_available();
     $allowNsfw = !nsfw_guard_schema_ready()
-        || (admin_anonymous_preview_active()
+        || (public_search_live_preview_mode($anonymousPreview)
             ? visitor_can_access_nsfw_content_without_admin_bypass()
             : visitor_can_access_nsfw_content());
 
@@ -482,7 +513,7 @@ function public_search_gallery_results(
     );
     $authorizedGalleryRows = [];
     foreach ($galleryRows as $gallery) {
-        if (public_search_gallery_visible_to_current_visitor($gallery)) {
+        if (public_search_gallery_visible_to_current_visitor($gallery, $anonymousPreview)) {
             $authorizedGalleryRows[] = $gallery;
         }
     }
@@ -547,12 +578,14 @@ function public_search_gallery_results(
  * @param string $query Query value.
  * @param int $limit Maximum number of items.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery scope for the search.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:string,label:string,title:string,subtitle:string,url:string,score:int}> Ranked image result cards with authorized gallery context.
  */
 function public_search_image_results(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $listedOnly = public_search_listing_requires_listed();
     $aiSearchReady = public_search_ai_metadata_ready();
@@ -589,7 +622,7 @@ function public_search_image_results(
         $gallery = $galleries[$galleryId] ?? null;
         if (
             !is_array($gallery)
-            || !public_search_image_visible_to_current_visitor($row, $gallery)
+            || !public_search_image_visible_to_current_visitor($row, $gallery, $anonymousPreview)
         ) {
             continue;
         }
@@ -599,7 +632,7 @@ function public_search_image_results(
     foreach ($galleries as $galleryId => $gallery) {
         if (
             !is_array($gallery)
-            || !public_search_gallery_visible_to_current_visitor($gallery)
+            || !public_search_gallery_visible_to_current_visitor($gallery, $anonymousPreview)
         ) {
             continue;
         }

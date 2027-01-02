@@ -1974,7 +1974,11 @@ historical no-phase compatibility path follows the same boundary:
 owns policy/localization/result shaping, and the browser does not schedule that
 compatibility path during normal live search. Compatibility photo results require
 the canonical image decision and the later live gallery admission before
-localizing or projecting photo metadata.
+localizing or projecting photo metadata. The public and diagnostics controllers
+pass a verified restrictive preview mode into search authorization. The mode
+can suppress administrator bypass, while listing, current identity and resource
+grants are checked at their existing live boundaries. Legacy PHP calls that
+omit it retain request-bound audience resolution at the authorization point.
 
 Admin-only production measurement is provided by
 `app/controllers/admin_search_diagnostics.php`,

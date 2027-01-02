@@ -204,6 +204,7 @@ function public_search_result_key(string $type, int $id): string
  * @param int $limit Maximum number of result items; defaults to the phase
  *     result policy and is further capped by phase-specific limits.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'gallery'|'photo',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Ranked public result cards for the requested phase, or an empty list when unsupported or unmatched.
  */
 function public_search_phase_results(
@@ -211,6 +212,7 @@ function public_search_phase_results(
     string $query,
     int $limit = PUBLIC_SEARCH_PHASE_DEFAULT_RESULT_LIMIT,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     if (!public_search_phase_supported($phase)) {
         throw new \InvalidArgumentException('Unsupported public search phase.');
@@ -238,24 +240,26 @@ function public_search_phase_results(
             $groups,
             $limit,
             $contextGallery,
+            $anonymousPreview,
         );
     }
 
     if ($phase === PUBLIC_SEARCH_PHASE_PRIMARY) {
-        return public_search_primary_results($query, $limit, $contextGallery);
+        return public_search_primary_results($query, $limit, $contextGallery, $anonymousPreview);
     }
     if ($phase === PUBLIC_SEARCH_PHASE_MEDIA) {
-        return public_search_media_results($query, $limit, $contextGallery);
+        return public_search_media_results($query, $limit, $contextGallery, $anonymousPreview);
     }
     if ($phase === PUBLIC_SEARCH_PHASE_DESCRIPTIVE) {
         return public_search_descriptive_results(
             $query,
             $limit,
             $contextGallery,
+            $anonymousPreview,
         );
     }
     if ($phase === PUBLIC_SEARCH_PHASE_DEEP) {
-        return public_search_deep_results($query, $limit, $contextGallery);
+        return public_search_deep_results($query, $limit, $contextGallery, $anonymousPreview);
     }
 
     return [];
@@ -271,12 +275,14 @@ function public_search_phase_results(
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of gallery results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'gallery',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Authorized gallery cards ordered by primary relevance.
  */
 function public_search_primary_results(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $candidates = public_search_primary_gallery_candidates(
         $query,
@@ -287,7 +293,7 @@ function public_search_primary_results(
         return [];
     }
 
-    return public_search_hydrate_primary_gallery_candidates($candidates);
+    return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview);
 }
 
 /**
@@ -439,10 +445,13 @@ function public_search_primary_gallery_match_source(
  * Hydrate bounded primary gallery candidates into public result models.
  *
  * @param array<int, array<string, mixed>> $candidates Ordered candidate models.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Hydrated result models in candidate order.
  */
-function public_search_hydrate_primary_gallery_candidates(array $candidates): array
-{
+function public_search_hydrate_primary_gallery_candidates(
+    array $candidates,
+    ?bool $anonymousPreview = null,
+): array {
     $candidateById = [];
     $ids = [];
     foreach ($candidates as $candidate) {
@@ -464,7 +473,7 @@ function public_search_hydrate_primary_gallery_candidates(array $candidates): ar
         $id = (int) ($gallery['id'] ?? 0);
         if (
             $id <= 0
-            || !public_search_gallery_visible_to_current_visitor($gallery)
+            || !public_search_gallery_visible_to_current_visitor($gallery, $anonymousPreview)
         ) {
             continue;
         }
@@ -559,12 +568,14 @@ function public_search_hydrate_primary_gallery_candidates(array $candidates): ar
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of photo results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'photo',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Authorized photo cards matching a filename, title, or image tag.
  */
 function public_search_media_results(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $candidates = public_search_media_image_candidates(
         $query,
@@ -578,6 +589,7 @@ function public_search_media_results(
     return public_search_hydrate_media_image_candidates(
         $candidates,
         $contextGallery,
+        $anonymousPreview,
     );
 }
 
@@ -809,11 +821,13 @@ function public_search_media_image_tag_match_source(int $score): string
  *
  * @param array<int, array<string, mixed>> $candidates Ordered candidate models.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'photo',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Authorized photo cards in candidate order.
  */
 function public_search_hydrate_media_image_candidates(
     array $candidates,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $candidateById = [];
     $ids = [];
@@ -873,7 +887,7 @@ function public_search_hydrate_media_image_candidates(
         $gallery = $rawGalleriesById[$galleryId] ?? null;
         if (
             !is_array($gallery)
-            || !public_search_image_visible_to_current_visitor($row, $gallery)
+            || !public_search_image_visible_to_current_visitor($row, $gallery, $anonymousPreview)
         ) {
             continue;
         }
@@ -1084,6 +1098,7 @@ function public_search_compound_photo_candidates(array $rows): array
  * @param array<int,array<int,string>> $groups OR groups containing AND terms.
  * @param int $limit Maximum returned items.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch restriction.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return array<int,array<string,mixed>> Progressive result payload items.
  */
 function public_search_compound_phase_results(
@@ -1091,6 +1106,7 @@ function public_search_compound_phase_results(
     array $groups,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     if (!public_search_phase_supported($phase) || $groups === []) {
         return [];
@@ -1125,7 +1141,7 @@ function public_search_compound_phase_results(
             0,
             $limit,
         );
-        return public_search_hydrate_primary_gallery_candidates($candidates);
+        return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview);
     }
 
     if ($phase === PUBLIC_SEARCH_PHASE_MEDIA) {
@@ -1148,6 +1164,7 @@ function public_search_compound_phase_results(
         return public_search_hydrate_media_image_candidates(
             $candidates,
             $contextGallery,
+            $anonymousPreview,
         );
     }
 
@@ -1194,7 +1211,7 @@ function public_search_compound_phase_results(
         0,
         $limit,
     );
-    return public_search_hydrate_deep_candidates($ordered, $contextGallery);
+    return public_search_hydrate_deep_candidates($ordered, $contextGallery, $anonymousPreview);
 }
 
 /**
@@ -1207,12 +1224,14 @@ function public_search_compound_phase_results(
  * @param array<int,array<int,string>> $groups Parsed boolean search expression.
  * @param int $limit Maximum returned results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery-branch restriction.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return array<int,array<string,mixed>> Bounded, merged search results.
  */
 function public_search_compound_results(
     array $groups,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $limit = max(1, min(30, $limit));
     $byKey = [];
@@ -1228,6 +1247,7 @@ function public_search_compound_results(
             $groups,
             $limit,
             $contextGallery,
+            $anonymousPreview,
         ) as $row) {
             $key = (string) ($row['key'] ?? '');
             if ($key === '') {

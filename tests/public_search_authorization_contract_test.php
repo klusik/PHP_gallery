@@ -36,7 +36,18 @@ namespace Gallery\Core;
  */
 function admin_anonymous_preview_active(): bool
 {
+    $GLOBALS['public_search_fixture_preview_reads'] = ($GLOBALS['public_search_fixture_preview_reads'] ?? 0) + 1;
     return !empty($GLOBALS['public_search_fixture_preview']);
+}
+
+/**
+ * Revalidate the fixture's current identity at a search access boundary.
+ * @return array{role:string}|null Live identity or absence after revocation.
+ */
+function current_user(): ?array
+{
+    $GLOBALS['public_search_fixture_identity_reads'] = ($GLOBALS['public_search_fixture_identity_reads'] ?? 0) + 1;
+    return !empty($GLOBALS['public_search_fixture_identity_revoked']) ? null : ['role' => 'admin'];
 }
 
 namespace Gallery\Services;
@@ -60,7 +71,7 @@ function gallery_is_public_listed(array $gallery): bool
  */
 function visitor_can_access_gallery(array $gallery): bool
 {
-    return !empty($gallery['test_admin_bypass'])
+    return (!empty($gallery['test_admin_bypass']) && \Gallery\Core\current_user() !== null)
         || visitor_can_access_gallery_without_admin_bypass($gallery);
 }
 
@@ -86,7 +97,7 @@ function public_image_visible_to_current_visitor(
     array $gallery,
 ): bool {
     return (string) ($image['visibility'] ?? '') === 'public'
-        && (!empty($gallery['test_admin_bypass'])
+        && ((!empty($gallery['test_admin_bypass']) && \Gallery\Core\current_user() !== null)
             || public_image_visible_to_current_visitor_without_admin_bypass(
                 $image, $gallery,
             ));
@@ -186,6 +197,29 @@ public_search_authorization_assert(
 );
 unset($GLOBALS['public_search_fixture_preview']);
 
+$previewReads = $GLOBALS['public_search_fixture_preview_reads'];
+$GLOBALS['public_search_fixture_identity_reads'] = 0;
+public_search_authorization_assert(
+    !public_search_gallery_visible_to_current_visitor($adminOnlyGallery, true)
+        && !public_search_image_visible_to_current_visitor($publicImage, $adminOnlyGallery, true)
+        && $GLOBALS['public_search_fixture_identity_reads'] === 2,
+    'An explicit restrictive search must ignore the conflicting ambient flag and revalidate identity at each boundary.',
+);
+$GLOBALS['public_search_fixture_preview'] = true;
+public_search_authorization_assert(
+    public_search_gallery_visible_to_current_visitor($adminOnlyGallery, false)
+        && public_search_image_visible_to_current_visitor($publicImage, $adminOnlyGallery, false),
+    'An explicitly ordinary search retains live authorized access independently of the ambient flag.',
+);
+$GLOBALS['public_search_fixture_identity_revoked'] = true;
+public_search_authorization_assert(
+    !public_search_gallery_visible_to_current_visitor($adminOnlyGallery, false)
+        && !public_search_image_visible_to_current_visitor($publicImage, $adminOnlyGallery, false)
+        && public_search_gallery_visible_to_current_visitor($visitorGallery, true)
+        && $GLOBALS['public_search_fixture_preview_reads'] === $previewReads,
+    'Ordinary mode must not replace a revoked identity, and restrictive mode must retain independent grants.',
+);
+
 $compatibilitySource = (string) file_get_contents(
     dirname(__DIR__) . '/app/services/public_search.php',
 );
@@ -200,18 +234,18 @@ public_search_authorization_assert(
     ) >= 3
         && str_contains(
             $compatibilitySource,
-            'public_search_image_visible_to_current_visitor($row, $gallery)',
+            'public_search_image_visible_to_current_visitor($row, $gallery, $anonymousPreview)',
         ),
     'Compatibility public search must revalidate gallery and image metadata with visitor-aware service policy.',
 );
 public_search_authorization_assert(
     php_source_contains(
         $progressiveSource,
-        'public_search_gallery_visible_to_current_visitor($gallery)',
+        'public_search_gallery_visible_to_current_visitor($gallery, $anonymousPreview)',
     )
         && php_source_contains(
             $progressiveSource,
-            'public_search_image_visible_to_current_visitor($row, $gallery)',
+            'public_search_image_visible_to_current_visitor($row, $gallery, $anonymousPreview)',
         )
         && php_source_contains(
             $progressiveSource,
@@ -225,7 +259,7 @@ public_search_authorization_assert(
 );
 $galleryAuthorizationOffset = strpos(
     $progressiveSource,
-    'public_search_gallery_visible_to_current_visitor($gallery)',
+    'public_search_gallery_visible_to_current_visitor($gallery, $anonymousPreview)',
 );
 $galleryTagReadOffset = strpos(
     $progressiveSource,
@@ -233,7 +267,7 @@ $galleryTagReadOffset = strpos(
 );
 $imageAuthorizationOffset = strpos(
     $progressiveSource,
-    'public_search_image_visible_to_current_visitor($row, $gallery)',
+    'public_search_image_visible_to_current_visitor($row, $gallery, $anonymousPreview)',
 );
 $imageTagReadOffset = strpos(
     $progressiveSource,

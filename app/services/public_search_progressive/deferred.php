@@ -55,12 +55,14 @@ use function Gallery\Services\tag_media_type_schema_state;
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of gallery results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Descriptive public result models.
  */
 function public_search_descriptive_results(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $candidates = public_search_descriptive_gallery_candidates(
         $query,
@@ -71,7 +73,7 @@ function public_search_descriptive_results(
         return [];
     }
 
-    return public_search_hydrate_primary_gallery_candidates($candidates);
+    return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview);
 }
 
 /**
@@ -270,12 +272,14 @@ function public_search_descriptive_gallery_translated_title_candidates(
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of mixed gallery/photo results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Deep public result models.
  */
 function public_search_deep_results(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     $query = public_search_normalize_query($query);
     if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
@@ -308,7 +312,7 @@ function public_search_deep_results(
         0,
         $limit,
     );
-    return public_search_hydrate_deep_candidates($ordered, $contextGallery);
+    return public_search_hydrate_deep_candidates($ordered, $contextGallery, $anonymousPreview);
 }
 
 /**
@@ -685,11 +689,13 @@ function public_search_sort_candidate_rows(array $candidates): array
  *
  * @param array<int, array<string, mixed>> $candidates Ordered mixed candidate models.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Hydrated result models in candidate order.
  */
 function public_search_hydrate_deep_candidates(
     array $candidates,
     ?array $contextGallery = null,
+    ?bool $anonymousPreview = null,
 ): array {
     if ($candidates === []) {
         return [];
@@ -708,6 +714,7 @@ function public_search_hydrate_deep_candidates(
     $hydratedByKey = [];
     foreach (public_search_hydrate_primary_gallery_candidates(
         $galleryCandidates,
+        $anonymousPreview,
     ) as $result) {
         $key = (string) ($result['key'] ?? '');
         if ($key !== '') {
@@ -717,6 +724,7 @@ function public_search_hydrate_deep_candidates(
     foreach (public_search_hydrate_media_image_candidates(
         $photoCandidates,
         $contextGallery,
+        $anonymousPreview,
     ) as $result) {
         $key = (string) ($result['key'] ?? '');
         if ($key !== '') {

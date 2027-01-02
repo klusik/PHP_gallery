@@ -87,19 +87,19 @@ gallery_audit_stage11_assert(
         )
         && php_source_contains(
             $publicSearch,
-            'public_search_gallery_visible_to_current_visitor($gallery)',
+            'public_search_gallery_visible_to_current_visitor($gallery, $anonymousPreview)',
         )
         && php_source_contains(
             $publicSearch,
-            'public_search_image_visible_to_current_visitor($row, $gallery)',
+            'public_search_image_visible_to_current_visitor($row, $gallery, $anonymousPreview)',
         )
         && php_source_contains(
             $publicSearchProgressive,
-            'public_search_gallery_visible_to_current_visitor($gallery)',
+            'public_search_gallery_visible_to_current_visitor($gallery, $anonymousPreview)',
         )
         && php_source_contains(
             $publicSearchProgressive,
-            'public_search_image_visible_to_current_visitor($row, $gallery)',
+            'public_search_image_visible_to_current_visitor($row, $gallery, $anonymousPreview)',
         ),
     'Public media and search must continue to use centralized visitor-aware gallery/image access policy.',
 );

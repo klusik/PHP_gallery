@@ -91,12 +91,14 @@ function public_search_diagnostics_normalize_runs(int $runs): int
  * @param string $query Search text entered by the administrator.
  * @param int $runs Number of repeated phase passes.
  * @param bool $includeExplain Whether captured statements should be explained.
+ * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
  * @return array<string, mixed> Portable diagnostics report with phase samples, query observations, and database snapshot.
  */
 function public_search_diagnostics_run(
     string $query,
     int $runs = PUBLIC_SEARCH_DIAGNOSTICS_DEFAULT_RUNS,
     bool $includeExplain = true,
+    ?bool $anonymousPreview = null,
 ): array {
     $query = public_search_normalize_query($query);
     if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
@@ -124,7 +126,7 @@ function public_search_diagnostics_run(
             $results = [];
             $errorClass = '';
             try {
-                $results = public_search_phase_results($phase, $query, 8, null);
+                $results = public_search_phase_results($phase, $query, 8, null, $anonymousPreview);
             } catch (Throwable $exception) {
                 $errorClass = get_class($exception);
             } finally {

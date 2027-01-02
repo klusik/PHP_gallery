@@ -2667,10 +2667,12 @@ try {
         );
         $passwordUpdate = $pdo->prepare('UPDATE galleries SET access_password_hash = ? WHERE id = ?');
         $photoTitle = row($pdo, 'SELECT title FROM images WHERE id = ?', [$restrictedPhotoId]);
+        $publicPhotoTitle = row($pdo, 'SELECT title FROM images WHERE id = ?', [$publicPhotoId]);
         $photoTitleUpdate = $pdo->prepare('UPDATE images SET title = ? WHERE id = ?');
         try {
             $searchTitle = 'fixture-search-password-source';
             $photoTitleUpdate->execute([$searchTitle, $restrictedPhotoId]);
+            $photoTitleUpdate->execute([$searchTitle, $publicPhotoId]);
             $searchRoute = '/index.php?page=public_search&q=' . rawurlencode($searchTitle);
             $searchPhotoKey = 'photo:' . $restrictedPhotoId;
             $password = 'read-scope-fixture-only';
@@ -2697,6 +2699,20 @@ try {
             $protectedPage = $readSmartPage($visitor, $selection);
             $grantedSearch = $visitor->request($searchRoute);
             $deniedSearch = $anonymous->request($searchRoute);
+            $adminSearch = $admin->request($searchRoute);
+            $previewSearch = $admin->request($searchRoute . $previewSuffix
+                . '&context_only=1&gallery_id=' . $protectedSourceId);
+            check(
+                $adminSearch['status'] === 200
+                    && isset($adminSearch['json']['save_smart_gallery_url'], $adminSearch['json']['save_smart_gallery_label'])
+                    && in_array($searchPhotoKey, array_column($adminSearch['json']['results'], 'key'), true)
+                    && $previewSearch['status'] === 200
+                    && !isset($previewSearch['json']['save_smart_gallery_url'])
+                    && !isset($previewSearch['json']['save_smart_gallery_label'])
+                    && !in_array($searchPhotoKey, array_column($previewSearch['json']['results'], 'key'), true)
+                    && in_array('photo:' . $publicPhotoId, array_column($previewSearch['json']['results'], 'key'), true),
+                'Admin search retains its action while anonymous preview drops the inaccessible branch, protected result and action.',
+            );
             check(
                 $grantedSearch['status'] === 200
                     && in_array($searchPhotoKey, array_column($grantedSearch['json']['results'], 'key'), true)
@@ -2714,6 +2730,7 @@ try {
             );
         } finally {
             $photoTitleUpdate->execute([$photoTitle['title'], $restrictedPhotoId]);
+            $photoTitleUpdate->execute([$publicPhotoTitle['title'], $publicPhotoId]);
             $passwordUpdate->execute([$protectedState['access_password_hash'], $protectedSourceId]);
         }
 

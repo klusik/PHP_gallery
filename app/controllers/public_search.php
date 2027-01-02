@@ -145,8 +145,10 @@ function cms_public_search(): void
         $phase = trim((string) ($_GET['phase'] ?? ''));
         $contextGallery = public_search_context_from_request();
         $adminAction = [];
-        if ((current_user()['role'] ?? '') === 'admin'
-            && !admin_anonymous_preview_active()
+        $isAdmin = (current_user()['role'] ?? '') === 'admin';
+        $anonymousPreview = $isAdmin ? admin_anonymous_preview_active() : null;
+        if ($isAdmin
+            && !$anonymousPreview
             && feature_capability_effective_enabled('smart_galleries')) {
             $adminAction = [
                 'save_smart_gallery_url' => url_for('admin_smart_galleries', ['from_search' => $query]),
@@ -154,13 +156,14 @@ function cms_public_search(): void
             ];
         }
 
-        if ($phase !== '') {
-            if (!public_search_phase_supported($phase)) {
-                http_response_code(400);
-                echo json_encode(['ok' => false, 'error' => 'invalid_phase']);
-                return;
-            }
+        if ($phase !== '' && !public_search_phase_supported($phase)) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'error' => 'invalid_phase']);
+            return;
+        }
 
+        $anonymousPreview ??= admin_anonymous_preview_active();
+        if ($phase !== '') {
             echo json_encode([
                 'ok' => true,
                 'query' => $query,
@@ -171,6 +174,7 @@ function cms_public_search(): void
                     $query,
                     14,
                     $contextGallery,
+                    $anonymousPreview,
                 ),
             ] + $adminAction);
             return;
@@ -179,7 +183,12 @@ function cms_public_search(): void
         echo json_encode([
             'ok' => true,
             'query' => $query,
-            'results' => public_search_results($query, 14, $contextGallery),
+            'results' => public_search_results(
+                $query,
+                14,
+                $contextGallery,
+                $anonymousPreview,
+            ),
         ] + $adminAction);
     } catch (Throwable $exception) {
         admin_log_event(
