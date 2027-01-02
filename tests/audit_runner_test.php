@@ -2227,134 +2227,16 @@ $partitionedWinappReport['counts'] = array_fill_keys(
 $partitionedWinappReport['counts']['total'] = 14;
 $partitionedWinappReport['counts']['passed'] = 14;
 $partitionedIds = array_column($partitionedWinappReport['tests'], 'id');
-$partitionedWinappReport['partition_processes'] = [
-    [
-        'partition' => 1, 'test_count' => 1, 'exit_code' => 0,
+$partitionedWinappReport['partition_processes'] = [];
+foreach ($partitionedIds as $partitionIndex => $testId) {
+    $partitionedWinappReport['partition_processes'][] = [
+        'partition' => $partitionIndex + 1, 'test_count' => 1, 'exit_code' => 0,
         'timed_out' => false, 'duration_seconds' => 0.1,
         'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[0]],
-        'observed_test_ids' => [$partitionedIds[0]],
-    ],
-    [
-        'partition' => 2, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[1]],
-        'observed_test_ids' => [$partitionedIds[1]],
-    ],
-    [
-        'partition' => 3, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[2]],
-        'observed_test_ids' => [$partitionedIds[2]],
-    ],
-    [
-        'partition' => 4, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[3]],
-        'observed_test_ids' => [$partitionedIds[3]],
-    ],
-    [
-        'partition' => 5, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[4]],
-        'observed_test_ids' => [$partitionedIds[4]],
-    ],
-    [
-        'partition' => 6, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[5]],
-        'observed_test_ids' => [$partitionedIds[5]],
-    ],
-    [
-        'partition' => 7, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[6]],
-        'observed_test_ids' => [$partitionedIds[6]],
-    ],
-    [
-        'partition' => 8, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[7]],
-        'observed_test_ids' => [$partitionedIds[7]],
-    ],
-    [
-        'partition' => 9, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[8]],
-        'observed_test_ids' => [$partitionedIds[8]],
-    ],
-    [
-        'partition' => 10, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[9]],
-        'observed_test_ids' => [$partitionedIds[9]],
-    ],
-    [
-        'partition' => 11, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[10]],
-        'observed_test_ids' => [$partitionedIds[10]],
-    ],
-    [
-        'partition' => 12, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[11]],
-        'observed_test_ids' => [$partitionedIds[11]],
-    ],
-    [
-        'partition' => 13, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[12]],
-        'observed_test_ids' => [$partitionedIds[12]],
-    ],
-    [
-        'partition' => 14, 'test_count' => 1, 'exit_code' => 0,
-        'timed_out' => false, 'duration_seconds' => 0.1,
-        'report_present' => true, 'report_valid' => true,
-        'report_successful' => true,
-        'coverage_complete' => true,
-        'expected_test_ids' => [$partitionedIds[13]],
-        'observed_test_ids' => [$partitionedIds[13]],
-    ],
-];
+        'report_successful' => true, 'coverage_complete' => true,
+        'expected_test_ids' => [$testId], 'observed_test_ids' => [$testId],
+    ];
+}
 // Fourteen synthetic 0.1-second children sum to 1.4 seconds. These structural
 // evidence values exercise report consistency and do not set execution limits.
 $partitionedWinappReport['partition_proof'] = [
