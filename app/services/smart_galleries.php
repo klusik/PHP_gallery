@@ -1337,13 +1337,14 @@ function smart_gallery_relationship_change_is_newly_invalid(
     return !$wasAttached || !empty($before['valid']);
 }
 
-/** Validate and normalize all proposed Smart Gallery attachments beneath one physical gallery.
+/** Require the full Smart write and attachment schemas before validating proposed attachments.
  *
  * @param int $galleryId Physical gallery identifier.
  * @param array<array-key,int|string|bool|array<string,int|string|bool|null>> $input Proposed attachment rows for the physical gallery.
  * @param ?int $proposedParentId Proposed parent gallery ID, or null for root.
  * @param bool $applyParentOverride Whether to validate using the proposed parent override.
  * @return list<array{smart_gallery_id:int,placement:'top'|'bottom',placement_order:int}> Validated attachment assignments; throws for missing definitions or newly invalid relationships.
+ * @throws MutationSchemaUnavailableException When either required Smart Gallery schema is missing or unknown.
  */
 function smart_gallery_validate_children_assignment(
     int $galleryId,
@@ -1351,6 +1352,7 @@ function smart_gallery_validate_children_assignment(
     ?int $proposedParentId = null,
     bool $applyParentOverride = false,
 ): array {
+    smart_gallery_assert_mutation_ready('smart_gallery.assign_children');
     smart_gallery_assert_attachment_mutation_ready(
         'smart_gallery.assign_children',
     );
@@ -2350,12 +2352,12 @@ function smart_gallery_attachment_groups(
  * @param int $galleryId Physical gallery identifier.
  * @param array<array-key,scalar|null|array<array-key,scalar|null>> $selectedIds Legacy selected IDs or structured attachment rows.
  * @return void No value; replaces the selected parent gallery placements after validation.
+ * @throws MutationSchemaUnavailableException When assignment cannot verify the required Smart Gallery schemas.
  */
 function smart_gallery_assign_children_to_gallery(
     int $galleryId,
     array $selectedIds,
 ): void {
-    smart_gallery_assert_mutation_ready('smart_gallery.assign_children');
     $attachments = smart_gallery_validate_children_assignment(
         $galleryId,
         $selectedIds,

@@ -3028,6 +3028,175 @@ try {
         $admin->request($mediaEditRoute, $presentationEdit, true),
         'Restore public presentation actions',
     );
+    $stage = 'Smart attachment admission before physical gallery edits';
+    $attachmentSmartRoute = '/index.php?page=admin_smart_galleries';
+    $attachmentSmart = envelope($admin->request($attachmentSmartRoute, [
+        'csrf_token' => $csrf,
+        'action' => 'save',
+        'title' => 'Editor attachment admission fixture',
+        'enabled' => '1',
+        'visibility' => 'public',
+        'placement_mode' => 'unlisted',
+        'rules_json' => json_encode([
+            'version' => 1,
+            'root' => [
+                'type' => 'condition',
+                'field' => 'filename',
+                'operator' => 'equals',
+                'value' => (string) $image['filename'],
+            ],
+        ], JSON_THROW_ON_ERROR),
+    ], true), 'Create a cycle-free Smart attachment fixture');
+    $attachmentSmartId = (int) $attachmentSmart['smart_gallery_id'];
+    $attachmentControl = 'smart_gallery_children[' . $attachmentSmartId . '][enabled]';
+    $attachmentEditRoute = $mediaEditRoute . '&lang=en';
+    $attachmentEdit = $presentationEdit + ['smart_gallery_children_present' => '1'];
+    $attachmentError = 'Smart Galleries require the pending database migration.';
+    $attachmentPayload = static function () use ($pdo, $id, $folder, $image): array {
+        $galleryRow = row($pdo, 'SELECT * FROM galleries WHERE id = ?', [$id]);
+        unset($galleryRow['edit_revision']);
+        $tags = $pdo->prepare('SELECT tag_id FROM gallery_tags WHERE gallery_id = ? ORDER BY tag_id');
+        $tags->execute([$id]);
+        $placements = $pdo->prepare(
+            'SELECT * FROM smart_gallery_placements WHERE gallery_id = ? ORDER BY smart_gallery_id',
+        );
+        $placements->execute([$id]);
+        clearstatcache();
+        return [
+            'gallery' => $galleryRow,
+            'tags' => $tags->fetchAll(PDO::FETCH_COLUMN),
+            'placements' => $placements->fetchAll(PDO::FETCH_ASSOC),
+            'sidecar' => hash_file('sha256', $folder . '/gallery.json'),
+            'original' => hash_file('sha256', $folder . '/' . $image['relative_path']),
+        ];
+    };
+    // Keep the installed migration ledger and attachment/read schema intact.
+    // Renaming only the Smart column preserves its original data for cleanup.
+    $pdo->exec('ALTER TABLE smart_galleries RENAME COLUMN presentation_json TO fixture_presentation_json');
+    $attachmentPayloadChanges = [];
+    $attachmentRevisionChanges = [];
+    try {
+        $denialBaseline = $attachmentPayload();
+        $denialRevision = row($pdo, 'SELECT edit_revision FROM galleries WHERE id = ?', [$id]);
+        $denialInput = $attachmentEdit + [$attachmentControl => '1'];
+        $denialInput['edit_revision'] = (string) $denialRevision['edit_revision'];
+        check(
+            $anonymous->request($attachmentEditRoute, $denialInput, true)['status'] === 401
+                && $admin->request($attachmentEditRoute,
+                    array_replace($denialInput, ['csrf_token' => 'invalid']), true)['status'] === 400
+                && $admin->request($attachmentEditRoute,
+                    array_replace($denialInput, ['edit_revision' => (string) ($denialRevision['edit_revision'] - 1)]),
+                    true)['status'] === 409
+                && $attachmentPayload() === $denialBaseline
+                && row($pdo, 'SELECT edit_revision FROM galleries WHERE id = ?', [$id]) === $denialRevision,
+            'Authorization, CSRF and stale revision must refuse before Smart assignment.',
+        );
+
+        foreach ([
+            'empty JSON selection' => [false, true],
+            'nonempty JSON selection' => [true, true],
+            'nonempty native selection' => [true, false],
+        ] as $case => [$selected, $json]) {
+            $beforeAttachment = $attachmentPayload();
+            $revision = (int) row($pdo, 'SELECT edit_revision FROM galleries WHERE id = ?', [$id])['edit_revision'];
+            $input = array_replace($attachmentEdit, [
+                'edit_revision' => (string) $revision,
+                'description' => 'Rejected attachment edit: ' . $case,
+            ]);
+            if ($selected) {
+                $input[$attachmentControl] = '1';
+            }
+            $refusal = $admin->request($attachmentEditRoute, $input, $json);
+            if ($json) {
+                check(
+                    $refusal['status'] === 422
+                        && ($refusal['json']['ok'] ?? null) === false
+                        && ($refusal['json']['error'] ?? null) === $attachmentError
+                        && array_key_exists('mutation', $refusal['json'])
+                        && $refusal['json']['mutation'] === null,
+                    'Smart attachment JSON edit must return the migration refusal without a completion envelope.',
+                );
+            } else {
+                check(
+                    $refusal['status'] === 302 && isset($refusal['headers']['location']),
+                    'Smart attachment native edit must redirect after the refusal.',
+                );
+                $refusalPage = $admin->request(explode('#', $refusal['headers']['location'], 2)[0]);
+                check(
+                    str_contains($refusalPage['body'], $attachmentError)
+                        && !str_contains($refusalPage['body'], 'Gallery saved.'),
+                    'Smart attachment native edit must display the migration refusal without a success notice.',
+                );
+            }
+            $afterAttachment = $attachmentPayload();
+            foreach ($beforeAttachment as $component => $value) {
+                if ($afterAttachment[$component] !== $value) {
+                    $attachmentPayloadChanges[] = $case . ' ' . $component;
+                }
+            }
+            $afterRevision = (int) row(
+                $pdo, 'SELECT edit_revision FROM galleries WHERE id = ?', [$id],
+            )['edit_revision'];
+            if ($afterRevision !== $revision + 1) {
+                $attachmentRevisionChanges[] = $case . ' advanced by ' . ($afterRevision - $revision);
+            }
+        }
+        check(
+            $attachmentPayloadChanges === [] && $attachmentRevisionChanges === [],
+            'Smart schema refusal must preserve payload and only reserve one revision. Changed payload: '
+                . implode(' and ', $attachmentPayloadChanges) . '. Unexpected revision advances: '
+                . implode(' and ', $attachmentRevisionChanges),
+        );
+        $noMarkerEdit = $presentationEdit;
+        $noMarkerEdit['edit_revision'] = (string) $afterRevision;
+        envelope(
+            $admin->request($attachmentEditRoute, $noMarkerEdit, true),
+            'Save without the Smart attachment marker while the Smart write schema is incomplete',
+        );
+        $toggleSmart = static function (bool $enabled) use ($admin, $featurePatchFields): void {
+            $featureInput = array_diff_key($featurePatchFields, ['feature_changes[downloads]' => true]);
+            $response = $admin->request('/index.php?page=admin_features', $featureInput + [
+                'feature_changes[smart_galleries]' => $enabled ? '1' : '0',
+            ], true);
+            check($response['status'] === 200 && ($response['json']['ok'] ?? null) === true,
+                'Set the Smart Gallery capability for the owned editor fixture.');
+        };
+        $toggleSmart(false);
+        try {
+            $disabledEdit = $attachmentEdit;
+            $disabledEdit['edit_revision'] = (string) row(
+                $pdo, 'SELECT edit_revision FROM galleries WHERE id = ?', [$id],
+            )['edit_revision'];
+            envelope($admin->request($attachmentEditRoute, $disabledEdit + [$attachmentControl => '1'], true),
+                'Ignore a submitted Smart attachment while the capability is disabled');
+            check(
+                $attachmentPayload()['placements'] === $denialBaseline['placements'],
+                'A disabled Smart capability must not change its attachments.',
+            );
+        } finally {
+            $toggleSmart(true);
+        }
+    } finally {
+        $pdo->exec('ALTER TABLE smart_galleries RENAME COLUMN fixture_presentation_json TO presentation_json');
+    }
+    envelope($admin->request($attachmentEditRoute, array_replace($attachmentEdit, [
+        'edit_revision' => (string) row($pdo, 'SELECT edit_revision FROM galleries WHERE id = ?', [$id])['edit_revision'],
+        $attachmentControl => '1',
+    ]), true), 'Assign the Smart Gallery with a current revision after restoring the schema');
+    check(
+        (int) row($pdo,
+            'SELECT smart_gallery_id FROM smart_gallery_placements WHERE gallery_id = ? AND smart_gallery_id = ?',
+            [$id, $attachmentSmartId],
+        )['smart_gallery_id'] === $attachmentSmartId,
+        'Successful retry did not persist the Smart attachment.',
+    );
+    envelope($admin->request($attachmentSmartRoute, [
+        'csrf_token' => $csrf,
+        'action' => 'delete',
+        'id' => $attachmentSmartId,
+    ], true), 'Remove the owned Smart attachment fixture');
+    echo "PASS gallery workflow Smart attachment admission preserves physical payload and permits a current retry\n";
+
     $presentationPage = $anonymous->request(
         $mediaGalleryRoute
             . '&lang=en&autoplay=1&presentation_music=0'

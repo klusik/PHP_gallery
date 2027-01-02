@@ -123,9 +123,12 @@ authoritative. Without JavaScript, native attachment checkboxes and an Add
 disclosure remain available. The Smart Gallery editor also shows every physical
 parent and lets the administrator update that parent's placement/order or detach
 it. Inside the Admin drawer, existing delegated AJAX handlers submit and refresh
-the owned panel without changing the browser URL. If the new columns are missing or
-their schema state is unknown, reads retain bottom/zero compatibility but
-attachment mutations are refused before any junction row is deleted.
+the owned panel without changing the browser URL. Reads retain bottom/zero
+compatibility when placement metadata is missing or unknown. A complete
+physical edit that submits attachments checks the full Smart write schema and
+attachment metadata before changing gallery fields, files or placements. The
+assignment checks both requirements again before replacing junction rows. An
+edit refused at preflight can still consume its reserved edit revision.
 
 ## Stable result ordering
 

@@ -41,6 +41,7 @@ require_once __DIR__ . '/../app/services/schema_inspection.php';
 require_once __DIR__ . '/../app/services/mutation_schema_policy.php';
 require_once __DIR__ . '/../app/services/presentation_schema_policy.php';
 require_once __DIR__ . '/../app/services/gallery_creation_safety.php';
+require_once __DIR__ . '/../app/services/smart_galleries.php';
 
 use Gallery\Services\MutationSchemaUnavailableException;
 use function Gallery\Services\gallery_deletion_schema_status;
@@ -57,6 +58,11 @@ use function Gallery\Services\schema_inspection_is_missing;
 use function Gallery\Services\schema_inspection_is_unknown;
 use function Gallery\Services\schema_inspection_reset_request_cache;
 use function Gallery\Services\schema_inspection_set_query_executor_for_tests;
+use function Gallery\Services\smart_gallery_assign_children_to_gallery;
+use function Gallery\Services\smart_gallery_attachment_schema_status;
+use function Gallery\Services\smart_gallery_mutation_schema_status;
+use function Gallery\Services\smart_gallery_schema_status;
+use function Gallery\Services\smart_gallery_validate_children_assignment;
 use function Gallery\Services\upload_automation_revocation_schema_status;
 use function Gallery\Services\upload_automation_schema_status;
 use function Gallery\Services\upload_ingestion_schema_status;
@@ -157,6 +163,50 @@ foreach ([
     mutation_policy_assert_same($expectedQueries, $queries, 'Ordered first-use metadata queries');
     mutation_policy_assert_same($expected, $inspect(...$arguments), 'Cached schema result');
     mutation_policy_assert_same($expectedQueries, $queries, 'Cache adds no metadata queries');
+}
+
+foreach ([false, true] as $attachmentMissing) {
+    schema_inspection_set_query_executor_for_tests(static function (
+        string $type,
+        string $table,
+        string $object,
+    ) use ($attachmentMissing): bool {
+        if ($type === 'column' && $table === 'smart_galleries' && $object === 'presentation_json') {
+            throw new RuntimeException('Fixture metadata failure');
+        }
+        return !$attachmentMissing || $table !== 'smart_gallery_placements' || $object !== 'placement';
+    });
+    try {
+        mutation_policy_assert_same('available', smart_gallery_schema_status()['state'], 'Smart read schema');
+        mutation_policy_assert_same(
+            $attachmentMissing ? 'missing' : 'available',
+            smart_gallery_attachment_schema_status()['state'],
+            'Smart attachment schema',
+        );
+        mutation_policy_assert_same('unknown', smart_gallery_mutation_schema_status()['state'], 'Smart full schema');
+        foreach ([
+            smart_gallery_validate_children_assignment(...),
+            smart_gallery_assign_children_to_gallery(...),
+        ] as $assign) {
+            $refusal = null;
+            try {
+                // Invalid ID sentinel proves the schema preflight precedes any graph reads.
+                $assign(0, []);
+            } catch (MutationSchemaUnavailableException $exception) {
+                $refusal = [$exception->feature, $exception->state, $exception->operation, $exception->getMessage()];
+            } catch (InvalidArgumentException) {
+                // Before the guard is shared, validation reaches the ID check.
+            }
+            mutation_policy_assert_same([
+                'mutation.smart_galleries.write',
+                'unknown',
+                'smart_gallery.assign_children',
+                'Smart Gallery storage could not be verified safely.',
+            ], $refusal, 'Full Smart write refusal precedes attachment and graph validation');
+        }
+    } finally {
+        schema_inspection_set_query_executor_for_tests(null);
+    }
 }
 
 $allAvailableExecutor = static fn(): bool => true;

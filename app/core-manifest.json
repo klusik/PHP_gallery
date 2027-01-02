@@ -1,6 +1,6 @@
 {
     "version": "1.17.5",
-    "generated_at": "2027-01-02T09:51:20+00:00",
+    "generated_at": "2027-01-02T13:07:42+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -554,7 +554,7 @@
         "app/services/simbrief_ofp_conversion.php": "sha256:1c823547770b079356d0987aa4b09ebf197c38080df46042581429a2269cbbe7",
         "app/services/site_maintenance.php": "sha256:66ac9effa59a9d3fcf1bdfa7e2d6322bcfaf67f841a22ad2386f410a52b06fd8",
         "app/services/site_url.php": "sha256:06112db70f499a86a8cf22a95dd39684c048208a7b2f526410d5e89b5a259ad8",
-        "app/services/smart_galleries.php": "sha256:1d52fd75d0b8bec3c1ab0b2c39a954a2de0d3e60686f8371bd685b91c1dd23ff",
+        "app/services/smart_galleries.php": "sha256:36c32e812831606e162289210fe5985dd25379f67184884662260a69e3d41527",
         "app/services/tag_metadata.php": "sha256:81912a7eba54b02c514952f9932fc127ba46a415e79450e6744d7a77049cc8ec",
         "app/services/tags.php": "sha256:aedc83c7d1404adea69aed3f82a5f3455c4ff0b0ba8cd0466a10ed5a0a8698f0",
         "app/services/telemetry.php": "sha256:a7e8670d955358f00eb4966c5b77694887738111eeb135a42b0a2bf0a58a38c3",
