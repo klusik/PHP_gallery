@@ -28,6 +28,8 @@ namespace Gallery\Services {
 
     require_once dirname(__DIR__) . '/app/models/smart_galleries.php';
     require_once dirname(__DIR__) . '/app/services/smart_galleries.php';
+    require_once dirname(__DIR__) . '/app/services/schema_inspection.php';
+    require_once dirname(__DIR__) . '/app/services/tag_metadata.php';
 
     /**
      * Fail the standalone test when a smart-gallery rule is violated.
@@ -256,6 +258,48 @@ namespace Gallery\Services {
             ) === true,
         'Only confirmed legacy absence may compile without typed image-category checks.',
     );
+    $compilerTagRule = $photoTagRule('untagged') + ['_photo_tag_media_type_ready' => false];
+    foreach (['available', 'missing', 'unknown'] as $schemaState) {
+        $observations = [];
+        schema_inspection_set_query_executor_for_tests(static function (
+            string $type,
+            string $table,
+            string $object,
+        ) use ($schemaState, &$observations): bool {
+            $observations[] = [$type, $table, $object];
+            if ($schemaState === 'unknown') {
+                throw new \RuntimeException('Fixture metadata failure');
+            }
+            return $schemaState === 'available';
+        });
+        try {
+            $withoutPhotoTag = $simple + ['_photo_tag_media_type_ready' => true];
+            $ordinary = smart_gallery_rules_for_query(json_encode($withoutPhotoTag, JSON_THROW_ON_ERROR));
+            smart_gallery_test_assert(
+                $observations === [] && !array_key_exists('_photo_tag_media_type_ready', $ordinary),
+                'Rules without photo tags must discard submitted markers and skip optional schema inspection.',
+            );
+            $readRules = static fn(): array => smart_gallery_rules_for_query(
+                json_encode($compilerTagRule, JSON_THROW_ON_ERROR),
+            );
+            if ($schemaState === 'unknown') {
+                smart_gallery_test_rejected($readRules, 'Unknown category storage must refuse untagged queries.');
+            } else {
+                $liveRules = $readRules();
+                $liveSql = \Gallery\Models\smart_gallery_model_result_query(
+                    $liveRules, [1], true, true, 'created_at', 'asc',
+                );
+                smart_gallery_test_assert(
+                    $liveRules['_photo_tag_media_type_ready'] === ($schemaState === 'available')
+                        && str_contains($liveSql['where'], 'image_tags')
+                        && str_contains($liveSql['where'], 'media_type') === ($schemaState === 'available'),
+                    'Live query preparation must use observed storage and preserve direct photo assignment.',
+                );
+            }
+        } finally {
+            schema_inspection_set_query_executor_for_tests(null);
+        }
+    }
 
     $nested = [
         'version' => 1,

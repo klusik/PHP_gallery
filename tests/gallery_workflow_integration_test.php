@@ -1969,6 +1969,201 @@ try {
             && $afterQuickAdd['total'] === 2,
         'Quick tag addition must restore saved rule membership and count.',
     );
+    $stage = 'shared Smart photo tag capability on legacy storage';
+    $scopeAdminRoute = '/index.php?page=admin_smart_galleries';
+    $scopeUpdateRoute = $scopeAdminRoute . '&id=' . $scopeSmartId;
+    $alphaSave = array_replace($scopeSave, [
+        'id' => $scopeSmartId,
+        'placement_mode' => 'root',
+        'rules_json' => json_encode($alphaRule, JSON_THROW_ON_ERROR),
+    ]);
+    envelope($admin->request($scopeUpdateRoute, $alphaSave, true), 'List the tagged Smart Gallery at Home');
+    $siblingSave = $alphaSave;
+    unset($siblingSave['id']);
+    $siblingSave['title'] = 'Photo tag scope sibling';
+    $siblingSave['slug'] = 'photo-tag-scope-sibling';
+    $siblingRule = $alphaRule;
+    $siblingRule['root']['children'][1] = [
+        'type' => 'condition',
+        'field' => 'filename',
+        'operator' => 'equals',
+        'value' => (string) $image['filename'],
+    ];
+    $siblingSave['rules_json'] = json_encode($siblingRule, JSON_THROW_ON_ERROR);
+    $siblingId = (int) envelope(
+        $admin->request($scopeAdminRoute, $siblingSave, true),
+        'List an independent non-tag Smart Gallery',
+    )['smart_gallery_id'];
+    $attachedId = (int) envelope($admin->request($scopeAdminRoute, array_replace($siblingSave, [
+        'title' => 'Attached photo tag scope',
+        'slug' => 'attached-photo-tag-scope',
+        'placement_mode' => 'gallery',
+        'rules_json' => $alphaSave['rules_json'],
+    ]), true), 'Create a cycle-free photo tag attachment fixture')['smart_gallery_id'];
+    $parentId = (int) $seed['root_id'];
+    $pdo->prepare(
+        'INSERT INTO smart_gallery_placements (smart_gallery_id, gallery_id, created_at) VALUES (?, ?, NOW())',
+    )->execute([$attachedId, $parentId]);
+    $attachmentParent = row($pdo, 'SELECT folder_path FROM galleries WHERE id = ?', [$parentId]);
+    $attachedRoute = '/index.php?page=gallery&gallery_path=' . rawurlencode($attachmentParent['folder_path']);
+    $readSmartCards = static function (string $route, array $smartIds) use ($anonymous): array {
+        $page = $anonymous->request($route);
+        $doc = new DOMDocument();
+        $cards = [];
+        if ($page['status'] === 200 && @$doc->loadHTML($page['body'])) {
+            $xpath = new DOMXPath($doc);
+            foreach ($smartIds as $smartId) {
+                $card = '//article[@data-smart-gallery-id="' . $smartId . '"]';
+                $cards[$smartId] = [
+                    'count' => (int) $xpath->evaluate('string(' . $card . '//*[contains(@class,"subgallery-stack-count")])'),
+                    'cover' => $xpath->evaluate('string(' . $card . '//img/@src)'),
+                ];
+            }
+        }
+        return ['status' => $page['status'], 'cards' => $cards];
+    };
+    $storedScopeRules = row($pdo, 'SELECT rules_json FROM smart_galleries WHERE id = ?', [$scopeSmartId]);
+    $typedCards = $readSmartCards('/', [$scopeSmartId, $siblingId]);
+    $typedAttached = $readSmartCards($attachedRoute, [$attachedId]);
+    check(
+        $typedCards['status'] === 200
+            && ($typedCards['cards'][$scopeSmartId]['count'] ?? null) === 2
+            && ($typedCards['cards'][$siblingId]['count'] ?? null) === 1
+            && ($typedAttached['cards'][$attachedId]['count'] ?? null) === 2,
+        'Typed Home must show both Smart cards. Status: ' . $typedCards['status']
+            . '. Tagged count: ' . ($typedCards['cards'][$scopeSmartId]['count'] ?? 'missing')
+            . '. Sibling count: ' . ($typedCards['cards'][$siblingId]['count'] ?? 'missing')
+            . '. Attached count: ' . ($typedAttached['cards'][$attachedId]['count'] ?? 'missing'),
+    );
+    $indexedPhotos = $pdo->prepare(
+        'SELECT DISTINCT item_key FROM gallery_visit_content_members WHERE node_key = ? AND item_key LIKE \'i:%\' ORDER BY item_key',
+    );
+    $expectedIndexedPhotos = array_map(static fn(int $photoId): string => 'i:' . $photoId, $expectedAlphaIds);
+    sort($expectedIndexedPhotos, SORT_STRING);
+    $pendingScope = $pdo->prepare('SELECT scope_key FROM gallery_visit_content_pending WHERE scope_key = ?');
+    $pdo->exec('ALTER TABLE tags RENAME COLUMN media_type TO fixture_media_type');
+    try {
+        $legacyPage = $readPhotoTagMembership();
+        $legacyCards = $readSmartCards('/', [$scopeSmartId, $siblingId]);
+        $legacyAttached = $readSmartCards($attachedRoute, [$attachedId]);
+        envelope(
+            $admin->request($scopeUpdateRoute, $alphaSave, true),
+            'Refresh the full Smart definition on legacy tag storage',
+        );
+        $indexedPhotos->execute(['s:' . $scopeSmartId]);
+        $legacyIndexedPhotos = $indexedPhotos->fetchAll(PDO::FETCH_COLUMN);
+        $pendingScope->execute(['s:' . $scopeSmartId]);
+        $legacyPending = $pendingScope->fetchColumn() !== false;
+    } finally {
+        $pdo->exec('ALTER TABLE tags RENAME COLUMN fixture_media_type TO media_type');
+    }
+    envelope($admin->request($scopeAdminRoute, [
+        'csrf_token' => $csrf,
+        'action' => 'delete',
+        'id' => $attachedId,
+    ], true), 'Remove the attached Smart card fixture');
+    envelope($admin->request($scopeUpdateRoute, $alphaSave, true), 'Recover the index on typed tag storage');
+    $stage = 'transient Smart photo tag schema inspection and recovery';
+    // Load the HTTP fixture copy for a service/database check. The override
+    // below is process-local and is never presented as an HTTP observation.
+    require_once $directory . '/app/bootstrap_full.php';
+    check(
+        \Gallery\Core\db()->query('SELECT DATABASE()')->fetchColumn() === 'gallery_workflow_' . $token,
+        'Smart visit recovery probe connected outside the owned fixture.',
+    );
+    $indexedPhotos->execute(['s:' . $scopeSmartId]);
+    $indexedBeforeUnknown = $indexedPhotos->fetchAll(PDO::FETCH_COLUMN);
+    check($indexedBeforeUnknown === $expectedIndexedPhotos, 'Establish a real visit membership baseline.');
+    $beforeUnknown = \Gallery\Models\gallery_visit_content_model_state();
+    $untaggedRule = $alphaRule;
+    $untaggedRule['root']['children'][1] = [
+        'type' => 'condition',
+        'field' => 'photo_tag',
+        'operator' => 'untagged',
+    ];
+    $untaggedJson = json_encode($untaggedRule, JSON_THROW_ON_ERROR);
+    $writeFixtureScopeRules = $pdo->prepare('UPDATE smart_galleries SET rules_json = ? WHERE id = ?');
+    \Gallery\Services\schema_inspection_set_query_executor_for_tests(static function (
+        string $type,
+        string $table,
+        string $object,
+        ?string $argument = null,
+    ): bool {
+        if ($type === 'column' && $table === 'tags' && $object === 'media_type') {
+            throw new RuntimeException('Photo category inspection fixture failure');
+        }
+        if ($type === 'column_definition_contains') {
+            return \Gallery\Models\schema_inspection_model_column_definition_contains(
+                $table, $object, (string) $argument,
+            );
+        }
+        return \Gallery\Models\schema_inspection_model_object_exists($type, $table, $object);
+    });
+    try {
+        check(\Gallery\Services\tag_media_type_schema_state() === 'unknown', 'Install the focused category probe failure.');
+        \Gallery\Services\gallery_visit_content_update([], [$scopeSmartId]);
+        $unknownVisitState = \Gallery\Models\gallery_visit_content_model_state();
+        $indexedPhotos->execute(['s:' . $scopeSmartId]);
+        $indexedAfterUnknown = $indexedPhotos->fetchAll(PDO::FETCH_COLUMN);
+        $pendingScope->execute(['s:' . $scopeSmartId]);
+        $unknownPending = $pendingScope->fetchColumn() !== false;
+        $siblingRow = row($pdo, 'SELECT * FROM smart_galleries WHERE id = ?', [$siblingId]);
+        $untaggedRow = array_replace(
+            row($pdo, 'SELECT * FROM smart_galleries WHERE id = ?', [$scopeSmartId]),
+            ['rules_json' => $untaggedJson],
+        );
+        $unknownCards = \Gallery\Services\smart_gallery_card_summaries([$untaggedRow, $siblingRow], true);
+        check(
+            ($unknownCards[$scopeSmartId]['valid'] ?? null) === false
+                && $unknownCards[$scopeSmartId]['count'] === 0
+                && $unknownCards[$scopeSmartId]['cover'] === null
+                && ($unknownCards[$siblingId]['valid'] ?? null) === true
+                && $unknownCards[$siblingId]['count'] === 1,
+            'Unknown untagged rules must refuse the affected card and preserve sibling results.',
+        );
+        $writeFixtureScopeRules->execute([$untaggedJson, $scopeSmartId]);
+        foreach (['changed source' => false, 'direct rebuild' => true] as $case => $rebuild) {
+            $refused = false;
+            try {
+                \Gallery\Services\gallery_visit_content_refresh([$id], [], $rebuild);
+            } catch (\Gallery\Services\SmartGalleryPhotoTagSchemaUnavailable) {
+                $refused = true;
+            }
+            $pendingScope->execute(['s:' . $scopeSmartId]);
+            check(
+                $refused && $pendingScope->fetchColumn() !== false
+                    && \Gallery\Models\gallery_visit_content_model_state() === $unknownVisitState,
+                'Unknown untagged rules must preserve the visit revision and pending scope during ' . $case,
+            );
+        }
+    } finally {
+        $writeFixtureScopeRules->execute([$storedScopeRules['rules_json'], $scopeSmartId]);
+        \Gallery\Services\smart_gallery_graph_cache_clear();
+        \Gallery\Services\schema_inspection_set_query_executor_for_tests(null);
+    }
+    \Gallery\Services\gallery_visit_content_update([], []);
+    $indexedPhotos->execute(['s:' . $scopeSmartId]);
+    $recoveredIndexedPhotos = $indexedPhotos->fetchAll(PDO::FETCH_COLUMN);
+    $pendingScope->execute(['s:' . $scopeSmartId]);
+    $recoveredPending = $pendingScope->fetchColumn() !== false;
+    check(
+        $legacyPage === $beforeQuickRemove && $legacyCards === $typedCards && $legacyAttached === $typedAttached
+            && $legacyIndexedPhotos === $expectedIndexedPhotos && !$legacyPending
+            && row($pdo, 'SELECT rules_json FROM smart_galleries WHERE id = ?', [$scopeSmartId]) === $storedScopeRules
+            && $unknownPending && $unknownVisitState['revision'] === $beforeUnknown['revision']
+            && $indexedAfterUnknown === $indexedBeforeUnknown
+            && !$recoveredPending && $recoveredIndexedPhotos === $expectedIndexedPhotos,
+        'Smart photo tag projections or recovery diverged. Legacy Home status: ' . $legacyCards['status']
+            . '. Legacy pending: ' . ($legacyPending ? 'yes' : 'no')
+            . '. Unknown pending: ' . ($unknownPending ? 'yes' : 'no')
+            . '. Unknown retained photos: ' . count($indexedAfterUnknown),
+    );
+    echo "PASS gallery workflow shared photo tag capability and durable visit recovery\n";
+    envelope($admin->request($scopeAdminRoute, [
+        'csrf_token' => $csrf,
+        'action' => 'delete',
+        'id' => $siblingId,
+    ], true), 'Remove the independent Smart card fixture');
     envelope(
         $admin->request(
             '/index.php?page=admin_smart_galleries',

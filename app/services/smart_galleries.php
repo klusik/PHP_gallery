@@ -39,6 +39,15 @@ use function Gallery\Core\now_sql;
 use function Gallery\Core\slugify;
 
 /**
+ * Refuse a photo-tag rule while category inspection is inconclusive.
+ * The existing invalid-input boundary can hide the affected card. Visit
+ * authoring must retain pending membership until it can evaluate the rule.
+ */
+final class SmartGalleryPhotoTagSchemaUnavailable extends InvalidArgumentException
+{
+}
+
+/**
  * Identify the serialized Smart Gallery rule document format.
  * Type: integer. Units: rule schema version.
  * Scope: persisted Smart Gallery rule definitions.
@@ -1644,13 +1653,12 @@ function smart_gallery_validate_rules(array $rules): array
     $photoTagIds = smart_gallery_photo_tag_ids($root);
     if ($photoTagIds !== []) {
         $tagSchemaState = tag_media_type_schema_state();
-        if (
-            $tagSchemaState === 'unknown'
-            || !tag_model_ids_match_image_category(
-                $photoTagIds,
-                $tagSchemaState === 'available',
-            )
-        ) {
+        if ($tagSchemaState === 'unknown') {
+            throw new SmartGalleryPhotoTagSchemaUnavailable(
+                'Photo tag rules require existing image-category tags.',
+            );
+        }
+        if (!tag_model_ids_match_image_category($photoTagIds, $tagSchemaState === 'available')) {
             throw new InvalidArgumentException(
                 'Photo tag rules require existing image-category tags.',
             );
@@ -1691,24 +1699,42 @@ function smart_gallery_rule_tree_uses_field(
  * Resolve the compiler media-type capability for a nested photo-tag rule tree.
  *
  * @param array<string,mixed> $root Normalized rule tree root.
- * @param string $schemaState Confirmed category-column state: available, missing, or unknown.
+ * @param ?string $schemaState Observed available, missing, or unknown state; null inspects only when needed.
  * @return bool|null True for typed image filtering, false for confirmed legacy schema, or null when no photo_tag condition exists.
- * @throws InvalidArgumentException When photo_tag rules rely on unknown category storage.
+ * @throws SmartGalleryPhotoTagSchemaUnavailable When photo_tag rules rely on unknown category storage.
  */
 function smart_gallery_photo_tag_media_type_ready_for_rules(
     array $root,
-    string $schemaState,
+    ?string $schemaState = null,
 ): ?bool {
     if (!smart_gallery_rule_tree_uses_field($root, 'photo_tag')) {
         return null;
     }
+    $schemaState ??= tag_media_type_schema_state();
     if (!in_array($schemaState, ['available', 'missing'], true)) {
-        throw new InvalidArgumentException(
+        throw new SmartGalleryPhotoTagSchemaUnavailable(
             'Photo tag rules require known tag category storage.',
         );
     }
     // Only confirmed pre-category schemas retain the legacy direct-assignment fallback.
     return $schemaState === 'available';
+}
+
+/**
+ * Prepare one saved rule document for a live result query.
+ * @param string $json Stored v1 rules; normalization discards any input capability marker.
+ * @return array{version:int,root:array<string,mixed>,_photo_tag_media_type_ready?:bool}
+ *     Validated rules with a compiler-only capability for direct photo-tag predicates.
+ * @throws InvalidArgumentException When the rules cannot safely be evaluated.
+ */
+function smart_gallery_rules_for_query(string $json): array
+{
+    $rules = smart_gallery_rules_from_json($json);
+    $mediaTypeReady = smart_gallery_photo_tag_media_type_ready_for_rules($rules['root']);
+    if ($mediaTypeReady !== null) {
+        $rules['_photo_tag_media_type_ready'] = $mediaTypeReady;
+    }
+    return $rules;
 }
 
 /**
@@ -2634,21 +2660,7 @@ function smart_gallery_query_semantics(
         throw new InvalidArgumentException(
             'Smart Gallery storage is unavailable.',
         );
-    // This parser already performs the flat result safety check. In
-    // particular, photo-tag rules validate their tag IDs against the database.
-    $rules = smart_gallery_rules_from_json(
-        (string) ($gallery['rules_json'] ?? ''),
-    );
-    $photoTagMediaTypeReady =
-        smart_gallery_photo_tag_media_type_ready_for_rules(
-            $rules['root'],
-            tag_media_type_schema_state(),
-        );
-    if ($photoTagMediaTypeReady !== null) {
-        // This compiler-only capability marker is never serialized into rules_json.
-        $rules['_photo_tag_media_type_ready'] =
-            $photoTagMediaTypeReady;
-    }
+    $rules = smart_gallery_rules_for_query((string) ($gallery['rules_json'] ?? ''));
     $anonymousPreview = $publicOnly && admin_anonymous_preview_active();
     $ids = $accessibleGalleryIds ?? smart_gallery_accessible_gallery_ids(
         $publicOnly, $anonymousPreview,
@@ -3552,7 +3564,7 @@ function smart_gallery_card_summaries(
                     smart_gallery_assert_runtime_safe($smartGallery);
                     $definitions[] = [
                         'id' => $smartId,
-                        'rules' => smart_gallery_rules_from_json(
+                        'rules' => smart_gallery_rules_for_query(
                             (string) ($smartGallery['rules_json'] ?? ''),
                         ),
                         'sort_mode' => (string) (

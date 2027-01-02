@@ -443,6 +443,12 @@ indeterminate schema state fails closed; it cannot authorize photo-tag rule
 validation or execution. This distinction follows the permanent legacy-image
 compatibility policy in [the lifecycle contract](COMPATIBILITY_LIFECYCLE.md).
 
+The page, card count and source summaries, and live Visit Progress refresh
+prepare their queries through the same rule service. An inconclusive category
+check can hide the affected card while sibling cards still render. Visit
+Progress preserves existing membership and pending scopes until the category
+can be verified. Stored rule documents contain no compiler capability marker.
+
 Both tag fields feed the canonical Smart Gallery result query. Direct photo-tag
 changes therefore alter result membership, counts, preview, pagination,
 lightbox records, and other views that consume the saved rules without copying

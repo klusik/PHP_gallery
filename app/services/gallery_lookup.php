@@ -959,6 +959,7 @@ function gallery_visit_content_storage_available(): bool
  *     smart:array<int,array<string,scalar|null>>,
  *     edges:array<string,list<string>>,roots:list<string>}
  *     Private policy inventory; callers must authorize it before serialization.
+ * @throws SmartGalleryPhotoTagSchemaUnavailable When authoring cannot validate selected photo tags.
  */
 function gallery_visit_inventory(bool $authoring = false): array
 {
@@ -1020,7 +1021,11 @@ function gallery_visit_inventory(bool $authoring = false): array
                 if ($row['placement_mode'] === 'root') {
                     $roots[] = 's:' . (int) $row['id'];
                 }
-            } catch (\InvalidArgumentException) {
+            } catch (\InvalidArgumentException $exception) {
+                if ($authoring && $exception instanceof SmartGalleryPhotoTagSchemaUnavailable) {
+                    // This is an interrupted read, so membership must remain pending.
+                    throw $exception;
+                }
                 // The canonical Smart owner excludes invalid/cyclic definitions.
             }
         }
@@ -1060,6 +1065,7 @@ function gallery_visit_content_add(
  * @param bool $rebuild Whether the migration explicitly requested initial seeding.
  * @return bool True after publication; false for unavailable or concurrently
  *     changed storage. Failures retain the durable dirty state.
+ * @throws SmartGalleryPhotoTagSchemaUnavailable When category inspection cannot complete a Smart query.
  */
 function gallery_visit_content_refresh(
     array $galleryIds = [],
@@ -1100,9 +1106,7 @@ function gallery_visit_content_refresh(
     $fullDefinitions = [];
     $sourceDefinitions = [];
     foreach ($inventory['smart'] as $id => $row) {
-        $definition = ['id' => $id, 'rules' => smart_gallery_rules_from_json(
-            (string) $row['rules_json'],
-        )];
+        $definition = ['id' => $id, 'rules_json' => (string) $row['rules_json']];
         if (in_array($id, $smartIds, true)) {
             $fullDefinitions[] = $definition;
         } else {
@@ -1120,8 +1124,15 @@ function gallery_visit_content_refresh(
             if ($group['sources'] === []) {
                 continue;
             }
+            $definitions = array_map(
+                static fn(array $definition): array => [
+                    'id' => $definition['id'],
+                    'rules' => smart_gallery_rules_for_query($definition['rules_json']),
+                ],
+                $batch,
+            );
             $rows = \Gallery\Models\smart_gallery_model_visit_members(
-                $batch, $group['sources'], GALLERY_VISIT_MEMBER_LIMIT,
+                $definitions, $group['sources'], GALLERY_VISIT_MEMBER_LIMIT,
             );
             if (count($rows) > GALLERY_VISIT_MEMBER_LIMIT) {
                 throw new \RuntimeException('Virtual membership exceeds its bound.');
