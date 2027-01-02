@@ -199,6 +199,29 @@ Read the exact run's `source-failures.md` and linked JSON before raw logs.
 Preserve the first failure. Retry only after an evidenced source/input change
 or a diagnosed infrastructure failure and keep both results.
 
+#### Diagnostic proportionality
+
+Start an unexplained failure with the smallest safe change to the existing
+owner's report or assertion that distinguishes plausible causes. Name the
+owner, failure path and decision the evidence enables. Record the symptom,
+confirmed or unknown cause, available and missing evidence, improvement,
+verification and next action. Improve evidence within the current authorization.
+Record a separate scoped follow-up when the change would expand it.
+
+Add a recorder, state boundary, artifact or abstraction only when existing
+owners cannot safely capture the evidence. Justify material changes in
+production and test LOC, coupling, state count, synchronization, regression
+risk and ongoing maintenance against a simpler alternative. Keep production
+and fixture owners separate where trust, timing or lifetime differ. Judge
+proportionality by the failure modes distinguished and contracts preserved.
+
+Prefer failure-time capture. Bound output and overhead, redact sensitive data,
+preserve the original error and distinguish cleanup failures. Verify actual
+emitted evidence under controlled failure when practical. Record the removal
+or consolidation trigger for temporary diagnostics and the support value and
+owner for permanent evidence. Do not substitute retries, longer timeouts, skips
+or weaker assertions for diagnosis. [Policy record](https://github.com/klusik/PHP_gallery/issues/762).
+
 <a id="database-support-evidence"></a>
 
 ### Runtime and isolated fixtures

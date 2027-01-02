@@ -145,11 +145,11 @@ changes, including PHP-only markup.
 
 ### Systemic regression resolution
 
-- Reproduce shared implementation, lifecycle, fixture, dependency, cleanup or
-  infrastructure failures locally. Repair equivalent owners and call sites.
-  Check affected cases before requalification via the central planner.
+- Reproduce shared failures locally, fix equivalent owners and call sites, and
+  check affected cases via the central planner before requalification.
 - Preserve assertions and reporting. Increase timeouts only with evidence the
-  limit is wrong. Never substitute more time for fixing the cause.
+  limit is wrong. Improve existing evidence first under
+  [diagnostic proportionality](TESTING.md#diagnostic-proportionality).
 
 ## Regression and capacity workload policy
 
