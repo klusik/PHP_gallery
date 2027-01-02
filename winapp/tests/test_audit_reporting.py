@@ -17,9 +17,11 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from tempfile import TemporaryDirectory
+from typing import BinaryIO
 from unittest import mock
 from pathlib import Path
 
@@ -312,6 +314,87 @@ class AuditReportingTests(unittest.TestCase):
                     NativeQtTestCase._selected_native_ids(
                         [class_prefix + 'test_known'],
                     )
+
+    def test_native_qt_delegation_rejects_failed_child_teardown(self) -> None:
+        """Refuse a green test row from a child whose class teardown failed.
+
+        Returns:
+            None: The parent records the child fixture failure and its exit.
+        """
+        class TeardownProbe(NativeQtTestCase):
+            """Produce real unittest outcomes with and without delegation."""
+
+            @classmethod
+            def setUpClass(cls) -> None:
+                """Delegate through the ordinary native fixture entry point.
+
+                Returns:
+                    None: Only the outer fixture starts a child.
+                """
+                cls.delegate_native_cases()
+
+            def test_body(self) -> None:
+                """Check that the parent never executes the body.
+
+                Returns:
+                    None: The child fixture flag is set.
+                """
+                self.assertEqual(os.environ.get('PHP_GALLERY_NATIVE_QT_FIXTURES'), '1')
+
+            @classmethod
+            def tearDownClass(cls) -> None:
+                """Fail the native fixture after the body succeeds.
+
+                Returns:
+                    None: The outer fixture performs no native teardown.
+                """
+                if os.environ.get('PHP_GALLERY_NATIVE_QT_FIXTURES') == '1':
+                    raise RuntimeError('controlled native teardown failure')
+
+        with mock.patch.dict(os.environ, {'PHP_GALLERY_NATIVE_QT_FIXTURES': '1'}):
+            child_report = report_suite(
+                unittest.TestSuite([TeardownProbe('test_body')]), io.StringIO(),
+                partition_child=True,
+            )
+        self.assertTrue(validate_child_report(child_report))
+        self.assertFalse(child_report['successful'])
+        self.assertEqual('PASS', child_report['tests'][0]['status'])
+        self.assertEqual('tearDownClass', child_report['fixture_errors'][0]['phase'])
+
+        def finish_child(
+            args: list[str], *, cwd: Path, env: dict[str, str], stdout: BinaryIO, stderr: int,
+        ) -> mock.Mock:
+            """Write the canonical child report and expose its process exit.
+
+            Args:
+                args (list[str]): Adapter command with the owned report path.
+                cwd (Path): Repository root of the child process.
+                env (dict[str, str]): Environment with the native child flag.
+                stdout (BinaryIO): Owned log stream that receives the child traceback.
+                stderr (int): Child log redirection.
+            Returns:
+                mock.Mock: Completed process with the native failure exit.
+            """
+            self.assertEqual(project_root, cwd)
+            self.assertEqual('1', env['PHP_GALLERY_NATIVE_QT_FIXTURES'])
+            self.assertEqual(subprocess.STDOUT, stderr)
+            reporting.write_complete_report(Path(args[3]), child_report)
+            stdout.write(child_report['fixture_errors'][0]['reason'].encode('utf-8'))
+            return mock.Mock(returncode=1, **{'poll.return_value': 1})
+
+        with mock.patch.dict(os.environ, {'PHP_GALLERY_NATIVE_QT_FIXTURES': '0'}):
+            os.environ.pop(reporting.SELECTED_TEST_IDS_FILE_ENV, None)
+            with mock.patch('winapp.tests.native_qt_fixture.subprocess.Popen', side_effect=finish_child), \
+                    mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                parent = report_suite(
+                    unittest.TestSuite([TeardownProbe('test_body')]), io.StringIO(),
+                )
+        self.assertFalse(parent['successful'])
+        self.assertEqual([], parent['tests'])
+        evidence = parent['fixture_errors'][0]['reason']
+        self.assertIn('tearDownClass', evidence)
+        self.assertIn('controlled native teardown failure', stderr.getvalue())
+        self.assertIn('exit 1', evidence)
 
     def test_selected_child_progress_is_flushed_without_changing_reports(self) -> None:
         """Emit per-test progress only for selected child execution.

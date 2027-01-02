@@ -232,6 +232,8 @@ class NativeQtTestCase(unittest.TestCase):
             dict[str, TestReport]: Complete exact outcomes indexed by test ID.
         Raises:
             AssertionError: The child failed its process or evidence contract.
+            RuntimeError: The child reported a class or module fixture outcome
+                that the parent cannot represent as individual cases.
         """
         environment = dict(
             os.environ, PHP_GALLERY_NATIVE_QT_FIXTURES='1', PYTHONFAULTHANDLER='1',
@@ -341,10 +343,21 @@ class NativeQtTestCase(unittest.TestCase):
             if child.returncode not in (0, 1) or not result_path.is_file():
                 raise AssertionError(f'Native Qt fixture process exited with {child.returncode}.')
             report = json.loads(result_path.read_text(encoding='utf-8'))
-            if not validate_child_report(report) or [row['id'] for row in report['tests']] != ids:
-                raise AssertionError('Native Qt fixture process did not report the exact test inventory.')
+            if not validate_child_report(report):
+                raise AssertionError('Native Qt fixture process did not provide a valid report.')
             if report['successful'] != (child.returncode == 0):
                 raise AssertionError(f'Native Qt fixture report disagrees with process exit {child.returncode}.')
+            # Class and module outcomes have no row to replay in the parent.
+            fixture_outcomes = report['fixture_errors'] or report['fixture_skips']
+            if fixture_outcomes:
+                # The child output above retains the original traceback.
+                fixture_id = fixture_outcomes[0]['id']
+                raise RuntimeError(
+                    f'Native Qt fixture {fixture_id} cannot be replayed '
+                    f'(exit {child.returncode}). See child output.',
+                )
+            if [row['id'] for row in report['tests']] != ids:
+                raise AssertionError('Native Qt fixture process did not report the exact test inventory.')
             return {row['id']: row for row in report['tests']}
 
     def _callTestMethod(self, method: Callable[[], None]) -> None:
@@ -353,7 +366,7 @@ class NativeQtTestCase(unittest.TestCase):
         Args:
             method (Callable[[], None]): Current canonical test method.
         Returns:
-            None: Executes the native child case or records its exact outcome.
+            None: Runs the body inside the child or projects its status in the parent.
         """
         if self._native_report is None:
             super()._callTestMethod(method)
@@ -361,5 +374,7 @@ class NativeQtTestCase(unittest.TestCase):
         row = self._native_report[self.id()]
         if row['status'] == 'SKIP':
             self.skipTest(row['reason'] or 'Native Qt fixture skipped.')
+        if row['status'] == 'ERROR':
+            raise RuntimeError(row['reason'] or 'Native Qt fixture test errored.')
         if row['status'] != 'PASS':
             self.fail(row['reason'] or row['status'])
