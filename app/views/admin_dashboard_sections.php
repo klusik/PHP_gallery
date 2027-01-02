@@ -145,15 +145,16 @@ function view_render_admin_dashboard_overview_panel(array $model): void
 /**
  * Render calculated Overview cards and any already-known thumbnail warning.
  *
- * @param array<string,mixed> $model Prepared indexed totals, cached thumbnail result and health state.
+ * @param array<string,mixed> $model Prepared indexed totals, thumbnail result and notice flag.
  * @return void Outputs presentation HTML without inventory scans.
  */
 function view_render_admin_dashboard_summary(array $model): void
 {
     view_render_admin_dashboard_metric_grid($model);
-    $thumbnailSummary = view_admin_dashboard_array($model, 'thumbnail_summary');
-    if (empty($thumbnailSummary['deferred'])) {
-        view_render_admin_thumbnail_maintenance_notice($thumbnailSummary);
+    if (view_admin_dashboard_bool($model, 'show_thumbnail_maintenance_notice')) {
+        view_render_admin_thumbnail_maintenance_notice(
+            view_admin_dashboard_array($model, 'thumbnail_summary'),
+        );
     }
 }
 

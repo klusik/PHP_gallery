@@ -22,6 +22,7 @@ namespace Gallery\Core {
     function csrf_token(): string
     {
         $GLOBALS['overview_token_seeded'] = true;
+        $GLOBALS['overview_token_session_status'] = session_status();
         return 'fixture';
     }
 
@@ -73,6 +74,7 @@ namespace Gallery\Services {
         string $surface = 'complete',
     ): array {
         $GLOBALS['overview_reads'][] = [$maintenance, $surface];
+        $GLOBALS['overview_read_session_status'] = session_status();
         if ($GLOBALS['overview_fail'])
             throw new \RuntimeException('private SQL and filesystem paths');
         return ['total_galleries' => 7];
@@ -194,6 +196,7 @@ namespace {
     foreach (['overview', 'galleries'] as $surface) {
         overview_http_reset();
         $_GET['surface'] = $surface;
+        overview_http_check(session_start(), 'Fixture session must open before the fragment request');
         $result = json_decode(
             overview_http_request(
                 'Gallery\\Controllers\\cms_admin_dashboard_fragment',
@@ -206,8 +209,10 @@ namespace {
             $result['ok']
                 && $result['total_galleries'] === 7
                 && $GLOBALS['overview_reads'] === [[false, $surface]]
-                && $GLOBALS['overview_token_seeded'],
-            'Each fragment reads only its authorized surface',
+                && $GLOBALS['overview_token_seeded']
+                && $GLOBALS['overview_token_session_status'] === PHP_SESSION_ACTIVE
+                && $GLOBALS['overview_read_session_status'] === PHP_SESSION_NONE,
+            'Each fragment prepares its token before releasing the session and reading only its authorized surface',
         );
     }
     overview_http_reset();

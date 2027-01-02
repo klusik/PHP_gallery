@@ -146,7 +146,7 @@ function admin_dashboard_gallery_rows(
  *   false leaves image-move row discovery deferred without probing its journal rows.
  * @param string $surface complete preserves historical callers; shell omits totals and gallery rows;
  *   overview reads indexed totals only; galleries resolves the workspace on demand.
- * @return array{galleries:list<array{id:int|string,view_gps_map_enabled?:bool,view_gps_map_override_off_enabled?:bool,...}>,overview_loaded:bool,galleries_loaded:bool,content_factory_defaults:array<string,bool>,...} Dashboard presentation map with the nested health records above, hierarchy data, maintenance summaries and localized status labels.
+ * @return array{galleries:list<array{id:int|string,view_gps_map_enabled?:bool,view_gps_map_override_off_enabled?:bool,...}>,overview_loaded:bool,galleries_loaded:bool,show_thumbnail_maintenance_notice:bool,content_factory_defaults:array<string,bool>,...} Dashboard presentation map with the nested health records above, hierarchy data, maintenance summaries and localized status labels.
  * @see runtime_support_health_status()
  * @see admin_image_move_pending_health_status()
  * @see admin_mutation_schema_health_statuses()
@@ -649,6 +649,10 @@ function admin_dashboard_view_model(
         'update_pending' => $updatePending,
         'update_label' => $updateLabel,
         'thumbnail_summary' => $thumbnailSummary,
+        'show_thumbnail_maintenance_notice' => $includeOverview
+            && empty($thumbnailSummary['deferred'])
+            && ($thumbnailSummary['images_with_missing'] ?? 0) > 0
+            && !thumbnail_maintenance_notice_is_dismissed($thumbnailSummary),
         'site_maintenance_status' => $siteMaintenanceStatus,
         'gallery_trash_enabled' => $galleryTrashEnabled,
         'gallery_trash_auto_purge_enabled' => $galleryTrashAutoPurgeEnabled,

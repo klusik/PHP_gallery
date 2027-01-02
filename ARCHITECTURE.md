@@ -3822,8 +3822,11 @@ POST forms remain the no-JavaScript path.
 The dashboard uses separately prepared `shell`, `overview` and `galleries`
 surfaces. Overview totals come from indexed metadata through the model, with
 effective gallery visibility counted in the service; they do not resolve covers
-or inventory files. The authenticated GET-only `admin_dashboard_fragment`
-endpoint releases the PHP session before reading its model, returns
+or inventory files. The Overview model supplies a show-notice flag when the
+loaded thumbnail summary has missing images and the thumbnail maintenance
+service allows the notice under its preference, fingerprint and expiry policy.
+The authenticated GET-only `admin_dashboard_fragment` endpoint prepares the
+form token before releasing the PHP session and reading its model, returns
 private/no-store JSON and bounds failed reads to a retryable 503. Dashboard
 workspace JavaScript loads the selected surface and handles retry; maintenance
 remains independently deferred.

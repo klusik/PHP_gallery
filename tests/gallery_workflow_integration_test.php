@@ -1390,6 +1390,51 @@ try {
     check(count($webpPaths) > 1, 'Consistency fixture needs generated WebP variants.');
     $missingThumb = $webpPaths[0];
     unlink($missingThumb);
+    check($admin->request('/index.php?page=admin_check_thumbnail_maintenance', [
+        'csrf_token' => $csrf,
+    ])['status'] === 302, 'A dry thumbnail check must publish the missing variant report.');
+    $noticeFullRoute = '/index.php?page=admin&dashboard_tab=overview';
+    $noticeFragmentRoute = '/index.php?page=admin_dashboard_fragment&surface=overview';
+    $noticeFull = $admin->request($noticeFullRoute);
+    $noticeFragment = $admin->request($noticeFragmentRoute);
+    check($noticeFull['status'] === 200 && $noticeFragment['status'] === 200
+        && !empty($noticeFragment['json']['ok']),
+        'The direct Overview and its authenticated fragment must load with a saved thumbnail report.');
+    $noticeDocument = new DOMDocument();
+    @$noticeDocument->loadHTML($noticeFragment['json']['html']);
+    $noticeXPath = new DOMXPath($noticeDocument);
+    $dismissForm = $noticeXPath->query('//form[@data-thumbnail-maintenance-form]')->item(0);
+    $noticeFullDocument = new DOMDocument();
+    @$noticeFullDocument->loadHTML($noticeFull['body']);
+    $fullDismissForm = (new DOMXPath($noticeFullDocument))
+        ->query('//form[@data-thumbnail-maintenance-form]')->item(0);
+    check($dismissForm instanceof DOMElement && $fullDismissForm instanceof DOMElement
+        && $noticeDocument->saveHTML($dismissForm) === $noticeFullDocument->saveHTML($fullDismissForm)
+        && !str_contains($admin->request('/index.php?page=admin')['body'], 'data-thumbnail-maintenance-form'),
+        'The fragment and full Overview must render the same active notice form while the shell defers it.');
+    $noticeToken = $noticeXPath->evaluate('string(.//input[@name="csrf_token"]/@value)', $dismissForm);
+    $noticeFingerprint = $noticeXPath->evaluate(
+        'string(.//input[@name="thumbnail_inventory_fingerprint"]/@value)',
+        $dismissForm,
+    );
+    check($noticeToken === $csrf && $noticeFingerprint !== '',
+        'The fragment must reuse the persisted form token and include the report fingerprint.');
+    check($admin->request($dismissForm->getAttribute('action'), [
+        'csrf_token' => $noticeToken,
+        'thumbnail_inventory_fingerprint' => $noticeFingerprint,
+    ])['status'] === 302, 'The existing form must accept dismissal from the Overview fragment.');
+    $dismissedFull = $admin->request($noticeFullRoute);
+    $dismissedFragment = $admin->request($noticeFragmentRoute);
+    check($dismissedFull['status'] === 200 && $dismissedFragment['status'] === 200
+        && !empty($dismissedFragment['json']['ok'])
+        && !str_contains($dismissedFull['body'], 'data-thumbnail-maintenance-form')
+        && !str_contains($dismissedFragment['json']['html'], 'data-thumbnail-maintenance-form'),
+        'A valid dismissal must suppress the notice in both Overview responses.');
+    $pdo->prepare('DELETE FROM app_settings WHERE setting_key IN (?, ?, ?)')->execute([
+        'thumbnail_notice_dismissed_until',
+        'thumbnail_notice_dismissed_inventory',
+        'thumbnail_maintenance_last_check_report',
+    ]);
     $pdo->prepare('UPDATE galleries SET title = ? WHERE id = ?')->execute([
         'Conflicting catalog title', $id,
     ]);

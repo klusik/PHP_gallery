@@ -1328,9 +1328,8 @@ return array (
         111 => 'app/views/layout.php',
         112 => 'app/views/public_gallery_cards.php',
         113 => 'app/controllers/admin_dashboard.php',
-        114 => 'app/controllers/admin_thumbnails.php',
-        115 => 'app/controllers/http_helpers.php',
-        116 => 'app/controllers/shared_layout.php',
+        114 => 'app/controllers/http_helpers.php',
+        115 => 'app/controllers/shared_layout.php',
       ),
     ),
     'domain-admin-database-maintenance' =>

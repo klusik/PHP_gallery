@@ -40,13 +40,16 @@ $entry = \Gallery\Services\admin_settings_registry_projection(
 )[$noticeSetting];
 check($entry['central_editable'] && $entry['input_type'] === 'checkbox'
     && $entry['current'] === '1' && $entry['default'] === '1'
-    && !\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary),
+    && !\Gallery\Services\thumbnail_maintenance_notice_is_dismissed($summary),
     'An existing installation without a preference must show its missing thumbnail notice.');
 $warmupBefore = \Gallery\Services\thumbnail_warmup_enabled();
 \Gallery\Services\set_app_setting($dismissalUntil, '2099-01-01 00:00:00');
 \Gallery\Services\set_app_setting($dismissalInventory, $summary['inventory_fingerprint']);
-check(\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary),
+check(\Gallery\Services\thumbnail_maintenance_notice_is_dismissed($summary),
     'A temporary dismissal must hide the warning for its matching inventory.');
+check(\Gallery\Services\thumbnail_maintenance_notice_is_dismissed([])
+    && !\Gallery\Services\thumbnail_maintenance_notice_is_dismissed(['inventory_fingerprint' => '']),
+    'Only an absent summary fingerprint may fall back to the live inventory.');
 
 $dismissalRows = $database->prepare(
     'SELECT setting_key, setting_value, updated_at FROM app_settings '
@@ -54,16 +57,19 @@ $dismissalRows = $database->prepare(
 );
 $dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
 $activeDismissal = $dismissalRows->fetchAll(PDO::FETCH_ASSOC);
-check(!\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($changedSummary),
+check(!\Gallery\Services\thumbnail_maintenance_notice_is_dismissed($changedSummary),
     'An inventory change must invalidate the temporary dismissal.');
 $dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
 check(count($activeDismissal) === 2 && $dismissalRows->fetchAll(PDO::FETCH_ASSOC) === $activeDismissal,
     'Passive evaluation must retain both mismatched dismissal rows.');
+\Gallery\Services\set_app_setting($dismissalUntil, gmdate('Y-m-d H:i:s'));
+check(!\Gallery\Services\thumbnail_maintenance_notice_is_dismissed($summary),
+    'A matching dismissal expires at its deadline.');
 
 \Gallery\Services\admin_settings_save_editable_value($noticeSetting, '0');
 \Gallery\Services\set_app_setting($dismissalUntil, '2000-01-01 00:00:00');
 \Gallery\Services\app_settings_reset_request_cache();
-check(\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($changedSummary)
+check(\Gallery\Services\thumbnail_maintenance_notice_is_dismissed($changedSummary)
     && \Gallery\Services\thumbnail_warmup_enabled() === $warmupBefore,
     'The saved off preference must survive inventory changes and expiry without changing warm-up.');
 $run = \Gallery\Services\configuration_audit_run();
@@ -136,7 +142,7 @@ check($safeRestore['outcome'] === 'ok' && ($stored === '0' || $stored === false)
 \Gallery\Services\delete_app_settings([$noticeSetting]);
 $dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
 $expiredDismissal = $dismissalRows->fetchAll(PDO::FETCH_ASSOC);
-check(!\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary),
+check(!\Gallery\Services\thumbnail_maintenance_notice_is_dismissed($summary),
     'An expired temporary dismissal must allow the warning again.');
 $dismissalRows->execute([$dismissalUntil, $dismissalInventory]);
 check(count($expiredDismissal) === 2 && $dismissalRows->fetchAll(PDO::FETCH_ASSOC) === $expiredDismissal,
@@ -145,7 +151,7 @@ check(count($expiredDismissal) === 2 && $dismissalRows->fetchAll(PDO::FETCH_ASSO
 \Gallery\Services\admin_settings_save_editable_value($noticeSetting, '0');
 \Gallery\Services\admin_settings_save_editable_value($noticeSetting, '1');
 \Gallery\Services\app_settings_reset_request_cache();
-check(!\Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed($summary)
+check(!\Gallery\Services\thumbnail_maintenance_notice_is_dismissed($summary)
     && \Gallery\Services\app_setting($noticeSetting) === '1',
     'Re-enabling must persist the preference and restore warnings even with a prior active dismissal.');
 

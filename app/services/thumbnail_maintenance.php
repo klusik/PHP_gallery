@@ -1161,6 +1161,50 @@ function thumbnail_maintenance_summary_cache_clear_diagnostic(): array
 }
 
 /**
+ * Return true when the current thumbnail maintenance warning is hidden.
+ *
+ * For a temporary dismissal, both conditions must match: the dismissal timestamp must still be in the
+ * future, and the image inventory fingerprint must match the current summary.
+ * A disabled notification preference hides the warning indefinitely. Stale
+ * temporary dismissal records are ignored without changing stored settings.
+ *
+ * @param array{inventory_fingerprint?:string} $summary Current thumbnail inventory summary.
+ * @return bool True when notices are disabled or the temporary dismissal is active.
+ */
+function thumbnail_maintenance_notice_is_dismissed(array $summary): bool
+{
+    if ((string) app_setting('thumbnail_maintenance_notice_enabled', '1') === '0') {
+        return true;
+    }
+    // $dismissedUntil stores the UTC SQL timestamp after which the warning must reappear.
+    $dismissedUntil = trim((string) app_setting(
+        'thumbnail_notice_dismissed_until',
+        '',
+    ));
+    // $dismissedInventory stores the image inventory fingerprint captured when the admin dismissed the warning.
+    $dismissedInventory = trim((string) app_setting(
+        'thumbnail_notice_dismissed_inventory',
+        '',
+    ));
+    if ($dismissedUntil === '' || $dismissedInventory === '') {
+        return false;
+    }
+
+    // $expiresAt stores the parsed Unix timestamp for the dismissal.
+    $expiresAt = strtotime($dismissedUntil . ' UTC');
+    if ($expiresAt === false || $expiresAt <= time()) {
+        return false;
+    }
+
+    // $currentInventory stores the fingerprint in the maintenance result or the live inventory.
+    $currentInventory = (string) (
+        $summary['inventory_fingerprint'] ?? thumbnail_inventory_fingerprint()
+    );
+
+    return hash_equals($currentInventory, $dismissedInventory);
+}
+
+/**
  * Build a lightweight fingerprint of the currently indexed image inventory.
  *
  * The dismissal feature for thumbnail maintenance warnings uses this value to

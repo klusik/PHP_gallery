@@ -36,7 +36,6 @@ declare(strict_types=1);
 
 namespace Gallery\Views;
 
-use function Gallery\Controllers\thumbnail_maintenance_notice_is_dismissed;
 use function Gallery\Core\csrf_field;
 use function Gallery\Core\e;
 use function Gallery\Core\url_for;
@@ -577,23 +576,15 @@ function view_render_admin_subtab_panel(
 }
 
 /**
- * Render the thumbnail maintenance notice when repairs are needed.
+ * Render the prepared thumbnail maintenance notice.
  *
  * Used by server-rendered view helpers.
  *
- * @param array{images_with_missing:int,missing_variants:int,limited:bool} $summary Prepared thumbnail maintenance totals.
- * @return void Emits a notice unless it has no findings or was dismissed.
+ * @param array{images_with_missing:int,missing_variants:int,limited:bool,images_scanned?:int,webp_skipped?:int,inventory_fingerprint?:string} $summary Prepared thumbnail maintenance totals.
+ * @return void Emits the notice and its existing dismissal form.
  */
 function view_render_admin_thumbnail_maintenance_notice(array $summary): void
 {
-    if (($summary['images_with_missing'] ?? 0) <= 0) {
-        return;
-    }
-
-    if (thumbnail_maintenance_notice_is_dismissed($summary)) {
-        return;
-    }
-
     echo '<div class="notice admin-thumbnail-maintenance-notice">';
     echo '<div class="admin-thumbnail-maintenance-copy">';
     if (($summary['images_with_missing'] ?? 0) > 0) {
