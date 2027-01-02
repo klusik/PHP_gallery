@@ -1972,7 +1972,9 @@ request/response behavior; the dedicated view owns search-bar markup. The
 historical no-phase compatibility path follows the same boundary:
 `app/models/public_search.php` owns SQL while `app/services/public_search.php`
 owns policy/localization/result shaping, and the browser does not schedule that
-compatibility path during normal live search.
+compatibility path during normal live search. Compatibility photo results require
+the canonical image decision and the later live gallery admission before
+localizing or projecting photo metadata.
 
 Admin-only production measurement is provided by
 `app/controllers/admin_search_diagnostics.php`,

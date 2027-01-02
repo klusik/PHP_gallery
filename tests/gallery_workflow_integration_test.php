@@ -2666,7 +2666,13 @@ try {
             [$protectedSourceId],
         );
         $passwordUpdate = $pdo->prepare('UPDATE galleries SET access_password_hash = ? WHERE id = ?');
+        $photoTitle = row($pdo, 'SELECT title FROM images WHERE id = ?', [$restrictedPhotoId]);
+        $photoTitleUpdate = $pdo->prepare('UPDATE images SET title = ? WHERE id = ?');
         try {
+            $searchTitle = 'fixture-search-password-source';
+            $photoTitleUpdate->execute([$searchTitle, $restrictedPhotoId]);
+            $searchRoute = '/index.php?page=public_search&q=' . rawurlencode($searchTitle);
+            $searchPhotoKey = 'photo:' . $restrictedPhotoId;
             $password = 'read-scope-fixture-only';
             $passwordUpdate->execute([password_hash($password, PASSWORD_DEFAULT), $protectedSourceId]);
             $visitor = new Http($origin);
@@ -2689,6 +2695,15 @@ try {
                 $submitAccess + ['gallery_password' => $password],
             );
             $protectedPage = $readSmartPage($visitor, $selection);
+            $grantedSearch = $visitor->request($searchRoute);
+            $deniedSearch = $anonymous->request($searchRoute);
+            check(
+                $grantedSearch['status'] === 200
+                    && in_array($searchPhotoKey, array_column($grantedSearch['json']['results'], 'key'), true)
+                    && $deniedSearch['status'] === 200
+                    && !in_array($searchPhotoKey, array_column($deniedSearch['json']['results'], 'key'), true),
+                'Compatibility search must apply the canonical password grant to the photo source.',
+            );
             check(
                 $granted['status'] === 302
                     && $protectedPage['total'] > 0
@@ -2698,6 +2713,7 @@ try {
                 'The password grant must be scoped to its visitor, including separate media authorization.',
             );
         } finally {
+            $photoTitleUpdate->execute([$photoTitle['title'], $restrictedPhotoId]);
             $passwordUpdate->execute([$protectedState['access_password_hash'], $protectedSourceId]);
         }
 

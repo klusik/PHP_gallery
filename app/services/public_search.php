@@ -595,12 +595,6 @@ function public_search_image_results(
         }
         $authorizedRows[] = $row;
     }
-    $rows = content_localize_entities(
-        'image',
-        $authorizedRows,
-        $contentLanguage,
-    );
-
     $authorizedGalleries = [];
     foreach ($galleries as $galleryId => $gallery) {
         if (
@@ -611,6 +605,19 @@ function public_search_image_results(
         }
         $authorizedGalleries[(int) $galleryId] = $gallery;
     }
+    // A source denied by the later live gallery check cannot authorize a
+    // previously admitted photo. Filter before translating photo metadata.
+    $rows = content_localize_entities(
+        'image',
+        array_values(array_filter(
+            $authorizedRows,
+            static fn(array $row): bool => isset(
+                $authorizedGalleries[(int) $row['matched_gallery_id']],
+            ),
+        )),
+        $contentLanguage,
+    );
+
     $localizedGalleries = content_localize_entities(
         'gallery',
         array_values($authorizedGalleries),
