@@ -87,6 +87,7 @@ namespace Gallery\Models {
         string $tagMediaTypeState,
         int $limit,
     ): array {
+        $GLOBALS['search_auth_model_language'] = $contentLanguage;
         return [[
             'id' => 51,
             'gallery_id' => 17,
@@ -136,11 +137,21 @@ namespace Gallery\Services {
     }
 
     /**
+     * Supply the standalone fixture's lack of a bootstrapped language.
+     * @return null Standalone scope without a prepared language.
+     */
+    function translation_bootstrapped_language(): ?string
+    {
+        return null;
+    }
+
+    /**
      * Return the fixture content language.
      * @return string Language code.
      */
     function translation_active_language(): string
     {
+        $GLOBALS['search_auth_active_language_reads'] = ($GLOBALS['search_auth_active_language_reads'] ?? 0) + 1;
         return 'en';
     }
 
@@ -172,6 +183,7 @@ namespace Gallery\Services {
     function content_localize_entities(string $type, array $rows, ?string $language = null): array
     {
         $GLOBALS['search_auth_localized'][$type] = array_column($rows, 'id');
+        $GLOBALS['search_auth_locale'][$type] = $language;
         return $rows;
     }
 
@@ -237,6 +249,24 @@ namespace {
             || isset($_SESSION[$sessionKey]) !== ($expectedIds !== [])
         ) {
             throw new \RuntimeException('Compatibility search source authorization failed: ' . $case);
+        }
+    }
+
+    $GLOBALS['search_auth_advance'] = false;
+    $_SESSION[$sessionKey] = $GLOBALS['search_auth_time'];
+    $activeLanguageReads = $GLOBALS['search_auth_active_language_reads'];
+    foreach (['en', 'cs', 'de', 'sv'] as $language) {
+        $cards = \Gallery\Services\public_search_results(
+            'fixture',
+            anonymousPreview: false,
+            contentLanguage: $language,
+        );
+        if ($GLOBALS['search_auth_model_language'] !== $language
+            || $GLOBALS['search_auth_locale'] !== ['image' => $language, 'gallery' => $language]
+            || array_column($cards, 'label') !== ['Photo']
+            || $GLOBALS['search_auth_active_language_reads'] !== $activeLanguageReads
+        ) {
+            throw new \RuntimeException('Explicit content language must reach matching and hydration independently of the UI.');
         }
     }
 

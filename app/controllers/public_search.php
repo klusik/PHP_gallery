@@ -53,6 +53,7 @@ use function Gallery\Services\public_search_phase_supported;
 use function Gallery\Services\public_search_query_length;
 use function Gallery\Services\public_search_results;
 use function Gallery\Services\t;
+use function Gallery\Services\translation_bootstrapped_language;
 use function Gallery\Services\visitor_can_access_gallery_without_admin_bypass;
 
 /**
@@ -163,6 +164,7 @@ function cms_public_search(): void
         }
 
         $anonymousPreview ??= admin_anonymous_preview_active();
+        $contentLanguage = translation_bootstrapped_language();
         if ($phase !== '') {
             echo json_encode([
                 'ok' => true,
@@ -175,6 +177,7 @@ function cms_public_search(): void
                     14,
                     $contextGallery,
                     $anonymousPreview,
+                    $contentLanguage,
                 ),
             ] + $adminAction);
             return;
@@ -188,6 +191,7 @@ function cms_public_search(): void
                 14,
                 $contextGallery,
                 $anonymousPreview,
+                $contentLanguage,
             ),
         ] + $adminAction);
     } catch (Throwable $exception) {

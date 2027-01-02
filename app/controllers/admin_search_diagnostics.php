@@ -53,6 +53,7 @@ use function Gallery\Services\public_search_diagnostics_run;
 use function Gallery\Services\public_search_normalize_query;
 use function Gallery\Services\public_search_query_length;
 use function Gallery\Services\t;
+use function Gallery\Services\translation_bootstrapped_language;
 use function Gallery\Views\view_render_admin_search_diagnostics_page;
 
 /**
@@ -108,6 +109,7 @@ function cms_admin_search_diagnostics(): void
                 $runs,
                 $includeExplain,
                 $anonymousPreview,
+                translation_bootstrapped_language(),
             );
             $json = public_search_diagnostics_encode_report($report);
             $_SESSION[ADMIN_SEARCH_DIAGNOSTICS_SESSION_KEY] = [

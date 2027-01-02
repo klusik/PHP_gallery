@@ -56,6 +56,7 @@ use function Gallery\Services\tag_media_type_schema_state;
  * @param int $limit Maximum number of gallery results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Descriptive public result models.
  */
 function public_search_descriptive_results(
@@ -63,17 +64,19 @@ function public_search_descriptive_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $candidates = public_search_descriptive_gallery_candidates(
         $query,
         $limit,
         $contextGallery,
+        $contentLanguage,
     );
     if ($candidates === []) {
         return [];
     }
 
-    return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview);
+    return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview, $contentLanguage);
 }
 
 /**
@@ -87,12 +90,14 @@ function public_search_descriptive_results(
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of final candidates.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Ordered gallery candidate models.
  */
 function public_search_descriptive_gallery_candidates(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?string $contentLanguage = null,
 ): array {
     $query = public_search_normalize_query($query);
     if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
@@ -125,6 +130,7 @@ function public_search_descriptive_gallery_candidates(
             $query,
             $candidateLimit,
             $contextGallery,
+            $contentLanguage,
         ),
     );
 
@@ -224,12 +230,14 @@ function public_search_descriptive_gallery_tag_description_candidates(
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of candidates returned by this source.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Translated-title gallery candidates.
  */
 function public_search_descriptive_gallery_translated_title_candidates(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?string $contentLanguage = null,
 ): array {
     if (
         !content_localization_enabled()
@@ -239,7 +247,7 @@ function public_search_descriptive_gallery_translated_title_candidates(
     }
 
     $rows = public_search_model_gallery_translated_title_rows(
-        translation_active_language(),
+        public_search_content_language($contentLanguage),
         $query,
         public_search_listing_requires_listed(),
         $contextGallery,
@@ -273,6 +281,7 @@ function public_search_descriptive_gallery_translated_title_candidates(
  * @param int $limit Maximum number of mixed gallery/photo results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Deep public result models.
  */
 function public_search_deep_results(
@@ -280,6 +289,7 @@ function public_search_deep_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $query = public_search_normalize_query($query);
     if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
@@ -296,6 +306,7 @@ function public_search_deep_results(
             $query,
             $candidateLimit,
             $contextGallery,
+            $contentLanguage,
         ),
     );
     public_search_merge_candidate_rows(
@@ -304,6 +315,7 @@ function public_search_deep_results(
             $query,
             $candidateLimit,
             $contextGallery,
+            $contentLanguage,
         ),
     );
 
@@ -312,7 +324,7 @@ function public_search_deep_results(
         0,
         $limit,
     );
-    return public_search_hydrate_deep_candidates($ordered, $contextGallery, $anonymousPreview);
+    return public_search_hydrate_deep_candidates($ordered, $contextGallery, $anonymousPreview, $contentLanguage);
 }
 
 /**
@@ -321,12 +333,14 @@ function public_search_deep_results(
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of candidates returned by this source.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Translated-description gallery candidates.
  */
 function public_search_deep_gallery_translated_description_candidates(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?string $contentLanguage = null,
 ): array {
     if (
         !content_localization_enabled()
@@ -336,7 +350,7 @@ function public_search_deep_gallery_translated_description_candidates(
     }
 
     $rows = public_search_model_gallery_translated_description_rows(
-        translation_active_language(),
+        public_search_content_language($contentLanguage),
         $query,
         public_search_listing_requires_listed(),
         $contextGallery,
@@ -371,12 +385,14 @@ function public_search_deep_gallery_translated_description_candidates(
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of final photo candidates.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Ordered deep image candidates.
  */
 function public_search_deep_image_candidates(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?string $contentLanguage = null,
 ): array {
     $candidates = [];
 
@@ -402,6 +418,7 @@ function public_search_deep_image_candidates(
             $query,
             $limit,
             $contextGallery,
+            $contentLanguage,
         ),
     );
     public_search_merge_candidate_rows(
@@ -479,12 +496,14 @@ function public_search_deep_image_tag_description_candidates(
  * @param string $query Normalized query value.
  * @param int $limit Maximum number of candidates returned by this source.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Localized image candidate models.
  */
 function public_search_deep_image_translation_candidates(
     string $query,
     int $limit,
     ?array $contextGallery = null,
+    ?string $contentLanguage = null,
 ): array {
     if (
         !content_localization_enabled()
@@ -496,7 +515,7 @@ function public_search_deep_image_translation_candidates(
     $titleScore = public_search_relevance_score('translated_title');
     $descriptionScore = public_search_relevance_score('translated_description');
     $rows = public_search_model_image_translation_rows(
-        translation_active_language(),
+        public_search_content_language($contentLanguage),
         $query,
         $titleScore,
         $descriptionScore,
@@ -690,12 +709,14 @@ function public_search_sort_candidate_rows(array $candidates): array
  * @param array<int, array<string, mixed>> $candidates Ordered mixed candidate models.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Hydrated result models in candidate order.
  */
 function public_search_hydrate_deep_candidates(
     array $candidates,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     if ($candidates === []) {
         return [];
@@ -715,6 +736,7 @@ function public_search_hydrate_deep_candidates(
     foreach (public_search_hydrate_primary_gallery_candidates(
         $galleryCandidates,
         $anonymousPreview,
+        $contentLanguage,
     ) as $result) {
         $key = (string) ($result['key'] ?? '');
         if ($key !== '') {
@@ -725,6 +747,7 @@ function public_search_hydrate_deep_candidates(
         $photoCandidates,
         $contextGallery,
         $anonymousPreview,
+        $contentLanguage,
     ) as $result) {
         $key = (string) ($result['key'] ?? '');
         if ($key !== '') {

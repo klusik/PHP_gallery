@@ -1978,7 +1978,11 @@ localizing or projecting photo metadata. The public and diagnostics controllers
 pass a verified restrictive preview mode into search authorization. The mode
 can suppress administrator bypass, while listing, current identity and resource
 grants are checked at their existing live boundaries. Legacy PHP calls that
-omit it retain request-bound audience resolution at the authorization point.
+omit it retain request-bound audience resolution at the authorization point. The
+request boundary passes the language already selected by translation bootstrap to
+matching and content hydration. Standalone callers retain legacy lookup at the
+original lookup points. This keeps empty-result exits lazy, preserves the
+diagnostic profiling boundaries and leaves UI labels in their active scope.
 
 Admin-only production measurement is provided by
 `app/controllers/admin_search_diagnostics.php`,

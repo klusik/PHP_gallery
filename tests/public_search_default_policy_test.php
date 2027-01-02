@@ -273,6 +273,21 @@ namespace Gallery\Services {
             'Direct candidate discovery must skip short input for ' . $phase,
         );
     }
+    public_search_default_assert(
+        public_search_results(' a ') === []
+            && public_search_phase_results('primary', '"a"') === []
+            && public_search_hydrate_primary_gallery_candidates([]) === []
+            && public_search_hydrate_media_image_candidates([]) === []
+            && public_search_hydrate_deep_candidates([]) === [],
+        'Lazy content language lookup must retain short and empty-result early returns.',
+    );
+    $invalidPhaseRejected = false;
+    try {
+        public_search_phase_results('invalid', 'fixture');
+    } catch (\InvalidArgumentException $exception) {
+        $invalidPhaseRejected = $exception->getMessage() === 'Unsupported public search phase.';
+    }
+    public_search_default_assert($invalidPhaseRejected, 'Unsupported phases must reject before language lookup.');
     $diagnosticsRejected = false;
     try {
         public_search_diagnostics_run(' a ');

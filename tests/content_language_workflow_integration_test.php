@@ -216,6 +216,80 @@ try {
         $rootId,
     ]);
 
+    $stage = 'public search locale, ranking and URL parity';
+    $searchVisitor = new Http($origin);
+    $searchRoute = '/index.php?page=public_search';
+    $photoKeys = ['photo:' . $images[0], 'photo:' . $images[1]];
+    $sourceUrls = [];
+    foreach (['en', 'cs', 'de', 'sv'] as $language) {
+        $localizedTitle = $language === 'en'
+            ? '93 source photo ' . $images[1]
+            : '93 ' . $language . ' photo';
+        $expectedTitles = [
+            $photoKeys[0] => '93 source photo ' . $images[0],
+            $photoKeys[1] => $localizedTitle,
+        ];
+        uasort($expectedTitles, 'strcasecmp');
+        $response = $searchVisitor->request($searchRoute . '&q=93&lang=' . $language);
+        $photos = array_intersect_key(
+            array_column($response['json']['results'] ?? [], null, 'key'),
+            $expectedTitles,
+        );
+        check(
+            $response['status'] === 200
+                && ($response['json']['ok'] ?? false) === true
+                && !isset($response['json']['phase'])
+                && array_column($photos, 'title', 'key') === $expectedTitles
+                && count(array_unique(array_column($photos, 'rank'))) === 1,
+            'Compatibility search must sort equal ranks by the localized or source photo title.',
+        );
+        $urls = array_column($photos, 'url', 'key');
+        if ($language === 'en') {
+            $sourceUrls = $urls;
+        } else {
+            check($urls == $sourceUrls, 'Localizing search results must preserve photo route identity.');
+        }
+    }
+
+    $distinct = $searchVisitor->request($searchRoute . '&lang=de&q=' . rawurlencode('"de caption"') . '&phase=deep');
+    $mismatch = $searchVisitor->request($searchRoute . '&lang=sv&q=' . rawurlencode('"de caption"') . '&phase=deep');
+    $compound = $searchVisitor->request($searchRoute . '&lang=de&q=de+gallery&phase=descriptive');
+    check(
+        $distinct['status'] === 200
+            && $distinct['json']['phase'] === 'deep'
+            && $distinct['json']['phase_complete'] === true
+            && array_column($distinct['json']['results'], 'key') === [$photoKeys[1]]
+            && array_column($distinct['json']['results'], 'title') === ['93 de photo']
+            && $mismatch['status'] === 200
+            && $mismatch['json']['results'] === []
+            && $compound['status'] === 200
+            && array_column($compound['json']['results'], 'key') === ['gallery:' . $rootId]
+            && array_column($compound['json']['results'], 'title') === ['93 de gallery ' . $rootId],
+        'Quoted and compound progressive search must match only the active language and hydrate its results.',
+    );
+
+    $blankPhotoTitle = $pdo->prepare(
+        'UPDATE image_translations SET title=? WHERE image_id=? AND language_code=?',
+    );
+    try {
+        $blankPhotoTitle->execute(['', $images[1], 'de']);
+        $blank = $searchVisitor->request($searchRoute . '&lang=de&q=93');
+        $blankTitles = array_column($blank['json']['results'] ?? [], 'title', 'key');
+        check(
+            $blank['status'] === 200 && ($blankTitles[$photoKeys[1]] ?? null) === 'sample-2.jpg',
+            'A deliberately blank photo translation must use the filename fallback.',
+        );
+    } finally {
+        $blankPhotoTitle->execute(['93 de photo', $images[1], 'de']);
+    }
+    $short = $searchVisitor->request($searchRoute . '&lang=de&q=a&phase=invalid');
+    $invalid = $searchVisitor->request($searchRoute . '&lang=de&q=93&phase=invalid');
+    check(
+        $short['status'] === 200 && $short['json'] === ['ok' => true, 'query' => 'a', 'results' => []]
+            && $invalid['status'] === 400 && $invalid['json'] === ['ok' => false, 'error' => 'invalid_phase'],
+        'Search admission and invalid phase responses must retain their order and shape.',
+    );
+
     $anonymous = new Http($origin);
     $admin = new Http($origin);
     $csrf = $admin->login($seed);
@@ -476,6 +550,27 @@ try {
         $admin->request('/index.php?page=admin_edit_gallery&id=' . $rootId),
         'cs',
         '93 cs gallery ' . $rootId,
+    );
+    $stage = 'search diagnostic language and phase parity';
+    $diagnosticRoute = '/index.php?page=admin_search_diagnostics';
+    $admin->request($diagnosticRoute, [
+        'csrf_token' => $admin->token($diagnosticRoute),
+        'query' => '"cs caption"',
+        'runs' => '1',
+    ]);
+    $diagnostic = $admin->request($diagnosticRoute . '&download=1');
+    $report = json_decode($diagnostic['body'], true, 512, JSON_THROW_ON_ERROR);
+    $phases = array_column($report['phase_runs'] ?? [], null, 'phase');
+    check(
+        $diagnostic['status'] === 200
+            && ($report['report_version'] ?? null) === 1
+            && ($report['search_state']['active_language'] ?? null) === 'cs'
+            && array_keys($phases) === ['primary', 'media', 'descriptive', 'deep']
+            && ($phases['deep']['error_class'] ?? null) === ''
+            && array_column($phases['deep']['results'] ?? [], 'key') === [$photoKeys[1]]
+            && array_column($phases['deep']['results'] ?? [], 'title') === ['93 cs photo']
+            && ($phases['deep']['query_count'] ?? 0) > 0,
+        'Diagnostics must retain its Admin content language, report shape and profiled phase results.',
     );
     $stage = 'default reset and unchanged persistence';
     content_workflow_page(

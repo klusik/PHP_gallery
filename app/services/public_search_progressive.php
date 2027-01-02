@@ -205,6 +205,7 @@ function public_search_result_key(string $type, int $id): string
  *     result policy and is further capped by phase-specific limits.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'gallery'|'photo',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Ranked public result cards for the requested phase, or an empty list when unsupported or unmatched.
  */
 function public_search_phase_results(
@@ -213,6 +214,7 @@ function public_search_phase_results(
     int $limit = PUBLIC_SEARCH_PHASE_DEFAULT_RESULT_LIMIT,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     if (!public_search_phase_supported($phase)) {
         throw new \InvalidArgumentException('Unsupported public search phase.');
@@ -241,14 +243,15 @@ function public_search_phase_results(
             $limit,
             $contextGallery,
             $anonymousPreview,
+            $contentLanguage,
         );
     }
 
     if ($phase === PUBLIC_SEARCH_PHASE_PRIMARY) {
-        return public_search_primary_results($query, $limit, $contextGallery, $anonymousPreview);
+        return public_search_primary_results($query, $limit, $contextGallery, $anonymousPreview, $contentLanguage);
     }
     if ($phase === PUBLIC_SEARCH_PHASE_MEDIA) {
-        return public_search_media_results($query, $limit, $contextGallery, $anonymousPreview);
+        return public_search_media_results($query, $limit, $contextGallery, $anonymousPreview, $contentLanguage);
     }
     if ($phase === PUBLIC_SEARCH_PHASE_DESCRIPTIVE) {
         return public_search_descriptive_results(
@@ -256,10 +259,11 @@ function public_search_phase_results(
             $limit,
             $contextGallery,
             $anonymousPreview,
+            $contentLanguage,
         );
     }
     if ($phase === PUBLIC_SEARCH_PHASE_DEEP) {
-        return public_search_deep_results($query, $limit, $contextGallery, $anonymousPreview);
+        return public_search_deep_results($query, $limit, $contextGallery, $anonymousPreview, $contentLanguage);
     }
 
     return [];
@@ -276,6 +280,7 @@ function public_search_phase_results(
  * @param int $limit Maximum number of gallery results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'gallery',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Authorized gallery cards ordered by primary relevance.
  */
 function public_search_primary_results(
@@ -283,6 +288,7 @@ function public_search_primary_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $candidates = public_search_primary_gallery_candidates(
         $query,
@@ -293,7 +299,7 @@ function public_search_primary_results(
         return [];
     }
 
-    return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview);
+    return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview, $contentLanguage);
 }
 
 /**
@@ -446,11 +452,13 @@ function public_search_primary_gallery_match_source(
  *
  * @param array<int, array<string, mixed>> $candidates Ordered candidate models.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int, array<string, mixed>> Hydrated result models in candidate order.
  */
 function public_search_hydrate_primary_gallery_candidates(
     array $candidates,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $candidateById = [];
     $ids = [];
@@ -488,7 +496,7 @@ function public_search_hydrate_primary_gallery_candidates(
         $galleryRows = content_localize_entities(
             'gallery',
             $galleryRows,
-            translation_active_language(),
+            public_search_content_language($contentLanguage),
         );
     }
 
@@ -569,6 +577,7 @@ function public_search_hydrate_primary_gallery_candidates(
  * @param int $limit Maximum number of photo results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'photo',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Authorized photo cards matching a filename, title, or image tag.
  */
 function public_search_media_results(
@@ -576,6 +585,7 @@ function public_search_media_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $candidates = public_search_media_image_candidates(
         $query,
@@ -590,6 +600,7 @@ function public_search_media_results(
         $candidates,
         $contextGallery,
         $anonymousPreview,
+        $contentLanguage,
     );
 }
 
@@ -822,12 +833,14 @@ function public_search_media_image_tag_match_source(int $score): string
  * @param array<int, array<string, mixed>> $candidates Ordered candidate models.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'photo',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Authorized photo cards in candidate order.
  */
 function public_search_hydrate_media_image_candidates(
     array $candidates,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $candidateById = [];
     $ids = [];
@@ -899,7 +912,7 @@ function public_search_hydrate_media_image_candidates(
         return [];
     }
 
-    $contentLanguage = translation_active_language();
+    $contentLanguage = public_search_content_language($contentLanguage);
     if (
         content_localization_enabled()
         && content_localization_schema_ready('image')
@@ -1099,6 +1112,7 @@ function public_search_compound_photo_candidates(array $rows): array
  * @param int $limit Maximum returned items.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch restriction.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int,array<string,mixed>> Progressive result payload items.
  */
 function public_search_compound_phase_results(
@@ -1107,6 +1121,7 @@ function public_search_compound_phase_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     if (!public_search_phase_supported($phase) || $groups === []) {
         return [];
@@ -1115,7 +1130,7 @@ function public_search_compound_phase_results(
     $limit = max(1, min(30, $limit));
     $candidateLimit = min(90, max($limit * 3, $limit + 8));
     $listedOnly = public_search_listing_requires_listed();
-    $language = translation_active_language();
+    $language = public_search_content_language($contentLanguage);
     $tagState = tag_media_type_schema_state();
 
     if (
@@ -1141,7 +1156,7 @@ function public_search_compound_phase_results(
             0,
             $limit,
         );
-        return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview);
+        return public_search_hydrate_primary_gallery_candidates($candidates, $anonymousPreview, $contentLanguage);
     }
 
     if ($phase === PUBLIC_SEARCH_PHASE_MEDIA) {
@@ -1165,6 +1180,7 @@ function public_search_compound_phase_results(
             $candidates,
             $contextGallery,
             $anonymousPreview,
+            $contentLanguage,
         );
     }
 
@@ -1211,7 +1227,7 @@ function public_search_compound_phase_results(
         0,
         $limit,
     );
-    return public_search_hydrate_deep_candidates($ordered, $contextGallery, $anonymousPreview);
+    return public_search_hydrate_deep_candidates($ordered, $contextGallery, $anonymousPreview, $contentLanguage);
 }
 
 /**
@@ -1225,6 +1241,7 @@ function public_search_compound_phase_results(
  * @param int $limit Maximum returned results.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery-branch restriction.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<int,array<string,mixed>> Bounded, merged search results.
  */
 function public_search_compound_results(
@@ -1232,6 +1249,7 @@ function public_search_compound_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $limit = max(1, min(30, $limit));
     $byKey = [];
@@ -1248,6 +1266,7 @@ function public_search_compound_results(
             $limit,
             $contextGallery,
             $anonymousPreview,
+            $contentLanguage,
         ) as $row) {
             $key = (string) ($row['key'] ?? '');
             if ($key === '') {

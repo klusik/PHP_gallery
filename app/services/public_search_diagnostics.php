@@ -92,6 +92,7 @@ function public_search_diagnostics_normalize_runs(int $runs): int
  * @param int $runs Number of repeated phase passes.
  * @param bool $includeExplain Whether captured statements should be explained.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return array<string, mixed> Portable diagnostics report with phase samples, query observations, and database snapshot.
  */
 function public_search_diagnostics_run(
@@ -99,6 +100,7 @@ function public_search_diagnostics_run(
     int $runs = PUBLIC_SEARCH_DIAGNOSTICS_DEFAULT_RUNS,
     bool $includeExplain = true,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $query = public_search_normalize_query($query);
     if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
@@ -126,7 +128,7 @@ function public_search_diagnostics_run(
             $results = [];
             $errorClass = '';
             try {
-                $results = public_search_phase_results($phase, $query, 8, null, $anonymousPreview);
+                $results = public_search_phase_results($phase, $query, 8, null, $anonymousPreview, $contentLanguage);
             } catch (Throwable $exception) {
                 $errorClass = get_class($exception);
             } finally {
@@ -176,9 +178,9 @@ function public_search_diagnostics_run(
                 . '\\content_localization_enabled')
                 ? content_localization_enabled()
                 : false,
-            'active_language' => function_exists(__NAMESPACE__
-                . '\\translation_active_language')
-                ? translation_active_language()
+            'active_language' => $contentLanguage !== null
+                || function_exists(__NAMESPACE__ . '\\translation_active_language')
+                ? public_search_content_language($contentLanguage)
                 : '',
         ],
         'phase_runs' => $phaseRuns,

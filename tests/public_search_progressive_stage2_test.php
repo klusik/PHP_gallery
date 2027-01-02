@@ -256,7 +256,7 @@ public_search_progressive_assert(
 public_search_progressive_assert(
     php_source_contains(
         $controllerSource,
-        'public_search_phase_results($phase, $query, 14, $contextGallery, $anonymousPreview)',
+        'public_search_phase_results($phase, $query, 14, $contextGallery, $anonymousPreview, $contentLanguage)',
     ),
     'Progressive endpoint must dispatch phase-specific search.',
 );

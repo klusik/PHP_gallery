@@ -279,6 +279,7 @@ function public_search_parse_groups(string $query, ?array &$quoted = null): arra
  *     to the public home search result policy and is capped at 30.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery branch that limits matches to its subtree.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:'gallery'|'photo',label:string,title:string,subtitle:string,url:string,score:int}> Ranked public gallery and photo result cards, or an empty list when the query is invalid.
  */
 function public_search_results(
@@ -286,6 +287,7 @@ function public_search_results(
     int $limit = PUBLIC_HOME_SEARCH_RESULT_LIMIT,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $query = public_search_normalize_query($query);
     if (public_search_query_length($query) < PUBLIC_SEARCH_MIN_QUERY_LENGTH) {
@@ -302,7 +304,7 @@ function public_search_results(
             return [];
         }
     } else {
-        return public_search_compound_results($groups, $limit, $contextGallery, $anonymousPreview);
+        return public_search_compound_results($groups, $limit, $contextGallery, $anonymousPreview, $contentLanguage);
     }
 
     $limit = max(1, min(30, $limit));
@@ -313,12 +315,14 @@ function public_search_results(
         $galleryLimit,
         $contextGallery,
         $anonymousPreview,
+        $contentLanguage,
     );
     $imageResults = public_search_image_results(
         $query,
         $imageLimit,
         $contextGallery,
         $anonymousPreview,
+        $contentLanguage,
     );
 
     $merged = [];
@@ -360,6 +364,17 @@ function public_search_query_length(string $query): int
         return mb_strlen($query);
     }
     return strlen($query);
+}
+
+/**
+ * Use the prepared content language or preserve lazy legacy locale resolution.
+ *
+ * @param string|null $contentLanguage Resolved request content language, or null for a standalone caller.
+ * @return string Language code used for authored content lookup.
+ */
+function public_search_content_language(?string $contentLanguage): string
+{
+    return $contentLanguage ?? translation_active_language();
 }
 
 /**
@@ -478,6 +493,7 @@ function public_search_ai_metadata_ready(): bool
  * @param int $limit Maximum number of items.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery scope for the search.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:string,label:string,title:string,subtitle:string,url:string,score:int}> Ranked gallery result cards visible to this visitor.
  */
 function public_search_gallery_results(
@@ -485,10 +501,11 @@ function public_search_gallery_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $listedOnly = public_search_listing_requires_listed();
     $aiSearchReady = public_search_ai_metadata_ready();
-    $contentLanguage = translation_active_language();
+    $contentLanguage = public_search_content_language($contentLanguage);
     $localizedGallerySearchReady =
         content_localization_enabled()
         && content_localization_schema_ready('gallery');
@@ -579,6 +596,7 @@ function public_search_gallery_results(
  * @param int $limit Maximum number of items.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery scope for the search.
  * @param bool|null $anonymousPreview Verified restrictive audience, or null for a legacy request-bound caller.
+ * @param string|null $contentLanguage Prepared content language, or null for a legacy request-bound caller.
  * @return list<array{key:string,type:string,label:string,title:string,subtitle:string,url:string,score:int}> Ranked image result cards with authorized gallery context.
  */
 function public_search_image_results(
@@ -586,10 +604,11 @@ function public_search_image_results(
     int $limit,
     ?array $contextGallery = null,
     ?bool $anonymousPreview = null,
+    ?string $contentLanguage = null,
 ): array {
     $listedOnly = public_search_listing_requires_listed();
     $aiSearchReady = public_search_ai_metadata_ready();
-    $contentLanguage = translation_active_language();
+    $contentLanguage = public_search_content_language($contentLanguage);
     $localizedSearchReady =
         content_localization_enabled()
         && content_localization_schema_ready('image');

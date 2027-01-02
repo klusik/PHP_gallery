@@ -1123,6 +1123,20 @@ function translation_public_language_url(
 }
 
 /**
+ * Return the language already selected by request translation bootstrap.
+ *
+ * Read the prepared value without resolving preferences again. An isolated
+ * caller without a prepared scope can still use the ordinary language policy.
+ *
+ * @return string|null Prepared request language, or null when no language was selected.
+ */
+function translation_bootstrapped_language(): ?string
+{
+    $selected = session_context_get('cms_language');
+    return is_string($selected) && $selected !== '' ? $selected : null;
+}
+
+/**
  * Return the currently active language for translation lookup.
  *
  * @return string Text result for the caller.
