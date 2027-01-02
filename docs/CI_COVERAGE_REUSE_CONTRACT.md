@@ -220,8 +220,10 @@ required.
 
 - Contract 5 has 18 mandatory native owners, including Linux/Windows
   packaging. Three database lanes retain complete central runtime/regression
-  reports. Authenticate each service image against its engine axis and prove
-  every derived modulo-four row from that exact report. Keep 27 logical results
+  reports. Authenticate each service image against its engine axis. Each PHP
+  producer binds its ordered modulo-four test assignments to the report bytes.
+  The aggregate checks assignments independently and derives outcomes from
+  those same bytes. Keep 27 logical results
   distinct from native jobs. Bind each suite/shard and mandatory aggregate
   member to the exact candidate. Keep private resources and exclusive barriers;
   independent runners differ from local concurrent processes.

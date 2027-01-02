@@ -276,16 +276,13 @@ try {
                 : GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS,
             $stage,
         );
-        $report = json_decode(
-            (string) file_get_contents(
-                $localRunDirectory === null
-                    ? dirname(__DIR__) . '/cache/test-audit/latest.json'
-                    : $localRunDirectory . '/report.json',
-            ),
-            true,
-            512,
-            JSON_THROW_ON_ERROR,
+        $reportBytes = file_get_contents(
+            $localRunDirectory === null
+                ? dirname(__DIR__) . '/cache/test-audit/latest.json'
+                : $localRunDirectory . '/report.json',
         );
+        check(is_string($reportBytes), 'Central audit report bytes are unavailable.');
+        $report = json_decode($reportBytes, true, 512, JSON_THROW_ON_ERROR);
         $runtime = array_values(array_filter(
             $report['tasks'] ?? [],
             static fn(array $task): bool => (
@@ -482,42 +479,18 @@ try {
                 && ($runtime['counts']['skipped'] ?? null) === 0,
                 'Shared database runtime probes differ from the complete A registry.');
 
-            $testsByName = [];
-            foreach ($children as $test) {
-                $testsByName[$test['name']] = $test;
-            }
-            $logicalShards = [];
+            $assignedNames = [];
             for ($shard = 1; $shard <= $logicalShardCount; $shard++) {
-                $assignedNames = \PhpGallery\Audit\audit_partition_php_tests(
+                $assignedNames[] = \PhpGallery\Audit\audit_partition_php_tests(
                     $expectedNames,
                     $shard,
                     $logicalShardCount,
                 );
-                $assignedTests = array_map(static fn(string $name): array => [
-                    'name' => $name,
-                    'status' => $testsByName[$name]['status'],
-                    'exit_code' => $testsByName[$name]['exit_code'],
-                    'timed_out' => $testsByName[$name]['timed_out'],
-                ], $assignedNames);
-                $logicalShards[] = [
-                    'owner' => 'PHP 8.5 workflows (' . $database
-                        . ', Unicode, shard ' . $shard . '/'
-                        . $logicalShardCount . ')',
-                    'result' => 'success',
-                    'shard_index' => $shard,
-                    'shard_total' => $logicalShardCount,
-                    'selected_tests' => count($assignedTests),
-                    'tests' => $assignedTests,
-                ];
             }
-            $reportBytes = file_get_contents(
-                dirname(__DIR__) . '/cache/test-audit/latest.json',
-            );
-            check(is_string($reportBytes), 'Shared database central report bytes are unavailable.');
             $proofPath = dirname(__DIR__)
                 . '/cache/test-audit/hosted-full-db-logical-outcomes.json';
             $proof = [
-                'schema' => 'hosted-full-database-logical-proof-v1',
+                'schema' => 'hosted-full-database-logical-proof-v2',
                 'A' => $source['head_sha'],
                 'P' => $source['comparison_base'],
                 'W' => (string) getenv('GITHUB_SHA'),
@@ -527,7 +500,7 @@ try {
                 'allowed_skips' => $databaseSkipPolicy,
                 'raw_report_sha256' => hash('sha256', $reportBytes),
                 'php_test_names' => $expectedNames,
-                'logical_shards' => $logicalShards,
+                'assigned_names' => $assignedNames,
                 'runtime_probes' => [
                     'result' => 'success',
                     'names' => $observedProbeNames,
