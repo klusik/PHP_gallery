@@ -150,97 +150,44 @@ try {
     // This existing serial owner also owns the hosted cache HTTP child, keeping
     // BASIC's inherited registry unchanged and all nested servers exclusive.
     if (getenv('CI') === 'true') {
-        foreach ([false, true] as $restrictedCapacity) {
-            $visitorLog =
-                $fixture
-                . '/cache-visitor-'
-                . (int) $restrictedCapacity
-                . '.log';
-            $visitorCommand = $restrictedCapacity
-                ? [
-                    PHP_BINARY,
-                    '-d',
-                    'disable_functions=disk_free_space',
-                    __DIR__
-                        . '/support/cache_lifecycle_public_http_fixture.php',
-                    '--no-disk-free-space',
-                ]
-                : [
-                    PHP_BINARY,
-                    __DIR__
-                        . '/support/cache_lifecycle_public_http_fixture.php',
-                ];
-            $visitor = proc_open(
-                $visitorCommand,
-                [
-                    0 => ['pipe', 'r'],
-                    1 => ['file', $visitorLog, 'w'],
-                    2 => ['file', $visitorLog, 'a'],
-                ],
-                $visitorPipes,
+        $visitorScript = __DIR__ . '/support/cache_lifecycle_public_http_fixture.php';
+        $visitorMarker = 'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: PASS';
+        $restrictedMarker = 'Native disk_free_space disabled in parent and HTTP worker; automatic deletion and protected data: PASS';
+        $chainMarker = 'Single public kickoff; real authenticated server continuation, dense coverage, immediate reclamation, aggregate logs and OFF: PASS';
+        $visitorStartError = 'Could not start serial hosted cache HTTP fixture.';
+        $visitorFailure = 'Hosted cache HTTP fixture failed: ';
+        $children = [
+            [[PHP_BINARY, $visitorScript], '/cache-visitor-0.log', [$visitorMarker], $visitorStartError, $visitorFailure],
+            [
+                [PHP_BINARY, '-d', 'disable_functions=disk_free_space', $visitorScript, '--no-disk-free-space'],
+                '/cache-visitor-1.log', [$visitorMarker, $restrictedMarker], $visitorStartError, $visitorFailure,
+            ],
+            [
+                [PHP_BINARY, __DIR__ . '/support/cache_lifecycle_chain_http_fixture.php'], '/cache-chain.log', [$chainMarker],
+                'Could not start serial autonomous cache HTTP fixture.', 'Hosted autonomous cache HTTP fixture failed: ',
+            ],
+        ];
+        foreach ($children as [$command, $logName, $markers, $startError, $failure]) {
+            $log = $fixture . $logName;
+            $child = proc_open(
+                $command,
+                [0 => ['pipe', 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
+                $pipes,
                 $root,
                 getenv(),
                 ['bypass_shell' => true],
             );
-            cli_http_check(
-                is_resource($visitor),
-                'Could not start serial hosted cache HTTP fixture.',
-            );
-            fclose($visitorPipes[0]);
-            $visitorExit = proc_close($visitor);
-            $visitorOutput = file_get_contents($visitorLog);
-            cli_http_check(
-                $visitorExit === 0
-                    && is_string($visitorOutput)
-                    && str_contains(
-                        $visitorOutput,
-                        'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: PASS',
-                    )
-                    && (
-                        !$restrictedCapacity
-                        || str_contains(
-                            $visitorOutput,
-                            'Native disk_free_space disabled in parent and HTTP worker; automatic deletion and protected data: PASS',
-                        )
-                    ),
-                'Hosted cache HTTP fixture failed: ' . (string) $visitorOutput,
-            );
-            echo $visitorOutput;
+            cli_http_check(is_resource($child), $startError);
+            fclose($pipes[0]);
+            $exit = proc_close($child);
+            $output = file_get_contents($log);
+            $passed = $exit === 0 && is_string($output);
+            foreach ($markers as $marker) {
+                $passed = $passed && str_contains($output, $marker);
+            }
+            cli_http_check($passed, $failure . (string) $output);
+            echo $output;
         }
-        $chainLog = $fixture . '/cache-chain.log';
-        $chainChild = proc_open(
-            [
-                PHP_BINARY,
-                __DIR__ . '/support/cache_lifecycle_chain_http_fixture.php',
-            ],
-            [
-                0 => ['pipe', 'r'],
-                1 => ['file', $chainLog, 'w'],
-                2 => ['file', $chainLog, 'a'],
-            ],
-            $chainPipes,
-            $root,
-            getenv(),
-            ['bypass_shell' => true],
-        );
-        cli_http_check(
-            is_resource($chainChild),
-            'Could not start serial autonomous cache HTTP fixture.',
-        );
-        fclose($chainPipes[0]);
-        $chainExit = proc_close($chainChild);
-        $chainOutput = file_get_contents($chainLog);
-        cli_http_check(
-            $chainExit === 0
-                && is_string($chainOutput)
-                && str_contains(
-                    $chainOutput,
-                    'Single public kickoff; real authenticated server continuation, dense coverage, immediate reclamation, aggregate logs and OFF: PASS',
-                ),
-            'Hosted autonomous cache HTTP fixture failed: '
-                . (string) $chainOutput,
-        );
-        echo $chainOutput;
     }
     foreach (['app', 'scripts'] as $tree) {
         cli_http_copy_tree(
