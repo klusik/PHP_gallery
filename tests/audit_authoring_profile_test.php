@@ -472,6 +472,18 @@ PHP;
     );
     $setEnvironment('PHP_GALLERY_NODE', $previousNode === false ? null : $previousNode);
 
+    $write('.git/shallow', $head . "\n");
+    try {
+        $shallow = $audit('shallow-history', $authoring, 2);
+        $assert(
+            ($shallow['source']['blocker'] ?? null)
+                === 'Feature BASIC comparison requires a complete Git history.',
+            'Incomplete Git history must block authoring before selecting a merge base.',
+        );
+    } finally {
+        $assert(unlink($fixture . '/.git/shallow'), 'Unable to restore full fixture history.');
+    }
+
     $setEnvironment('PHP_GALLERY_SOURCE_BASE', $head);
     $wrongBase = $audit('incorrect-ancestor', $authoring, 2);
     $setEnvironment('PHP_GALLERY_SOURCE_BASE', null);

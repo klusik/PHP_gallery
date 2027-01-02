@@ -2756,7 +2756,6 @@
         "tests/app_settings_atomic_activation_model_test.php",
         "tests/audit_authoring_profile_test.php",
         "tests/audit_change_evidence_test.php",
-        "tests/audit_change_scope_test.php",
         "tests/audit_failure_inventory_test.php",
         "tests/audit_lint_selection_test.php",
         "tests/audit_runner_test.php",
